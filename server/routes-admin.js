@@ -1,0 +1,693 @@
+// Rotas /api/admin/*. Cada operação de cliente chama o endpoint real da API
+// listado no prompt. Nada aqui simula resposta da API.
+import { createHash } from 'node:crypto';
+import * as CAT from './catalog.js';
+import { api, apiConfig, apiConfigured, listFrom, resetAuth } from './supplier.js';
+import {
+  syncLines, cachedLines, cachedLine, patchCachedLine, removeCachedLine, absorbLine, normalizeLine, lastSyncAt,
+} from './lines.js';
+import { db, one, all, run, audit, appSettings, setSetting, getSetting } from './db.js';
+import {
+  verifyPassword, hashPassword, createSession, destroySession, destroySessionsOf, sessionCookie, loginAllowed, loginFailed, loginOk,
+} from './auth.js';
+import { fail, period, money, wa, str, situation, daysLeft, page, DAY, nowIso, log } from './util.js';
+
+// ---------- Visões ----------
+const profileOf = (id) => one('SELECT name, email, phone, internal_notes FROM profiles WHERE line_id = ?', id) || {};
+const lastPaid = (id) => one("SELECT MAX(paid_at) AS t FROM payments WHERE line_id = ? AND status = 'valid'", id)?.t ?? null;
+const addonObjs = (l) => (l.addons || []).map((id) => ({ id, name: CAT.ADDONS.find((a) => a.id === id)?.name ?? null }));
+
+export function adminView(l) {
+  const p = profileOf(l.id);
+  return {
+    ...l, addons: addonObjs(l), planName: CAT.planName(l.planId), packageIptvName: CAT.iptvName(l.packageIptv), packageP2pName: CAT.p2pName(l.packageP2p),
+    situation: situation(l), daysLeft: daysLeft(l),
+    profile: { name: p.name || '', email: p.email || '', phone: p.phone || '', country: l.country, internalNotes: p.internal_notes || '' },
+    lastPaidAt: lastPaid(l.id),
+  };
+}
+
+const VIEWS = {
+  all: (l) => !l.isTrial && !l.trash,
+  active: (l) => l.status === 1 && !l.isTrial && (daysLeft(l) ?? 1) > 0 && !l.trash,
+  blocked: (l) => l.status === 0 && !l.trash && !l.isTrial,
+  trial: (l) => l.isTrial && !l.trash,
+  expired: (l) => !l.isTrial && !l.trash && l.expDate && Date.parse(l.expDate) <= Date.now(),
+  expiring7: (l) => !l.isTrial && !l.trash && l.expDate && Date.parse(l.expDate) > Date.now() && Date.parse(l.expDate) - Date.now() <= 7 * DAY,
+  expiring48: (l) => l.status === 1 && !l.isTrial && !l.trash && l.expDate && Date.parse(l.expDate) > Date.now() && Date.parse(l.expDate) - Date.now() <= 2 * DAY,
+  trash: (l) => l.trash,
+};
+
+async function lineOr404(id) {
+  await syncLines();
+  return cachedLine(id) || fail(404, 'Cliente não encontrado. Use "Atualizar" para reler a lista da API.');
+}
+
+// ---------- Proteção contra operação duplicada (duplo clique, reenvio) ----------
+// A mesma operação com os mesmos dados, em até 2 minutos, devolve o resultado
+// anterior em vez de chamar a API de novo (evita gastar créditos duas vezes).
+async function once(scope, payload, fn) {
+  const key = createHash('sha256').update(`${scope}|${JSON.stringify(payload)}`).digest('hex');
+  run("DELETE FROM idempotency WHERE created_at < ?", new Date(Date.now() - 120_000).toISOString());
+  const prev = one('SELECT state, response FROM idempotency WHERE key = ?', key);
+  if (prev?.state === 'pending') fail(409, 'Esta operação já está sendo processada. Aguarde.');
+  if (prev?.state === 'done') return JSON.parse(prev.response);
+  run('INSERT INTO idempotency(key, scope, state, created_at) VALUES(?,?,?,?)', key, scope, 'pending', nowIso());
+  try {
+    const out = await fn();
+    run("UPDATE idempotency SET state = 'done', response = ? WHERE key = ?", JSON.stringify(out), key);
+    return out;
+  } catch (e) {
+    run('DELETE FROM idempotency WHERE key = ?', key);
+    throw e;
+  }
+}
+
+// Registra no histórico e repassa erro da API.
+async function call(ctx, { action, line = null, method, path, body, query, detail, headers }) {
+  const endpoint = `${method} ${path.replace(/\/\d+(?=\/|$)/g, '/{id}')}`;
+  try {
+    const r = await api(method, path, { body, query, headers });
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action, line, endpoint, status: r.status, ok: true, detail, ip: ctx.ip });
+    return r;
+  } catch (e) {
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action, line, endpoint, status: e.extra?.apiStatus ?? e.status, ok: false, detail: e.message, ip: ctx.ip });
+    throw e;
+  }
+}
+
+function addPayment(ctx, l, p, per) {
+  if (!p) return null;
+  const amount = money(p.amount);
+  const method = ['pix', 'dinheiro', 'cartao', 'transferencia', 'boleto', 'outro'].includes(p.method) ? p.method : 'outro';
+  const r = run(`INSERT INTO payments(line_id, username, amount_cents, method, paid_at, period_days, period_months, reference, notes, status, created_by, created_at)
+     VALUES(?,?,?,?,?,?,?,?,?, 'valid', ?, ?)`,
+  l.id, l.username, amount, method, p.paid_at && Number.isFinite(Date.parse(p.paid_at)) ? new Date(p.paid_at).toISOString() : nowIso(),
+  per?.days ?? null, per?.months ?? null, str(p.reference, 120, 'Referência') || null, str(p.notes, 500, 'Observação') || null, ctx.adminName, nowIso());
+  audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'payment.create', line: l, ok: true, detail: `R$ ${(amount / 100).toFixed(2)} via ${method}`, ip: ctx.ip });
+  return one('SELECT * FROM payments WHERE id = ?', Number(r.lastInsertRowid));
+}
+
+// Credenciais devolvidas pela API ao criar linha/teste (nomes conferidos no teste).
+function credentialsFrom(data) {
+  const raw = data?.line || data?.data || data;
+  const l = raw && typeof raw === 'object' ? normalizeLine(raw) : {};
+  return l.username ? { username: l.username, password: l.password ?? '(veja no painel do fornecedor)' } : null;
+}
+
+// ---------- Validações com o catálogo da documentação ----------
+function checkPlanPackages(b, { requirePlan = true } = {}) {
+  if (requirePlan || b.planId !== undefined) if (!CAT.isValidPlan(Number(b.planId))) fail(400, 'Plano inexistente no catálogo da documentação.');
+  if (b.package_iptv !== undefined && !CAT.isValidIPTV(Number(b.package_iptv))) fail(400, 'Pacote IPTV inexistente no catálogo.');
+  if (b.package_p2p !== undefined && b.package_p2p !== '' && !CAT.isValidP2P(String(b.package_p2p))) fail(400, 'Pacote P2P inexistente ou indisponível no catálogo.');
+  if (b.addons !== undefined) {
+    if (!Array.isArray(b.addons) || b.addons.some((a) => !Number.isInteger(a) || !CAT.isValidAddon(a))) fail(400, 'Adicionais inválidos: envie uma lista de IDs numéricos do catálogo.');
+  }
+}
+const intIn = (v, min, max, label) => {
+  const n = Number(v);
+  if (!Number.isInteger(n) || n < min || n > max) fail(400, `${label}: valor inválido.`);
+  return n;
+};
+
+// =============================================================================
+export const adminRoutes = {
+  // ---------- Autenticação do painel ----------
+  'POST /auth/login': async (ctx) => {
+    const { username, password } = ctx.body;
+    const key = `admin:${ctx.ip}`;
+    if (!loginAllowed(key)) fail(429, 'Muitas tentativas. Aguarde 15 minutos.');
+    const a = one('SELECT * FROM admins WHERE username = ?', String(username || ''));
+    if (!a || !verifyPassword(password || '', a.pass_hash)) {
+      loginFailed(key);
+      audit({ actorType: 'admin', actorName: String(username || '').slice(0, 60), action: 'auth.login', ok: false, ip: ctx.ip });
+      fail(401, 'Usuário ou senha incorretos.');
+    }
+    loginOk(key);
+    ctx.setCookie(sessionCookie('admin', createSession('admin', a.id, ctx.ip), ctx.secure));
+    audit({ actorType: 'admin', actorId: a.id, actorName: a.username, action: 'auth.login', ok: true, ip: ctx.ip });
+    return { user: { id: a.id, username: a.username } };
+  },
+  // Primeiro acesso: diz se ainda não há administrador, e cria o primeiro.
+  'GET /auth/setup-status': () => ({ needsSetup: !one('SELECT id FROM admins LIMIT 1') }),
+  'POST /auth/setup': (ctx) => {
+    if (one('SELECT id FROM admins LIMIT 1')) fail(409, 'Já existe um administrador. Use a tela de entrar.');
+    const username = str(ctx.body.username, 60, 'Usuário') || 'admin';
+    const password = String(ctx.body.password || '');
+    if (password.length < 10) fail(400, 'A senha precisa de pelo menos 10 caracteres.');
+    const r = run('INSERT INTO admins(username, pass_hash, created_at) VALUES(?,?,?)', username, hashPassword(password), nowIso());
+    const id = Number(r.lastInsertRowid);
+    ctx.setCookie(sessionCookie('admin', createSession('admin', id, ctx.ip), ctx.secure));
+    audit({ actorType: 'admin', actorId: id, actorName: username, action: 'auth.setup', ok: true, ip: ctx.ip });
+    return { user: { id, username } };
+  },
+  'POST /auth/logout': (ctx) => { destroySession(ctx.req, 'admin'); ctx.setCookie(sessionCookie('admin', null, ctx.secure)); return { ok: true }; },
+  'GET /auth/me': (ctx) => ({ user: { id: ctx.admin.id, username: ctx.admin.username }, apiConfigured: apiConfigured() }),
+  'POST /auth/password': (ctx) => {
+    const a = one('SELECT * FROM admins WHERE id = ?', ctx.admin.id);
+    if (!verifyPassword(ctx.body.current || '', a.pass_hash)) fail(400, 'Senha atual incorreta.');
+    if (String(ctx.body.next || '').length < 10) fail(400, 'A nova senha precisa de pelo menos 10 caracteres.');
+    run('UPDATE admins SET pass_hash = ? WHERE id = ?', hashPassword(ctx.body.next), a.id);
+    destroySessionsOf('admin', a.id);
+    ctx.setCookie(sessionCookie('admin', createSession('admin', a.id, ctx.ip), ctx.secure));
+    audit({ actorType: 'admin', actorId: a.id, actorName: a.username, action: 'auth.password', ok: true, ip: ctx.ip });
+    return { ok: true };
+  },
+
+  // ---------- Visão geral ----------
+  'GET /dashboard': async (ctx) => {
+    let syncError = null;
+    try { await syncLines(); } catch (e) { syncError = e.message; }
+    const lines = cachedLines();
+    const c = (v) => lines.filter(VIEWS[v]).length;
+    const d = new Date();
+    const ms = new Date(d.getFullYear(), d.getMonth(), 1).toISOString();
+    const pm = new Date(d.getFullYear(), d.getMonth() - 1, 1).toISOString();
+    const sum = (a, b) => one("SELECT COALESCE(SUM(amount_cents),0) AS s, COUNT(*) AS n FROM payments WHERE status = 'valid' AND paid_at >= ? AND paid_at < ?", a, b);
+    const tm = sum(ms, '9999'); const lm = sum(pm, ms);
+    return {
+      generatedAt: nowIso(), lastSyncAt: lastSyncAt(), syncError,
+      counts: { total: c('all'), active: c('active'), blocked: c('blocked'), trials: c('trial'), expired: c('expired'), expiring7: c('expiring7'), expiring48: c('expiring48') },
+      revenue: { thisMonthCents: tm.s, thisMonthCount: tm.n, lastMonthCents: lm.s, lastMonthCount: lm.n },
+      openTickets: one("SELECT COUNT(*) AS n FROM tickets WHERE status = 'open'").n,
+      upcoming: lines.filter(VIEWS.expiring7).sort((a, b) => a.expDate.localeCompare(b.expDate)).slice(0, 8).map(adminView),
+      recentActivity: all('SELECT * FROM audit ORDER BY id DESC LIMIT 8'),
+    };
+  },
+  'GET /catalog': () => CAT.catalogSnapshot(),
+  'POST /sync': async () => { await syncLines({ force: true }); return { ok: true, lastSyncAt: lastSyncAt(), total: cachedLines().length }; },
+
+  // ---------- Clientes (GET /lines) ----------
+  'GET /customers': async (ctx) => {
+    const q = ctx.query;
+    await syncLines({ force: q.refresh === '1' });
+    let list = cachedLines().filter(VIEWS[q.view] || VIEWS.all);
+    if (q.q) {
+      const s = String(q.q).toLowerCase();
+      const profs = new Map(all('SELECT line_id, name, email FROM profiles').map((p) => [p.line_id, p]));
+      list = list.filter((l) => [l.username, l.whatsapp, l.notes, profs.get(l.id)?.name, profs.get(l.id)?.email, String(l.id)].some((f) => String(f || '').toLowerCase().includes(s)));
+    }
+    if (q.plan) list = list.filter((l) => l.planId === Number(q.plan));
+    const [f, dir] = String(q.orderBy || 'exp_date.ASC').split('.');
+    const key = f === 'createdAt' ? 'createdAt' : 'expDate';
+    list.sort((a, b) => (dir === 'DESC' ? -1 : 1) * String(a[key] || '').localeCompare(String(b[key] || '')));
+    const r = page(list, q.page || 1, Number(q.perPage) || 25);
+    return { ...r, items: r.items.map((l) => ({ ...adminView(l), matchedBy: null })), view: q.view || 'all', lastSyncAt: lastSyncAt() };
+  },
+  'GET /customers/:id': async (ctx) => {
+    const l = await lineOr404(ctx.params.id);
+    return {
+      customer: adminView(l),
+      payments: all('SELECT * FROM payments WHERE line_id = ? ORDER BY paid_at DESC', l.id),
+      history: all('SELECT * FROM audit WHERE line_id = ? ORDER BY id DESC LIMIT 30', l.id),
+      tickets: all('SELECT * FROM tickets WHERE line_id = ? ORDER BY updated_at DESC', l.id),
+    };
+  },
+
+  // POST /lines/v2 — cria cliente (usa créditos)
+  'POST /customers': async (ctx) => {
+    const b = ctx.body;
+    checkPlanPackages(b);
+    const per = period(b);
+    const body = {
+      isTrial: Number(b.isTrial) ? 1 : 0, planId: Number(b.planId), package_iptv: Number(b.package_iptv), package_p2p: String(b.package_p2p),
+      access_iptv: intIn(b.access_iptv ?? 1, 0, 20, 'Telas IPTV'), access_nexus: intIn(b.access_nexus ?? 0, 0, 20, 'Telas Nexus'),
+      country: str(b.country, 60, 'País') || 'Brasil', ...per,
+      ...(b.whatsapp ? { whatsapp: wa(b.whatsapp) } : {}),
+    };
+    return once('lines.create', body, async () => {
+      const r = await call(ctx, { action: 'customer.create', method: 'POST', path: '/lines/v2', body, detail: `plano ${body.planId}` });
+      const credentials = credentialsFrom(r.data);
+      let l = absorbLine(r.data);
+      if (!l) { await syncLines({ force: true }); l = credentials ? cachedLines().find((x) => x.username === credentials.username) : null; }
+      if (l) {
+        run('INSERT INTO profiles(line_id, name, email, phone, internal_notes, updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(line_id) DO UPDATE SET name=excluded.name, email=excluded.email, phone=excluded.phone, internal_notes=excluded.internal_notes, updated_at=excluded.updated_at',
+          l.id, str(b.name, 120, 'Nome') || null, str(b.email, 160, 'E-mail') || null, str(b.phone, 40, 'Telefone') || null, str(b.internal_notes, 1000, 'Observações') || null, nowIso());
+      }
+      const payment = l ? addPayment(ctx, l, b.payment, per) : null;
+      return { customer: l ? adminView(l) : { id: null }, credentials, payment, apiResponse: l ? undefined : 'Cliente criado, mas a resposta não trouxe o ID. Atualize a lista.' };
+    });
+  },
+
+  // PATCH /lines/{id} — edição (WhatsApp, país, observação) + perfil local
+  'PATCH /customers/:id': async (ctx) => {
+    const l = await lineOr404(ctx.params.id);
+    const b = ctx.body;
+    const changes = {};
+    if (b.whatsapp !== undefined && b.whatsapp !== '') changes.whatsapp = wa(b.whatsapp);
+    if (b.country) changes.country = str(b.country, 60, 'País');
+    if (b.notes !== undefined) changes.notes = str(b.notes, 500, 'Observação');
+    if (b.sale_value !== undefined && b.sale_value !== '') changes.sale_value = money(b.sale_value) / 100;
+    if (Object.keys(changes).length) {
+      // A rota marca whatsapp e country como obrigatórios: envia os dois sempre,
+      // usando o valor atual quando não mudou. (password também consta como
+      // obrigatório na doc; ver ANALISE.md — enviado só quando o admin troca.)
+      const apiBody = {
+        whatsapp: changes.whatsapp ?? l.whatsapp ?? '',
+        country: changes.country ?? l.country ?? 'Brasil',
+        ...(changes.notes !== undefined ? { notes: changes.notes } : {}),
+        ...(changes.sale_value !== undefined ? { sale_value: changes.sale_value } : {}),
+      };
+      await call(ctx, { action: 'customer.edit', line: l, method: 'PATCH', path: `/lines/${l.id}`, body: apiBody });
+      patchCachedLine(l.id, changes);
+    }
+    const local = {};
+    for (const [k, max] of [['name', 120], ['email', 160], ['phone', 40], ['internal_notes', 1000]]) if (b[k] !== undefined) local[k] = str(b[k], max, k);
+    if (Object.keys(local).length) {
+      const p = { ...profileOf(l.id), ...local };
+      run('INSERT INTO profiles(line_id, name, email, phone, internal_notes, updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(line_id) DO UPDATE SET name=excluded.name, email=excluded.email, phone=excluded.phone, internal_notes=excluded.internal_notes, updated_at=excluded.updated_at',
+        l.id, p.name || null, p.email || null, p.phone || null, p.internal_notes || null, nowIso());
+      audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'customer.profile', line: l, ok: true, ip: ctx.ip });
+    }
+    return { customer: adminView(cachedLine(l.id)) };
+  },
+
+  // DELETE /lines/{id}
+  'DELETE /customers/:id': async (ctx) => {
+    const l = await lineOr404(ctx.params.id);
+    if (ctx.body.confirmUsername !== l.username) fail(400, 'Para excluir, digite exatamente o usuário do cliente.');
+    await call(ctx, { action: 'customer.delete', line: l, method: 'DELETE', path: `/lines/${l.id}` });
+    removeCachedLine(l.id);
+    return { ok: true };
+  },
+
+  // PATCH /lines/{id} {status:0|1} — documentado
+  'POST /customers/:id/block': async (ctx) => {
+    const l = await lineOr404(ctx.params.id);
+    await call(ctx, { action: 'customer.block', line: l, method: 'PATCH', path: `/lines/${l.id}`, body: { status: 0 } });
+    return { customer: adminView(patchCachedLine(l.id, { status: 0 })) };
+  },
+  'POST /customers/:id/unblock': async (ctx) => {
+    const l = await lineOr404(ctx.params.id);
+    await call(ctx, { action: 'customer.unblock', line: l, method: 'PATCH', path: `/lines/${l.id}`, body: { status: 1 } });
+    return { customer: adminView(patchCachedLine(l.id, { status: 1 })) };
+  },
+
+  // PATCH /lines/v2/extend/{id} — renovação (usa créditos)
+  'POST /customers/:id/extend': async (ctx) => {
+    const l = await lineOr404(ctx.params.id);
+    const per = period(ctx.body);
+    return once(`lines.extend.${l.id}`, per, async () => {
+      const r = await call(ctx, { action: 'customer.extend', line: l, method: 'PATCH', path: `/lines/v2/extend/${l.id}`, body: per, detail: per.days ? `${per.days} dia(s)` : `${per.months} mês(es)` });
+      const nl = absorbLine(r.data) || (await syncLines({ force: true }), cachedLine(l.id)) || l;
+      return { customer: adminView(nl), newExpDate: nl.expDate, payment: addPayment(ctx, nl, ctx.body.payment, per) };
+    });
+  },
+
+  // PATCH /lines/48-add/{id}
+  'POST /customers/:id/bonus48h': async (ctx) => {
+    const l = await lineOr404(ctx.params.id);
+    return once(`lines.48add.${l.id}`, {}, async () => {
+      const r = await call(ctx, { action: 'customer.bonus48h', line: l, method: 'PATCH', path: `/lines/48-add/${l.id}` });
+      const nl = absorbLine(r.data) || (await syncLines({ force: true }), cachedLine(l.id)) || l;
+      return { customer: adminView(nl), newExpDate: nl.expDate };
+    });
+  },
+
+  // PATCH /lines/v2/active/{id} — converte teste em cliente (usa créditos)
+  'POST /customers/:id/activate': async (ctx) => {
+    const l = await lineOr404(ctx.params.id);
+    if (!l.isTrial) fail(400, 'Este cliente não é um teste.');
+    const b = ctx.body;
+    checkPlanPackages(b);
+    const per = period(b);
+    const body = {
+      planId: Number(b.planId), package_iptv: Number(b.package_iptv), package_p2p: String(b.package_p2p),
+      access_iptv: intIn(b.access_iptv ?? 1, 0, 20, 'Telas IPTV'), access_nexus: intIn(b.access_nexus ?? 0, 0, 20, 'Telas Nexus'),
+      country: str(b.country, 60, 'País') || 'Brasil', ...per, ...(b.whatsapp ? { whatsapp: wa(b.whatsapp) } : {}),
+    };
+    return once(`lines.active.${l.id}`, body, async () => {
+      const r = await call(ctx, { action: 'customer.activate', line: l, method: 'PATCH', path: `/lines/v2/active/${l.id}`, body });
+      const nl = absorbLine(r.data) || (await syncLines({ force: true }), cachedLine(l.id)) || l;
+      return { customer: adminView(nl), payment: addPayment(ctx, nl, b.payment, per) };
+    });
+  },
+
+  // PATCH /lines/manage-plan/{id} — rota que veio da documentação original (ver ANALISE.md)
+  'POST /customers/:id/plan': async (ctx) => {
+    const l = await lineOr404(ctx.params.id);
+    const b = ctx.body;
+    checkPlanPackages(b, { requirePlan: false });
+    const body = {};
+    if (b.planId !== undefined) body.planId = Number(b.planId);
+    if (b.package_iptv !== undefined) body.package_iptv = Number(b.package_iptv);
+    if (b.package_p2p !== undefined) body.package_p2p = String(b.package_p2p);
+    if (b.access !== undefined) body.access = intIn(b.access, 0, 20, 'Telas');
+    if (b.access_nexus !== undefined) body.access_nexus = intIn(b.access_nexus, 0, 20, 'Telas Nexus');
+    if (b.serviceId !== undefined && b.serviceId !== '') body.serviceId = b.serviceId;
+    if (b.krator_package !== undefined && b.krator_package !== '') body.krator_package = String(b.krator_package);
+    if (b.addons !== undefined) body.addons = b.addons; // array simples de números
+    if (!Object.keys(body).length) fail(400, 'Nada para alterar.');
+    const r = await call(ctx, { action: 'customer.plan', line: l, method: 'PATCH', path: `/lines/manage-plan/${l.id}`, body, detail: JSON.stringify(body) });
+    const nl = absorbLine(r.data) || (await syncLines({ force: true }), cachedLine(l.id)) || l;
+    return { customer: adminView(nl) };
+  },
+
+  // PATCH /lines/recreate/{id} — nova senha
+  'POST /customers/:id/recreate': async (ctx) => {
+    const l = await lineOr404(ctx.params.id);
+    const pw = String(ctx.body.password || '');
+    if (!/^[A-Za-z0-9@#$%&*_.!-]{6,60}$/.test(pw)) fail(400, 'Senha: de 6 a 60 caracteres (letras, números e @ # $ % & * _ - . !).');
+    await call(ctx, { action: 'customer.recreate', line: l, method: 'PATCH', path: `/lines/recreate/${l.id}`, body: { password: pw } });
+    destroySessionsOf('customer', l.id);
+    return { customer: adminView(l) };
+  },
+
+  // ---------- Ativação em aplicativos (assíncrona) ----------
+  'GET /apps': async (ctx) => {
+    const r = await call(ctx, { action: 'apps.list', method: 'GET', path: '/app-activations/apps' });
+    return { items: listFrom(r.data).length ? listFrom(r.data) : Array.isArray(r.data) ? r.data : [], raw: listFrom(r.data).length ? undefined : r.data };
+  },
+  'GET /customers/:id/apps': async (ctx) => {
+    const l = await lineOr404(ctx.params.id);
+    const r = await getActivations(l.id);
+    const items = listFrom(r.data).map((a) => ({
+      id: a.id ?? a.activation_id, app_name: a.app_name ?? a.nameApp ?? a.app ?? '—', mac: a.mac ?? a.device ?? '—',
+      status: String(a.status ?? 'pending').toLowerCase(), error_message: a.error_message ?? a.error ?? null, created_at: a.created_at ?? null,
+    }));
+    for (const a of items) run('UPDATE app_activations SET status = ?, error_message = ?, updated_at = ? WHERE activation_id = ?', a.status, a.error_message, nowIso(), String(a.id));
+    return { items };
+  },
+  'POST /customers/:id/apps': async (ctx) => {
+    const l = await lineOr404(ctx.params.id);
+    const b = ctx.body;
+    const body = {
+      id_user: l.id, // ver ANALISE.md: confirmar o nome do campo que identifica a linha
+      nameApp: str(b.nameApp, 60, 'Aplicativo') || fail(400, 'Informe o código do aplicativo.'),
+      mac: str(b.mac, 64, 'MAC') || fail(400, 'Informe o MAC ou código do dispositivo.'),
+      namePlaylist: str(b.namePlaylist, 30, 'Nome da playlist') || fail(400, 'Informe o nome da playlist.'),
+      ...(b.deviceKey ? { deviceKey: str(b.deviceKey, 64, 'Chave do dispositivo') } : {}),
+    };
+    return once(`apps.${l.id}`, body, async () => {
+      const r = await call(ctx, { action: 'customer.app_activate', line: l, method: 'POST', path: '/lines/active/app/xstream', body, detail: body.nameApp });
+      const activationId = r.data?.activation_id ?? r.data?.id ?? r.data?.data?.id ?? null;
+      run('INSERT INTO app_activations(line_id, activation_id, app_name, mac, playlist_name, status, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?)',
+        l.id, activationId === null ? null : String(activationId), body.nameApp, body.mac, body.namePlaylist, 'pending', nowIso(), nowIso());
+      pollActivation(ctx, l, activationId);
+      // Receber a resposta NÃO confirma a ativação: o status final vem da consulta.
+      return { activation: { status: 'pending', activation_id: activationId, message: 'Ativação enviada. O resultado aparece em "Consultar ativações".' } };
+    });
+  },
+
+  // ---------- Testes ----------
+  'POST /trials': async (ctx) => {
+    const b = ctx.body;
+    const path = b.kind === 'nexus' ? '/lines/nexus/test' : b.kind === 'krator' ? '/lines/krator/test' : '/lines/test';
+    if (b.package_iptv !== undefined && !CAT.isValidIPTV(Number(b.package_iptv))) fail(400, 'Pacote IPTV inexistente no catálogo.');
+    if (b.package_p2p && !CAT.isValidP2P(String(b.package_p2p))) fail(400, 'Pacote P2P inexistente ou indisponível.');
+    const body = {
+      testDuration: intIn(b.testDuration ?? 1, 1, 30, 'Duração'),
+      ...(b.package_iptv !== undefined ? { package_iptv: Number(b.package_iptv) } : {}),
+      ...(b.package_p2p ? { package_p2p: String(b.package_p2p) } : {}),
+      ...(b.krator_package ? { krator_package: String(b.krator_package) } : {}),
+      ...(b.notes ? { notes: str(b.notes, 500, 'Observação') } : {}),
+    };
+    // Teste Krator (POST /lines/krator/test) exige package_p2p, package_iptv,
+    // krator_package, testDuration e serviceId.
+    if (b.kind === 'krator') {
+      if (!body.package_p2p || body.package_iptv === undefined) fail(400, 'Teste Krator: informe os pacotes IPTV e P2P.');
+      body.krator_package = String(b.krator_package || '1');
+      body.serviceId = str(b.serviceId, 64, 'serviceId') || fail(400, 'Teste Krator: informe o serviceId (fornecido pelo fornecedor).');
+    }
+    return once(`trial.${b.kind}`, { ...body, name: b.name, phone: b.phone }, async () => {
+      const r = await call(ctx, { action: `trial.create.${b.kind === 'nexus' ? 'nexus' : 'common'}`, method: 'POST', path, body, detail: `${body.testDuration} dia(s)` });
+      const credentials = credentialsFrom(r.data);
+      let l = absorbLine(r.data);
+      if (!l) { await syncLines({ force: true }); l = credentials ? cachedLines().find((x) => x.username === credentials.username) : null; }
+      if (l && (b.name || b.phone)) {
+        run('INSERT INTO profiles(line_id, name, phone, updated_at) VALUES(?,?,?,?) ON CONFLICT(line_id) DO UPDATE SET name=excluded.name, phone=excluded.phone, updated_at=excluded.updated_at',
+          l.id, str(b.name, 120, 'Nome') || null, str(b.phone, 40, 'Telefone') || null, nowIso());
+      }
+      return { customer: l ? adminView(l) : null, credentials };
+    });
+  },
+
+  // ---------- Pagamentos (banco próprio) ----------
+  'GET /payments': (ctx) => {
+    const q = ctx.query;
+    const where = []; const args = [];
+    if (q.lineId) { where.push('line_id = ?'); args.push(Number(q.lineId)); }
+    if (q.from) { where.push('paid_at >= ?'); args.push(q.from); }
+    if (q.to) { where.push('paid_at <= ?'); args.push(`${q.to}T23:59:59.999Z`); }
+    if (q.status) { where.push('status = ?'); args.push(q.status); }
+    const w = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    const list = all(`SELECT * FROM payments ${w} ORDER BY paid_at DESC`, ...args);
+    return { ...page(list, q.page || 1, Number(q.perPage) || 50), sumCents: list.filter((p) => p.status === 'valid').reduce((s, p) => s + p.amount_cents, 0) };
+  },
+  'POST /payments': async (ctx) => {
+    const l = await lineOr404(ctx.body.lineId);
+    const per = ctx.body.period_days || ctx.body.period_months ? { days: Number(ctx.body.period_days) || undefined, months: Number(ctx.body.period_months) || undefined } : null;
+    return { payment: addPayment(ctx, l, ctx.body, per) };
+  },
+  'POST /payments/:id/void': (ctx) => {
+    const p = one('SELECT * FROM payments WHERE id = ?', Number(ctx.params.id)) || fail(404, 'Pagamento não encontrado.');
+    if (p.status === 'void') fail(400, 'Pagamento já estornado.');
+    const reason = str(ctx.body.reason, 300, 'Motivo') || fail(400, 'Informe o motivo.');
+    run("UPDATE payments SET status = 'void', void_reason = ?, voided_at = ? WHERE id = ?", reason, nowIso(), p.id);
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'payment.void', line: { id: p.line_id, username: p.username }, ok: true, detail: reason, ip: ctx.ip });
+    return { payment: one('SELECT * FROM payments WHERE id = ?', p.id) };
+  },
+
+  // ---------- Histórico ----------
+  'GET /audit': (ctx) => {
+    const q = ctx.query;
+    const where = []; const args = [];
+    if (q.actorType) { where.push('actor_type = ?'); args.push(q.actorType); }
+    if (q.ok) { where.push('ok = ?'); args.push(Number(q.ok)); }
+    if (q.action) { where.push('action = ?'); args.push(q.action); }
+    if (q.lineId) { where.push('line_id = ?'); args.push(Number(q.lineId)); }
+    const w = where.length ? `WHERE ${where.join(' AND ')}` : '';
+    return page(all(`SELECT * FROM audit ${w} ORDER BY id DESC LIMIT 5000`, ...args), q.page || 1, Number(q.perPage) || 50);
+  },
+
+  // ---------- Chamados ----------
+  'GET /tickets': (ctx) => {
+    const list = ctx.query.status ? all('SELECT * FROM tickets WHERE status = ? ORDER BY updated_at DESC', ctx.query.status) : all('SELECT * FROM tickets ORDER BY updated_at DESC');
+    return page(list, ctx.query.page || 1, 50);
+  },
+  'GET /tickets/:id': (ctx) => {
+    const t = one('SELECT * FROM tickets WHERE id = ?', Number(ctx.params.id)) || fail(404, 'Chamado não encontrado.');
+    return { ticket: t, messages: all('SELECT * FROM messages WHERE ticket_id = ? ORDER BY id', t.id), profile: { name: profileOf(t.line_id).name || null } };
+  },
+  'POST /tickets/:id/reply': (ctx) => {
+    const t = one('SELECT * FROM tickets WHERE id = ?', Number(ctx.params.id)) || fail(404, 'Chamado não encontrado.');
+    const body = str(ctx.body.body, 4000, 'Mensagem') || fail(400, 'Escreva a resposta.');
+    run('INSERT INTO messages(ticket_id, author_type, author_name, body, created_at) VALUES(?,?,?,?,?)', t.id, 'admin', ctx.adminName, body, nowIso());
+    run("UPDATE tickets SET status = 'answered', updated_at = ? WHERE id = ?", nowIso(), t.id);
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'ticket.reply', line: { id: t.line_id, username: t.username }, ok: true, detail: `#${t.id}`, ip: ctx.ip });
+    return { ticket: one('SELECT * FROM tickets WHERE id = ?', t.id), messages: all('SELECT * FROM messages WHERE ticket_id = ? ORDER BY id', t.id) };
+  },
+  'POST /tickets/:id/status': (ctx) => {
+    if (!['open', 'answered', 'closed'].includes(ctx.body.status)) fail(400, 'Status inválido.');
+    run('UPDATE tickets SET status = ?, updated_at = ? WHERE id = ?', ctx.body.status, nowIso(), Number(ctx.params.id));
+    return { ticket: one('SELECT * FROM tickets WHERE id = ?', Number(ctx.params.id)) };
+  },
+
+  // ---------- Configurações ----------
+  'GET /settings': () => {
+    const c = apiConfig();
+    const mask = (k) => (k ? `${k.slice(0, 3)}••••${k.slice(-4)}` : '');
+    return {
+      settings: appSettings(),
+      api: { base_url: c.baseUrl, auth_mode: c.authMode, api_key_masked: mask(c.apiKey), has_api_key: Boolean(c.apiKey), username: c.username, has_password: Boolean(c.password), configured: apiConfigured() },
+    };
+  },
+  'PUT /settings': (ctx) => {
+    const b = ctx.body;
+    const cur = appSettings();
+    const next = { ...cur };
+    if (b.company_name !== undefined) next.company_name = str(b.company_name, 80, 'Nome da empresa') || cur.company_name;
+    if (b.support_whatsapp !== undefined) next.support_whatsapp = b.support_whatsapp ? wa(b.support_whatsapp) : '';
+    if (b.support_hours !== undefined) next.support_hours = str(b.support_hours, 120, 'Horário');
+    if (b.whatsapp_message !== undefined) next.whatsapp_message = str(b.whatsapp_message, 300, 'Mensagem');
+    if (b.allow_client_password_change !== undefined) next.allow_client_password_change = Boolean(b.allow_client_password_change);
+    if (b.server_url !== undefined) {
+      const v = String(b.server_url || '').trim();
+      if (v) { try { const u = new URL(v); if (!/^https?:$/.test(u.protocol)) throw 0; } catch { fail(400, 'Link do servidor inválido. Use um endereço começando com http:// ou https://'); } }
+      next.server_url = v;
+    }
+    if (Array.isArray(b.faq)) next.faq = b.faq.slice(0, 30).map((x) => ({ q: str(x.q, 200, 'Pergunta'), a: str(x.a, 2000, 'Resposta') })).filter((x) => x.q && x.a);
+    // Campos lidos pelo app do cliente (rota pública /app-config.json)
+    if (b.app_name !== undefined) next.app_name = str(b.app_name, 60, 'Nome do app') || cur.app_name;
+    if (b.app_notice !== undefined) next.app_notice = str(b.app_notice, 160, 'Aviso do app');
+    for (const [k, label] of [['renew_url', 'Link de pagamento'], ['site_url', 'Link do site'], ['app_site_url', 'Link do site do app']]) {
+      if (b[k] !== undefined) {
+        const v = String(b[k] || '').trim();
+        if (v) { try { const u = new URL(v); if (!/^https?:$/.test(u.protocol)) throw 0; } catch { fail(400, `${label} inválido. Use http:// ou https://`); } }
+        next[k] = v;
+      }
+    }
+    setSetting('app', next);
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'settings.update', ok: true, ip: ctx.ip });
+    return { settings: next };
+  },
+  // Conexão com a API: grava no servidor; a chave nunca volta para o navegador.
+  'PUT /settings/api': (ctx) => {
+    const b = ctx.body;
+    const cur = getSetting('api', {}) || {};
+    const next = { ...cur };
+    if (b.base_url !== undefined) {
+      const v = String(b.base_url || '').trim().replace(/\/+$/, '');
+      if (v) { try { const u = new URL(v); if (u.protocol !== 'https:') throw 0; } catch { fail(400, 'URL base inválida. Use o endereço https:// da API.'); } }
+      next.base_url = v || undefined;
+    }
+    if (b.auth_mode !== undefined) {
+      if (!['api_key_header', 'api_key_bearer', 'jwt'].includes(b.auth_mode)) fail(400, 'Modo de autenticação inválido.');
+      next.auth_mode = b.auth_mode;
+    }
+    if (b.api_key) { if (!/^[\w.-]{10,200}$/.test(b.api_key)) fail(400, 'API Key em formato inválido.'); next.api_key = b.api_key; }
+    if (b.clear_api_key) delete next.api_key;
+    if (b.username !== undefined) next.username = str(b.username, 120, 'Usuário') || undefined;
+    if (b.password) next.password = String(b.password).slice(0, 200);
+    setSetting('api', next);
+    resetAuth();
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'settings.api_update', ok: true, ip: ctx.ip });
+    return adminRoutes['GET /settings'](ctx);
+  },
+  'POST /settings/api/test': async (ctx) => {
+    if (!apiConfigured()) fail(400, 'Preencha a URL base e a API Key (ou usuário e senha, no modo JWT) antes de testar.');
+    const t0 = Date.now();
+    try {
+      const r = await api('GET', '/lines');
+      audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'settings.api_test', endpoint: 'GET /lines', status: r.status, ok: true, ip: ctx.ip });
+      return { ok: true, ms: Date.now() - t0, lines: listFrom(r.data).length, message: 'Conectado. A API respondeu à consulta de clientes.' };
+    } catch (e) {
+      audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'settings.api_test', endpoint: 'GET /lines', status: e.extra?.apiStatus ?? e.status, ok: false, detail: e.message, ip: ctx.ip });
+      return { ok: false, ms: Date.now() - t0, message: e.message };
+    }
+  },
+
+  // ---------- Revendedores (POST/PATCH/DELETE /users) ----------
+  // Não há rota de listagem no prompt: a lista mostra os revendedores criados por este painel.
+  'GET /resellers': () => ({ items: all('SELECT id, username, data, created_at FROM resellers WHERE deleted_at IS NULL ORDER BY id DESC').map((r) => ({ ...JSON.parse(r.data), id: r.id, username: r.username, created_at: r.created_at })) }),
+  'POST /resellers': async (ctx) => {
+    const b = ctx.body;
+    // POST /users exige username, password, is_master, credits (string) e country.
+    const body = {
+      username: str(b.username, 60, 'Usuário') || fail(400, 'Informe o usuário.'),
+      password: (/^.{6,60}$/.test(b.password || '') ? String(b.password) : fail(400, 'Senha: de 6 a 60 caracteres.')),
+      is_master: Number(b.is_master) ? 1 : 0,
+      credits: String(intIn(b.credits ?? 0, 0, 1000000, 'Créditos')),
+      country: str(b.country, 60, 'País') || 'Brasil',
+      ...(b.whatsapp ? { whatsapp: wa(b.whatsapp) } : {}),
+      ...(b.email ? { email: str(b.email, 160, 'E-mail') } : {}),
+      ...(b.notes ? { notes: str(b.notes, 500, 'Observação') } : {}),
+    };
+    return once('users.create', { username: body.username }, async () => {
+      const r = await call(ctx, { action: 'reseller.create', method: 'POST', path: '/users', body, detail: body.username });
+      const id = Number(r.data?.id ?? r.data?.data?.id ?? r.data?.user?.id);
+      if (!Number.isFinite(id)) return { reseller: null, message: 'Revendedor criado, mas a resposta não trouxe o ID. Confira no painel do fornecedor.' };
+      run('INSERT INTO resellers(id, username, data, created_at) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET username = excluded.username, data = excluded.data, deleted_at = NULL',
+        id, body.username, JSON.stringify({ credits: body.credits ?? null }), nowIso());
+      return { reseller: { id, username: body.username } };
+    });
+  },
+  // PATCH /users/{id} exige username, password, country e whatsapp.
+  'PATCH /resellers/:id': async (ctx) => {
+    const id = Number(ctx.params.id);
+    const b = ctx.body;
+    const body = {
+      username: str(b.username, 60, 'Usuário') || fail(400, 'Informe o usuário.'),
+      password: (/^.{6,60}$/.test(b.password || '') ? String(b.password) : fail(400, 'Senha: de 6 a 60 caracteres.')),
+      country: str(b.country, 60, 'País') || 'Brasil',
+      whatsapp: b.whatsapp ? wa(b.whatsapp) : '',
+      ...(b.email ? { email: str(b.email, 160, 'E-mail') } : {}),
+      ...(b.notes ? { notes: str(b.notes, 500, 'Observação') } : {}),
+    };
+    await call(ctx, { action: 'reseller.edit', method: 'PATCH', path: `/users/${id}`, body, detail: `#${id}` });
+    if (body.username) run('UPDATE resellers SET username = ? WHERE id = ?', body.username, id);
+    return { ok: true };
+  },
+  'POST /resellers/:id/credits': async (ctx) => {
+    const id = Number(ctx.params.id);
+    const credits = intIn(ctx.body.credits, 1, 1000000, 'Créditos');
+    const notes = ctx.body.notes ? str(ctx.body.notes, 300, 'Observação') : undefined;
+    return once(`users.credits.${id}`, { credits, nonce: ctx.body.nonce }, async () => {
+      const r = await call(ctx, { action: 'reseller.credits', method: 'PATCH', path: `/users/credits/${id}`, body: { credits, ...(notes ? { notes } : {}) }, detail: `${credits} crédito(s) para #${id}` });
+      return { ok: true, result: r.data };
+    });
+  },
+  'DELETE /resellers/:id': async (ctx) => {
+    const id = Number(ctx.params.id);
+    const r = one('SELECT username FROM resellers WHERE id = ?', id);
+    if (r && ctx.body.confirmUsername !== r.username) fail(400, 'Para excluir, digite exatamente o usuário do revendedor.');
+    await call(ctx, { action: 'reseller.delete', method: 'DELETE', path: `/users/${id}`, detail: `#${id}` });
+    run('UPDATE resellers SET deleted_at = ? WHERE id = ?', nowIso(), id);
+    return { ok: true };
+  },
+
+  // ---------- Migração em lote (até 50 itens) ----------
+  'POST /migrations/validate': async (ctx) => {
+    const items = migrationItems(ctx.body.items);
+    const r = await call(ctx, { action: 'migration.validate', method: 'POST', path: '/migrations/v2/validate', body: { items }, detail: `${items.length} item(ns)` });
+    return { ok: true, result: r.data };
+  },
+  'POST /migrations': async (ctx) => {
+    const items = migrationItems(ctx.body.items);
+    for (const it of items) {
+      if (it.package_id === undefined || !Number.isInteger(Number(it.package_id))) fail(400, 'Cada item precisa de package_id (ID do pacote IPTV, número inteiro).');
+      if (!it.link && !(it.username && it.password)) fail(400, 'Cada item precisa de "link" OU de "username" e "password".');
+    }
+    // Chave de idempotência (8–100 caracteres) no CORPO, como a documentação exige.
+    // Estável para o MESMO lote: reenviar a mesma chave devolve o lote, sem cobrar de novo.
+    const idemKey = ctx.body.idempotency_key || createHash('sha256').update(JSON.stringify(items)).digest('hex');
+    const r = await call(ctx, { action: 'migration.submit', method: 'POST', path: '/migrations/v2', body: { idempotency_key: idemKey, items }, detail: `${items.length} item(ns)` });
+    const batchId = String(r.data?.id ?? r.data?.batch_id ?? r.data?.data?.id ?? `local-${Date.now()}`);
+    run('INSERT INTO migration_batches(id, idempotency_key, items, state, response, created_at, updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET response = excluded.response, updated_at = excluded.updated_at',
+      batchId, idemKey, items.length, String(r.data?.status ?? 'queued'), JSON.stringify(r.data), nowIso(), nowIso());
+    return { batchId, idempotencyKey: idemKey, result: r.data };
+  },
+  'GET /migrations/batches/latest': async (ctx) => ({ result: (await call(ctx, { action: 'migration.latest', method: 'GET', path: '/migrations/v2/batches/latest' })).data }),
+  'GET /migrations/batches/:id': async (ctx) => {
+    const id = String(ctx.params.id);
+    const r = await call(ctx, { action: 'migration.status', method: 'GET', path: `/migrations/v2/batches/${encodeURIComponent(id)}` });
+    run('UPDATE migration_batches SET state = ?, response = ?, updated_at = ? WHERE id = ?', String(r.data?.status ?? ''), JSON.stringify(r.data), nowIso(), id);
+    return { result: r.data };
+  },
+  'GET /migrations/history': async (ctx) => ({
+    result: (await call(ctx, { action: 'migration.history', method: 'GET', path: '/migrations/v2/history' })).data,
+    local: all('SELECT id, items, state, created_at, updated_at FROM migration_batches ORDER BY created_at DESC LIMIT 50'),
+  }),
+};
+
+// A documentação diverge entre /app-activations/{id} e /lines/app-activations/{id}.
+// Tenta o primeiro; se der 404, usa o segundo, e lembra qual funcionou.
+let activationsPath = null;
+async function getActivations(id) {
+  const paths = activationsPath ? [activationsPath] : [`/lines/app-activations/${id}`, `/app-activations/${id}`];
+  let lastErr;
+  for (const p of paths) {
+    try { const r = await api('GET', p); activationsPath = p.replace(String(id), '{id}'); return r; }
+    catch (e) { lastErr = e; if (e.status !== 404 && e.extra?.apiStatus !== 404) throw e; }
+  }
+  throw lastErr;
+}
+
+function migrationItems(items) {
+  if (!Array.isArray(items) || !items.length) fail(400, 'Envie a lista de itens do lote.');
+  if (items.length > 50) fail(400, 'Limite de 50 itens por lote (documentação).');
+  if (items.some((x) => !x || typeof x !== 'object' || Array.isArray(x))) fail(400, 'Cada item do lote precisa ser um objeto.');
+  return items;
+}
+
+// Acompanha a ativação até o status final (sucesso ou falha), com intervalo crescente.
+function pollActivation(ctx, l, activationId) {
+  let n = 0;
+  const tick = async () => {
+    n++;
+    try {
+      const r = await getActivations(l.id);
+      const list = listFrom(r.data);
+      const a = activationId !== null ? list.find((x) => String(x.id ?? x.activation_id) === String(activationId)) : list[0];
+      const st = String(a?.status ?? '').toLowerCase();
+      if (['success', 'failed', 'error', 'done', 'completed'].includes(st)) {
+        run('UPDATE app_activations SET status = ?, error_message = ?, updated_at = ? WHERE line_id = ? AND (activation_id = ? OR ? IS NULL)',
+          st, a.error_message ?? a.error ?? null, nowIso(), l.id, activationId === null ? null : String(activationId), activationId);
+        audit({ actorType: 'system', actorName: 'ativação', action: `customer.app_${st === 'failed' || st === 'error' ? 'failed' : 'success'}`, line: l, endpoint: 'GET /lines/app-activations/{id_user}', ok: !['failed', 'error'].includes(st), detail: a.error_message ?? null });
+        return;
+      }
+    } catch (e) { log('Consulta de ativação falhou:', e.message); }
+    if (n < 12) setTimeout(tick, Math.min(60_000, 5_000 * 2 ** (n - 1))).unref();
+  };
+  setTimeout(tick, 5_000).unref();
+}

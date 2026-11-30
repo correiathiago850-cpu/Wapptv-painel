@@ -1,0 +1,152 @@
+// Servidor HTTP: entrega as telas (public/) e as rotas /api/admin e /api/portal.
+// Sem dependências externas: precisa só do Node.js 22.13 ou mais novo.
+import { createServer } from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import { resolve, extname, normalize, sep } from 'node:path';
+import { config, ROOT } from './env.js';
+import { one, appPublicConfig } from './db.js';
+import { ensureAdmin, readSession } from './auth.js';
+import { adminRoutes } from './routes-admin.js';
+import { portalRoutes } from './routes-portal.js';
+import { HttpError, log } from './util.js';
+import { apiConfigured } from './supplier.js';
+import { syncLines } from './lines.js';
+
+const PUBLIC = resolve(ROOT, 'public');
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon',
+};
+const SECURITY_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'X-Frame-Options': 'DENY',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+};
+
+function compile(table) {
+  return Object.entries(table).map(([key, fn]) => {
+    const [method, pattern] = key.split(' ');
+    const names = [];
+    const re = new RegExp(`^${pattern.replace(/:(\w+)/g, (_, n) => { names.push(n); return '([^/]+)'; })}$`);
+    return { method, re, names, fn };
+  });
+}
+const ROUTES = { admin: compile(adminRoutes), portal: compile(portalRoutes) };
+
+function clientIp(req) {
+  if (config.trustProxy) {
+    const xf = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    if (xf) return xf;
+  }
+  return req.socket.remoteAddress || '';
+}
+const isSecure = (req) => (config.trustProxy ? req.headers['x-forwarded-proto'] === 'https' : Boolean(req.socket.encrypted));
+
+async function readJson(req) {
+  if (req.method === 'GET' || req.method === 'HEAD') return {};
+  const chunks = [];
+  let size = 0;
+  for await (const c of req) {
+    size += c.length;
+    if (size > 256 * 1024) throw new HttpError(413, 'Requisição grande demais.');
+    chunks.push(c);
+  }
+  if (!size) return {};
+  if (!String(req.headers['content-type'] || '').includes('application/json')) throw new HttpError(415, 'Envie JSON.');
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new HttpError(400, 'JSON inválido.'); }
+}
+
+function send(res, status, data, cookies = []) {
+  const body = JSON.stringify(data ?? {});
+  res.writeHead(status, {
+    ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
+    ...(cookies.length ? { 'Set-Cookie': cookies } : {}),
+  });
+  res.end(body);
+}
+
+async function handleApi(req, res, area, path, query) {
+  const cookies = [];
+  try {
+    // Proteção CSRF: toda escrita precisa do cabeçalho enviado pelo fetch das telas
+    // (formulários de outros sites não conseguem enviá-lo). Cookies são SameSite=Strict.
+    if (req.method !== 'GET' && req.headers['x-requested-with'] !== 'fetch') throw new HttpError(403, 'Requisição recusada.');
+    const route = ROUTES[area].find((r) => r.method === req.method && r.re.test(path));
+    if (!route) throw new HttpError(404, 'Rota não encontrada.');
+    const m = route.re.exec(path);
+    const params = Object.fromEntries(route.names.map((n, i) => [n, decodeURIComponent(m[i + 1])]));
+    const ctx = {
+      req, area, params, query, ip: clientIp(req), secure: isSecure(req), body: await readJson(req),
+      setCookie: (c) => cookies.push(c),
+    };
+    if (area === 'admin') {
+      const open = path === '/auth/login' || path === '/auth/setup' || path === '/auth/setup-status';
+      ctx.session = readSession(req, 'admin');
+      if (!open) {
+        if (!ctx.session) throw new HttpError(401, 'Sessão inválida ou expirada.');
+        ctx.admin = one('SELECT id, username FROM admins WHERE id = ?', Number(ctx.session.subject));
+        if (!ctx.admin) throw new HttpError(401, 'Sessão inválida ou expirada.');
+        ctx.adminName = ctx.admin.username;
+      }
+    } else {
+      ctx.session = readSession(req, 'customer');
+    }
+    const data = await route.fn(ctx);
+    send(res, 200, data, cookies);
+  } catch (e) {
+    if (e instanceof HttpError) return send(res, e.status, { error: e.message }, cookies);
+    log('Erro interno:', e?.stack || e);
+    send(res, 500, { error: 'Erro interno. Tente de novo.' }, cookies);
+  }
+}
+
+async function serveStatic(req, res, path) {
+  if (path === '/admin' ) { res.writeHead(301, { Location: '/admin/' }); return res.end(); }
+  let rel = path.endsWith('/') ? `${path}index.html` : path;
+  const file = normalize(resolve(PUBLIC, `.${decodeURIComponent(rel)}`));
+  if (!file.startsWith(PUBLIC + sep)) { res.writeHead(403); return res.end(); }
+  try {
+    const st = await stat(file);
+    if (!st.isFile()) throw new Error('não é arquivo');
+    const ext = extname(file);
+    res.writeHead(200, {
+      ...SECURITY_HEADERS, 'Content-Type': TYPES[ext] || 'application/octet-stream',
+      'Cache-Control': ext === '.html' || ext === '.webmanifest' || file.endsWith('sw.js') ? 'no-cache' : 'public, max-age=3600',
+    });
+    res.end(req.method === 'HEAD' ? undefined : await readFile(file));
+  } catch {
+    res.writeHead(404, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Página não encontrada.');
+  }
+}
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  const m = url.pathname.match(/^\/api\/(admin|portal)(\/.*)?$/);
+  if (m) return handleApi(req, res, m[1], m[2] || '/', Object.fromEntries(url.searchParams));
+  if (url.pathname === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
+  // Configuração pública lida pelo APP do cliente. Sem login, sem segredo.
+  // O app busca este endereço ao abrir; edite os valores em Configurações.
+  if (url.pathname === '/app-config.json') {
+    const body = JSON.stringify(appPublicConfig());
+    res.writeHead(200, {
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Type': 'application/json; charset=utf-8',
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'public, max-age=60',
+    });
+    return res.end(req.method === 'HEAD' ? undefined : body);
+  }
+  if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); return res.end(); }
+  return serveStatic(req, res, url.pathname);
+});
+
+ensureAdmin();
+server.listen(config.port, config.host, () => {
+  log(`Servidor no ar em http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}`);
+  log(`Área do cliente: /   ·   Painel: /admin/   ·   API configurada: ${apiConfigured() ? 'sim' : 'NÃO (veja o .env)'}`);
+  if (apiConfigured()) syncLines({ force: true }).catch((e) => log('Primeira leitura de clientes falhou:', e.message));
+});
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { log('Encerrando…'); server.close(() => process.exit(0)); });

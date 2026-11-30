@@ -1,0 +1,148 @@
+// Configurações exibidas na área do cliente + troca de senha do admin.
+import { h, icon, toast } from '../ui.js';
+import { get, put, post } from '../api.js';
+
+export async function renderSettings() {
+  const { settings: s, api: apiCfg } = await get('/settings');
+  const f = (id, label, el, hint) => { el.id = id; return h('div', { class: 'field' }, h('label', { for: id }, label), el, hint ? h('span', { class: 'hint' }, hint) : null); };
+
+  const company = h('input', { class: 'input', value: s.company_name, maxlength: 80, required: true });
+  const wa = h('input', { class: 'input', value: s.support_whatsapp, inputmode: 'tel', placeholder: '+5585999999999' });
+  const hours = h('input', { class: 'input', value: s.support_hours, maxlength: 120 });
+  const msg = h('textarea', { class: 'input', maxlength: 300 }); msg.value = s.whatsapp_message;
+  const server = h('input', { class: 'input', type: 'url', value: s.server_url || '', maxlength: 500, placeholder: 'http://seu-servidor:8080/get.php?username=USUARIO&password=SENHA&type=m3u_plus' });
+  const allowPwd = h('input', { type: 'checkbox', id: 'allow-pwd' }); allowPwd.checked = Boolean(s.allow_client_password_change);
+
+  // App do cliente (rota pública /app-config.json) — só os 3 botões editáveis
+  const createUrl = h('input', { class: 'input', type: 'url', value: s.renew_url || '', maxlength: 500, placeholder: 'https://seusite.com.br/pagamento' });
+  const renewUrl2 = h('input', { class: 'input', type: 'url', value: s.site_url || '', maxlength: 500, placeholder: 'https://seupainel.com.br' });
+  const siteApp = h('input', { class: 'input', type: 'url', value: s.app_site_url || '', maxlength: 500, placeholder: 'https://seusite.com.br' });
+  const cfgUrl = `${location.origin}/app-config.json`;
+
+  const faqList = h('div', { class: 'form-grid' });
+  const addFaq = (q = '', a = '') => {
+    const qi = h('input', { class: 'input', value: q, maxlength: 200, placeholder: 'Pergunta', 'aria-label': 'Pergunta' });
+    const ai = h('textarea', { class: 'input', maxlength: 2000, placeholder: 'Resposta', 'aria-label': 'Resposta' }); ai.value = a;
+    const item = h('div', { class: 'panel panel-pad form-grid' }, qi, ai,
+      h('div', {}, h('button', { type: 'button', class: 'btn btn-ghost btn-sm btn-danger', onclick: () => item.remove() }, icon('trash', 16), 'Remover')));
+    item._get = () => ({ q: qi.value.trim(), a: ai.value.trim() });
+    faqList.append(item);
+  };
+  (s.faq || []).forEach((x) => addFaq(x.q, x.a));
+
+  const save = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Salvar configurações');
+  const form = h('form', { class: 'panel' },
+    h('div', { class: 'form-section' }, h('h3', {}, 'Empresa e atendimento'),
+      h('div', { class: 'form-grid two' },
+        f('s-company', 'Nome da empresa', company, 'Aparece no topo da área do cliente.'),
+        f('s-wa', 'WhatsApp do suporte (com DDI)', wa, 'Usado no botão de WhatsApp da área do cliente.'),
+        f('s-hours', 'Horário de atendimento', hours),
+        h('div', { class: 'full' }, f('s-msg', 'Mensagem inicial no WhatsApp', msg)))),
+    h('div', { class: 'form-section' }, h('h3', {}, 'Servidor de acesso'),
+      f('s-server', 'Endereço do servidor', server, 'Pode ser o endereço base (ex.: https://ojmc546.top) ou o link completo do get.php. O app Wapp TV usa automaticamente só o endereço base deste campo. Se o servidor cair, troque aqui e todos os apps passam a usar o novo — sem reinstalar. Vazio = o app usa o servidor de reserva embutido.')),
+    h('div', { class: 'form-section' }, h('h3', {}, 'Aplicativo do cliente'),
+      h('p', { class: 'muted' }, 'Estes valores são lidos pelo app ao abrir, pelo endereço ', h('code', {}, cfgUrl), '. Trocar aqui atualiza todos os apps na hora, sem republicar na loja. O nome "Wapp TV" é fixo no app.'),
+      h('div', { class: 'form-grid two' },
+        f('s-createurl', 'Botão "Criar conta" (link de pagamento)', createUrl, 'Abre quando o cliente toca em "Criar conta".'),
+        f('s-renewurl', 'Botão "Renovar conta" (área do cliente)', renewUrl2, 'Abre quando o cliente toca em "Renovar conta".'),
+        f('s-siteapp', 'Botão "Nosso site"', siteApp, 'Abre nas Configurações do app, em "Nosso site".')),
+      h('p', { class: 'muted' }, 'O botão "Ajuda" do app usa o WhatsApp do suporte configurado acima.')),
+    h('div', { class: 'form-section' }, h('h3', {}, 'Permissões do cliente'),
+      h('label', { class: 'check', for: 'allow-pwd' }, allowPwd, 'Permitir que o cliente troque a própria senha'),
+      h('p', { class: 'muted' }, 'É a mesma senha usada nos aplicativos. O cliente sempre pode alterar nome, e-mail e WhatsApp.')),
+    h('div', { class: 'form-section' }, h('h3', {}, 'Perguntas frequentes'), faqList,
+      h('button', { type: 'button', class: 'btn btn-sm', onclick: () => addFaq() }, icon('plus', 16), 'Adicionar pergunta')),
+    h('div', { class: 'form-actions' }, save));
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    save.disabled = true;
+    try {
+      await put('/settings', {
+        company_name: company.value.trim(), support_whatsapp: wa.value.trim(), support_hours: hours.value.trim(),
+        whatsapp_message: msg.value.trim(), server_url: server.value.trim(), allow_client_password_change: allowPwd.checked,
+        renew_url: createUrl.value.trim(), site_url: renewUrl2.value.trim(), app_site_url: siteApp.value.trim(),
+        faq: [...faqList.children].map((x) => x._get()).filter((x) => x.q && x.a),
+      });
+      toast('Configurações salvas.');
+    } catch (ex) { toast(ex.message, 'err'); } finally { save.disabled = false; }
+  });
+
+  const cur = h('input', { class: 'input', type: 'password', autocomplete: 'current-password', required: true });
+  const next = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', minlength: 10, required: true });
+  const conf = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', required: true });
+  const pwBtn = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Alterar senha');
+  const pwForm = h('form', { class: 'panel' },
+    h('div', { class: 'form-section' }, h('h3', {}, 'Senha do painel'),
+      h('div', { class: 'form-grid' }, f('p-cur', 'Senha atual', cur), f('p-new', 'Nova senha', next, 'Mínimo de 10 caracteres.'), f('p-conf', 'Repita a nova senha', conf))),
+    h('div', { class: 'form-actions' }, pwBtn));
+  pwForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (next.value !== conf.value) return toast('As senhas novas não conferem.', 'err');
+    pwBtn.disabled = true;
+    try {
+      await post('/auth/password', { current: cur.value, next: next.value });
+      pwForm.reset();
+      toast('Senha alterada.');
+    } catch (ex) { toast(ex.message, 'err'); } finally { pwBtn.disabled = false; }
+  });
+
+  return h('div', {},
+    h('div', { class: 'page-head' }, h('h1', {}, 'Configurações')),
+    h('div', { class: 'grid grid-main' }, h('div', { class: 'grid' }, apiPanel(apiCfg, f), form), h('div', {}, pwForm)));
+}
+
+// Conexão com a API do fornecedor. A chave é gravada no servidor e nunca volta
+// para o navegador: depois de salva, aparece mascarada.
+function apiPanel(c, f) {
+  const base = h('input', { class: 'input', type: 'url', value: c.base_url || '', placeholder: 'https://mcapi.knewcms.com:2087', maxlength: 300 });
+  const mode = h('select', { class: 'input' },
+    h('option', { value: 'api_key_header' }, 'API Key no cabeçalho x-api-key (recomendada)'),
+    h('option', { value: 'api_key_bearer' }, 'API Key como Authorization: Bearer'),
+    h('option', { value: 'jwt' }, 'Usuário e senha (token JWT)'));
+  mode.value = c.auth_mode || 'api_key_header';
+  const key = h('input', { class: 'input', type: 'password', autocomplete: 'off', placeholder: c.has_api_key ? `Salva: ${c.api_key_masked} — digite só para trocar` : 'wz_...' });
+  const user = h('input', { class: 'input', value: c.username || '', autocomplete: 'off', maxlength: 120 });
+  const pass = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: c.has_password ? 'Salva — digite só para trocar' : '' });
+  const jwtBox = h('div', { class: 'form-grid two' }, f('a-user', 'Usuário da API', user), f('a-pass', 'Senha da API', pass));
+  const keyBox = h('div', {}, f('a-key', 'API Key', key, 'Gere uma chave nova no painel do fornecedor. Ela fica guardada só no servidor.'));
+  const sync = () => { jwtBox.hidden = mode.value !== 'jwt'; keyBox.hidden = mode.value === 'jwt'; };
+  mode.addEventListener('change', sync); sync();
+  const status = h('p', { class: c.configured ? 'muted' : 'note-box' }, c.configured ? 'Conexão configurada.' : 'A conexão com a API ainda não está configurada.');
+  const save = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Salvar conexão');
+  const test = h('button', { class: 'btn', type: 'button' }, 'Testar conexão');
+  const result = h('div', { class: 'hidden', role: 'status' });
+  const form = h('form', { class: 'panel' },
+    h('div', { class: 'form-section' }, h('h3', {}, 'Conexão com a API do fornecedor'), status,
+      h('div', { class: 'form-grid' },
+        f('a-base', 'URL base da API', base),
+        f('a-mode', 'Forma de autenticação', mode, 'A documentação confirma: a chave no cabeçalho x-api-key funciona em todos os endpoints. Deixe nesta opção; só troque se o teste de conexão pedir.'),
+        keyBox, jwtBox),
+      result),
+    h('div', { class: 'form-actions' }, test, save));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    save.disabled = true;
+    try {
+      const body = { base_url: base.value.trim(), auth_mode: mode.value, username: user.value.trim() };
+      if (key.value.trim()) body.api_key = key.value.trim();
+      if (pass.value) body.password = pass.value;
+      const r = await put('/settings/api', body);
+      key.value = ''; pass.value = '';
+      key.placeholder = r.api.has_api_key ? `Salva: ${r.api.api_key_masked} — digite só para trocar` : 'wz_...';
+      status.className = r.api.configured ? 'muted' : 'note-box';
+      status.textContent = r.api.configured ? 'Conexão configurada.' : 'A conexão com a API ainda não está configurada.';
+      toast('Conexão salva. Clique em "Testar conexão".');
+    } catch (ex) { toast(ex.message, 'err'); } finally { save.disabled = false; }
+  });
+  test.addEventListener('click', async () => {
+    test.disabled = true;
+    result.className = 'muted'; result.textContent = 'Testando…';
+    try {
+      const r = await post('/settings/api/test');
+      result.className = r.ok ? 'note-box' : 'error-box';
+      result.textContent = r.ok ? `${r.message} (${r.lines} cliente(s) na primeira página, ${r.ms} ms)` : r.message;
+    } catch (ex) { result.className = 'error-box'; result.textContent = ex.message; } finally { test.disabled = false; }
+  });
+  return form;
+}

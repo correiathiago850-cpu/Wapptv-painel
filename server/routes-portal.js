@@ -1,0 +1,222 @@
+// Rotas /api/portal/* (área do cliente). O cliente entra com o mesmo usuário e
+// senha dos aplicativos. Como a senha é conferida (ANALISE.md, item 8):
+//   1) Se o "Link do servidor" estiver configurado, o backend pergunta ao próprio
+//      servidor (player_api.php, padrão Xtream) se usuário e senha são válidos.
+//   2) Senão, compara com a senha que GET /lines devolver para essa linha.
+// A senha nunca é gravada em texto: o link pronto do cliente fica criptografado na sessão.
+import * as CAT from './catalog.js';
+import { api } from './supplier.js';
+import { syncLines, cachedLineByUsername, cachedLine, fetchLineWithPassword } from './lines.js';
+import { one, all, run, audit, appSettings } from './db.js';
+import { createSession, destroySession, destroySessionsOf, sessionCookie, loginAllowed, loginFailed, loginOk, safeEqual } from './auth.js';
+import { seal, open } from './crypto-box.js';
+import { fail, situation, daysLeft, str, wa, nowIso, log } from './util.js';
+
+const pubSettings = () => {
+  const s = appSettings();
+  return { companyName: s.company_name, supportWhatsapp: s.support_whatsapp, supportHours: s.support_hours, whatsappMessage: s.whatsapp_message, allowPasswordChange: s.allow_client_password_change, faq: s.faq };
+};
+const profileOf = (id) => one('SELECT name, email FROM profiles WHERE line_id = ?', id) || {};
+function customerView(l) {
+  const p = profileOf(l.id);
+  return {
+    username: l.username, status: l.status, isTrial: l.isTrial, expDate: l.expDate, daysLeft: daysLeft(l), situation: situation(l),
+    plan: { id: l.planId, name: CAT.planName(l.planId) }, addons: (l.addons || []).map((id) => CAT.ADDONS.find((a) => a.id === id)?.name).filter(Boolean),
+    whatsapp: l.whatsapp, createdAt: l.createdAt, profile: { name: p.name || null, email: p.email || null },
+  };
+}
+const pubPay = (p) => ({ id: p.id, amountCents: p.amount_cents, method: p.method, paidAt: p.paid_at, periodDays: p.period_days, periodMonths: p.period_months, reference: p.reference });
+
+// Link do servidor com o usuário e a senha do cliente (só username e password mudam).
+function buildServerUrl(username, password) {
+  const tpl = String(appSettings().server_url || '').trim();
+  if (!tpl) return null;
+  try {
+    const u = new URL(tpl);
+    u.searchParams.set('username', username);
+    u.searchParams.set('password', password);
+    return u.toString();
+  } catch { return null; }
+}
+
+// Confere usuário e senha no servidor configurado (player_api.php).
+async function checkOnServer(username, password) {
+  const tpl = String(appSettings().server_url || '').trim();
+  if (!tpl) return null; // não configurado
+  const u = new URL(tpl);
+  const check = new URL('/player_api.php', u.origin);
+  check.searchParams.set('username', username);
+  check.searchParams.set('password', password);
+  try {
+    const r = await fetch(check, { signal: AbortSignal.timeout(10_000), headers: { Accept: 'application/json' } });
+    const j = await r.json().catch(() => null);
+    const auth = j?.user_info?.auth;
+    return auth === 1 || auth === '1' || auth === true;
+  } catch (e) {
+    log('Servidor de acesso não respondeu à verificação de login:', e.message);
+    fail(503, 'Não foi possível confirmar seu acesso agora. Tente de novo em instantes.');
+  }
+}
+
+function me(ctx) {
+  if (!ctx.session) fail(401, 'Sessão inválida ou expirada.');
+  const l = cachedLine(ctx.session.subject);
+  if (!l || l.trash) fail(401, 'Sessão inválida ou expirada.');
+  return l;
+}
+
+export const portalRoutes = {
+  'GET /public': () => pubSettings(),
+
+  'POST /auth/login': async (ctx) => {
+    const username = String(ctx.body.username || '').trim();
+    const password = String(ctx.body.password || '');
+    if (!username || !password || username.length > 60 || password.length > 100) fail(400, 'Informe usuário e senha.');
+    const key = `cli:${ctx.ip}`;
+    const keyUser = `cliu:${username}`;
+    if (!loginAllowed(key) || !loginAllowed(keyUser)) fail(429, 'Muitas tentativas. Aguarde 15 minutos e tente de novo.');
+
+    let valid = await checkOnServer(username, password);
+    let line;
+    if (valid === null) {
+      // Sem link do servidor: confere com a senha devolvida pela API.
+      const l = await fetchLineWithPassword(username);
+      if (l && l.password === null) fail(503, 'Login indisponível: configure o "Link do servidor" no painel (a API não informa a senha da linha).');
+      valid = Boolean(l && safeEqual(l.password, password));
+      line = l;
+    } else if (valid) {
+      await syncLines();
+      line = cachedLineByUsername(username);
+      if (!line) { await syncLines({ force: true }); line = cachedLineByUsername(username); }
+    }
+    if (!valid || !line || line.trash) {
+      loginFailed(key); loginFailed(keyUser);
+      audit({ actorType: 'customer', actorName: username.slice(0, 60), action: 'portal.login', ok: false, detail: valid && !line ? 'acesso válido, mas linha não encontrada na API' : 'credenciais inválidas', ip: ctx.ip });
+      fail(401, valid && !line ? 'Seu acesso existe, mas sua conta ainda não aparece no sistema. Fale com o suporte.' : 'Usuário ou senha incorretos.');
+    }
+    loginOk(key); loginOk(keyUser);
+    const sid = createSession('customer', line.id, ctx.ip);
+    const url = buildServerUrl(line.username, password);
+    if (url) run('UPDATE sessions SET extra = ? WHERE id = ?', seal(url), sid);
+    ctx.setCookie(sessionCookie('customer', sid, ctx.secure));
+    audit({ actorType: 'customer', actorId: line.id, actorName: line.username, action: 'portal.login', line, ok: true, ip: ctx.ip });
+    return { ok: true };
+  },
+  'POST /auth/logout': (ctx) => { destroySession(ctx.req, 'customer'); ctx.setCookie(sessionCookie('customer', null, ctx.secure)); return { ok: true }; },
+
+  // Troca de senha feita pelo APP (sem cookie/sessão). A API Key NUNCA sai do servidor.
+  // O app envia usuário + senha atual + nova; aqui conferimos a senha atual e
+  // chamamos a API admin (PATCH /lines/recreate/{id}) para aplicar a nova.
+  'POST /app/change-password': async (ctx) => {
+    if (!appSettings().allow_client_password_change) fail(403, 'A troca de senha pelo cliente está desativada.');
+    const username = String(ctx.body.username || '').trim();
+    const cur = String(ctx.body.current || '');
+    const next = String(ctx.body.next || '');
+    if (!username) fail(400, 'Informe o usuário.');
+    const key = `apppw:${ctx.ip}`;
+    if (!loginAllowed(key)) fail(429, 'Muitas tentativas. Aguarde 15 minutos e tente de novo.');
+    if (!/^[A-Za-z0-9@#$%&*_.!-]{6,60}$/.test(next)) fail(400, 'Nova senha: de 6 a 60 caracteres (letras, números e @ # $ % & * _ - . !).');
+    let okCur = await checkOnServer(username, cur);
+    let line = null;
+    if (okCur === null) {
+      const x = await fetchLineWithPassword(username);
+      if (x && x.password === null) fail(503, 'Troca indisponível: configure o "Endereço do servidor" no painel (a API não informa a senha da linha).');
+      okCur = Boolean(x && safeEqual(x.password, cur));
+      line = x;
+    }
+    if (!okCur) { loginFailed(key); fail(400, 'Senha atual incorreta.'); }
+    if (!line) {
+      await syncLines();
+      line = cachedLineByUsername(username);
+      if (!line) { await syncLines({ force: true }); line = cachedLineByUsername(username); }
+    }
+    if (!line || line.trash) fail(404, 'Conta não encontrada.');
+    loginOk(key);
+    await api('PATCH', `/lines/recreate/${line.id}`, { body: { password: next } });
+    audit({ actorType: 'customer', actorId: line.id, actorName: line.username, action: 'app.change_password', line, endpoint: 'PATCH /lines/recreate/{id}', ok: true, ip: ctx.ip });
+    return { ok: true };
+  },
+
+  'GET /me': async (ctx) => {
+    await syncLines().catch(() => {}); // se a API falhar, usa o cache
+    const l = me(ctx);
+    const lp = one("SELECT * FROM payments WHERE line_id = ? AND status = 'valid' ORDER BY paid_at DESC LIMIT 1", l.id);
+    const url = ctx.session.extra ? open(ctx.session.extra) : null;
+    const s = appSettings();
+    // Se o link do servidor mudou no painel depois do login, o antigo não vale mais.
+    const sameServer = url && s.server_url && new URL(url).origin === new URL(s.server_url).origin;
+    return { account: customerView(l), lastPayment: lp ? pubPay(lp) : null, settings: pubSettings(), access: sameServer && l.status === 1 ? { url } : null };
+  },
+  'PATCH /me': (ctx) => {
+    const l = me(ctx);
+    const b = ctx.body;
+    // Nome e e-mail ficam no banco próprio. WhatsApp é dado da linha na API.
+    if (b.name !== undefined || b.email !== undefined) {
+      const p = { ...profileOf(l.id) };
+      if (b.name !== undefined) p.name = str(b.name, 120, 'Nome');
+      if (b.email !== undefined) {
+        p.email = str(b.email, 160, 'E-mail');
+        if (p.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.email)) fail(400, 'E-mail inválido.');
+      }
+      run('INSERT INTO profiles(line_id, name, email, updated_at) VALUES(?,?,?,?) ON CONFLICT(line_id) DO UPDATE SET name=excluded.name, email=excluded.email, updated_at=excluded.updated_at', l.id, p.name || null, p.email || null, nowIso());
+      audit({ actorType: 'customer', actorId: l.id, actorName: l.username, action: 'portal.update_profile', line: l, ok: true, ip: ctx.ip });
+    }
+    if (b.whatsapp !== undefined && b.whatsapp !== '') {
+      const w = wa(b.whatsapp);
+      return api('PATCH', `/lines/${l.id}`, { body: { whatsapp: w } }).then(() => {
+        audit({ actorType: 'customer', actorId: l.id, actorName: l.username, action: 'portal.update_whatsapp', line: l, endpoint: 'PATCH /lines/{id}', ok: true, ip: ctx.ip });
+        return { account: customerView({ ...l, whatsapp: w }) };
+      });
+    }
+    return { account: customerView(l) };
+  },
+  // PATCH /lines/recreate/{id}: troca a senha (que é a mesma dos aplicativos)
+  'POST /me/password': async (ctx) => {
+    if (!appSettings().allow_client_password_change) fail(403, 'A troca de senha pelo cliente está desativada.');
+    const l = me(ctx);
+    const cur = String(ctx.body.current || '');
+    const next = String(ctx.body.next || '');
+    if (!/^[A-Za-z0-9@#$%&*_.!-]{6,60}$/.test(next)) fail(400, 'Nova senha: de 6 a 60 caracteres (letras, números e @ # $ % & * _ - . !).');
+    let okCur = await checkOnServer(l.username, cur);
+    if (okCur === null) { const x = await fetchLineWithPassword(l.username); okCur = Boolean(x?.password && safeEqual(x.password, cur)); }
+    if (!okCur) fail(400, 'Senha atual incorreta.');
+    await api('PATCH', `/lines/recreate/${l.id}`, { body: { password: next } });
+    audit({ actorType: 'customer', actorId: l.id, actorName: l.username, action: 'portal.change_password', line: l, endpoint: 'PATCH /lines/recreate/{id}', ok: true, ip: ctx.ip });
+    destroySessionsOf('customer', l.id);
+    const sid = createSession('customer', l.id, ctx.ip);
+    const url = buildServerUrl(l.username, next);
+    if (url) run('UPDATE sessions SET extra = ? WHERE id = ?', seal(url), sid);
+    ctx.setCookie(sessionCookie('customer', sid, ctx.secure));
+    return { ok: true };
+  },
+
+  'GET /payments': (ctx) => ({ items: all("SELECT * FROM payments WHERE line_id = ? AND status = 'valid' ORDER BY paid_at DESC", me(ctx).id).map(pubPay) }),
+
+  'GET /tickets': (ctx) => ({ items: all('SELECT id, subject, status, created_at, updated_at FROM tickets WHERE line_id = ? ORDER BY updated_at DESC', me(ctx).id) }),
+  'POST /tickets': (ctx) => {
+    const l = me(ctx);
+    const subject = str(ctx.body.subject, 120, 'Assunto') || fail(400, 'Informe o assunto.');
+    const body = str(ctx.body.body, 4000, 'Mensagem') || fail(400, 'Escreva a mensagem.');
+    const open7 = one("SELECT COUNT(*) AS n FROM tickets WHERE line_id = ? AND status = 'open'", l.id).n;
+    if (open7 >= 5) fail(429, 'Você já tem 5 chamados aguardando resposta.');
+    const r = run("INSERT INTO tickets(line_id, username, subject, status, created_at, updated_at) VALUES(?,?,?, 'open', ?, ?)", l.id, l.username, subject, nowIso(), nowIso());
+    const id = Number(r.lastInsertRowid);
+    run('INSERT INTO messages(ticket_id, author_type, author_name, body, created_at) VALUES(?,?,?,?,?)', id, 'customer', profileOf(l.id).name || l.username, body, nowIso());
+    audit({ actorType: 'customer', actorId: l.id, actorName: l.username, action: 'portal.ticket_create', line: l, ok: true, detail: `#${id}`, ip: ctx.ip });
+    return { ticket: { id } };
+  },
+  'GET /tickets/:id': (ctx) => {
+    const l = me(ctx);
+    const t = one('SELECT id, subject, status, created_at, updated_at FROM tickets WHERE id = ? AND line_id = ?', Number(ctx.params.id), l.id) || fail(404, 'Chamado não encontrado.');
+    return { ticket: t, messages: all('SELECT body, created_at, author_type FROM messages WHERE ticket_id = ? ORDER BY id', t.id).map((m) => ({ body: m.body, createdAt: m.created_at, author: m.author_type === 'customer' ? 'customer' : 'support' })) };
+  },
+  'POST /tickets/:id/reply': (ctx) => {
+    const l = me(ctx);
+    const t = one('SELECT * FROM tickets WHERE id = ? AND line_id = ?', Number(ctx.params.id), l.id) || fail(404, 'Chamado não encontrado.');
+    if (t.status === 'closed') fail(400, 'Este chamado foi encerrado.');
+    const body = str(ctx.body.body, 4000, 'Mensagem') || fail(400, 'Escreva a mensagem.');
+    run('INSERT INTO messages(ticket_id, author_type, author_name, body, created_at) VALUES(?,?,?,?,?)', t.id, 'customer', l.username, body, nowIso());
+    run("UPDATE tickets SET status = 'open', updated_at = ? WHERE id = ?", nowIso(), t.id);
+    return { ok: true };
+  },
+};

@@ -1,0 +1,165 @@
+// Shell do painel: autenticação, menu lateral e roteamento por hash.
+import { h, icon, spinner, errorBox } from './ui.js';
+import { get, post, setUnauthorizedHandler } from './api.js';
+import { renderLogin, renderSetup } from './views/login.js';
+import { renderDashboard } from './views/dashboard.js';
+import { renderCustomers } from './views/customers.js';
+import { renderCustomer } from './views/customer.js';
+import { renderNewCustomer } from './views/new-customer.js';
+import { renderTrials } from './views/trials.js';
+import { renderPayments } from './views/payments.js';
+import { renderHistory } from './views/history.js';
+import { renderSupport, renderTicket } from './views/support.js';
+import { renderCatalog } from './views/catalog.js';
+import { renderSettings } from './views/settings.js';
+import { renderResellers } from './views/resellers.js';
+import { renderMigrations } from './views/migrations.js';
+
+const root = document.getElementById('app');
+const state = { user: null, apiConfigured: true, company: 'Painel' };
+
+const NAV = [
+  { href: '#/', label: 'Visão geral', icon: 'dashboard', match: /^\/$/ },
+  { href: '#/clientes', label: 'Clientes', icon: 'users', match: /^\/clientes(?!\/novo)/ },
+  { href: '#/clientes/novo', label: 'Novo cliente', icon: 'userPlus', match: /^\/clientes\/novo/ },
+  { href: '#/testes', label: 'Contas de teste', icon: 'flask', match: /^\/testes/ },
+  { href: '#/clientes?view=expiring7', label: 'Vencimentos', icon: 'calendar', match: /^\/vencimentos/ },
+  { href: '#/pagamentos', label: 'Pagamentos', icon: 'wallet', match: /^\/pagamentos/ },
+  { href: '#/suporte', label: 'Suporte', icon: 'chat', match: /^\/suporte/, badge: 'tickets' },
+  { href: '#/historico', label: 'Histórico', icon: 'history', match: /^\/historico/ },
+  { href: '#/revendedores', label: 'Revendedores', icon: 'users', match: /^\/revendedores/ },
+  { href: '#/migracao', label: 'Migração em lote', icon: 'refresh', match: /^\/migracao/ },
+  { href: '#/planos', label: 'Planos e pacotes', icon: 'layers', match: /^\/planos/ },
+  { href: '#/configuracoes', label: 'Configurações', icon: 'settings', match: /^\/configuracoes/ },
+];
+
+const ROUTES = [
+  [/^\/$/, renderDashboard],
+  [/^\/clientes\/novo$/, renderNewCustomer],
+  [/^\/clientes\/(\d+)$/, renderCustomer],
+  [/^\/clientes$/, renderCustomers],
+  [/^\/testes$/, renderTrials],
+  [/^\/pagamentos$/, renderPayments],
+  [/^\/historico$/, renderHistory],
+  [/^\/suporte\/(\d+)$/, renderTicket],
+  [/^\/suporte$/, renderSupport],
+  [/^\/planos$/, renderCatalog],
+  [/^\/configuracoes$/, renderSettings],
+  [/^\/revendedores$/, renderResellers],
+  [/^\/migracao$/, renderMigrations],
+];
+
+let shell;
+
+function parseHash() {
+  const raw = location.hash.replace(/^#/, '') || '/';
+  const [path, qs] = raw.split('?');
+  return { path: path || '/', query: Object.fromEntries(new URLSearchParams(qs || '')) };
+}
+
+function buildShell() {
+  const sidebar = h('aside', { class: 'sidebar', id: 'sidebar' });
+  const scrim = h('div', { class: 'scrim hidden', onclick: () => toggleMenu(false) });
+  const toggleMenu = (open) => {
+    sidebar.classList.toggle('open', open);
+    scrim.classList.toggle('hidden', !open);
+  };
+  const nav = h('nav', { class: 'nav', 'aria-label': 'Menu principal' });
+  const links = NAV.map((n) => {
+    const badge = n.badge ? h('span', { class: 'badge hidden', id: `badge-${n.badge}` }) : null;
+    const a = h('a', { href: n.href, onclick: () => toggleMenu(false) }, icon(n.icon), n.label, badge);
+    a._match = n.match;
+    a._href = n.href;
+    nav.append(a);
+    return a;
+  });
+  sidebar.append(
+    h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('signal', 18)), h('span', { id: 'brand-name' }, state.company)),
+    nav,
+    h('div', { class: 'nav-foot nav' },
+      h('a', { href: '#', onclick: async (e) => { e.preventDefault(); await post('/auth/logout').catch(() => {}); state.user = null; boot(); } },
+        icon('logout'), `Sair (${state.user.username})`)),
+  );
+  const main = h('main', { class: 'main', id: 'main', tabindex: '-1' });
+  const topbar = h('header', { class: 'topbar' },
+    h('button', { class: 'btn btn-ghost icon-btn menu-btn', 'aria-label': 'Abrir menu', 'aria-controls': 'sidebar', onclick: () => toggleMenu(true) }, icon('menu')),
+    h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('signal', 18)), h('span', {}, state.company)));
+  const warning = state.apiConfigured ? null
+    : h('div', { class: 'note-box' }, 'A conexão com a API ainda não está configurada. Vá em Configurações > Conexão com a API do fornecedor (ou preencha o arquivo .env).');
+  root.replaceChildren(sidebar, scrim, h('div', { class: 'content' }, topbar, warning ? h('div', { class: 'main' }, warning) : null, main));
+  return { main, links };
+}
+
+function highlight(path, query) {
+  for (const a of shell.links) {
+    let on = a._match.test(path);
+    if (a._href === '#/clientes?view=expiring7') on = path === '/clientes' && /^expiring/.test(query.view || '');
+    if (a._href === '#/clientes' && /^expiring/.test(query.view || '')) on = false;
+    a.classList.toggle('active', on);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  }
+}
+
+let renderToken = 0;
+async function route() {
+  if (!state.user) return;
+  const { path, query } = parseHash();
+  highlight(path, query);
+  const found = ROUTES.find(([re]) => re.test(path));
+  const token = ++renderToken;
+  shell.main.replaceChildren(spinner());
+  try {
+    if (!found) {
+      shell.main.replaceChildren(errorBox('Página não encontrada.'));
+      return;
+    }
+    const params = path.match(found[0]).slice(1);
+    const view = await found[1]({ params, query, state, navigate });
+    if (token !== renderToken) return;
+    shell.main.replaceChildren(view);
+    shell.main.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  } catch (err) {
+    if (token !== renderToken) return;
+    shell.main.replaceChildren(errorBox(err.message || 'Erro ao carregar.'));
+  }
+  refreshBadges();
+}
+
+export function navigate(hash) {
+  if (location.hash === hash) route();
+  else location.hash = hash;
+}
+
+async function refreshBadges() {
+  try {
+    const t = await get('/tickets?status=open');
+    const b = document.getElementById('badge-tickets');
+    if (b) { b.textContent = t.total; b.classList.toggle('hidden', !t.total); }
+  } catch { /* silencioso */ }
+}
+
+async function boot() {
+  root.replaceChildren(spinner());
+  try {
+    const me = await get('/auth/me');
+    state.user = me.user;
+    state.apiConfigured = me.apiConfigured;
+    try { state.company = (await get('/settings')).settings.company_name || 'Painel'; } catch { /* usa padrão */ }
+    document.title = `Painel · ${state.company}`;
+    shell = buildShell();
+    route();
+  } catch {
+    state.user = null;
+    // Sem sessão: se ainda não há administrador, mostra o primeiro acesso.
+    let needsSetup = false;
+    try { needsSetup = (await get('/auth/setup-status')).needsSetup; } catch { /* usa login */ }
+    root.replaceChildren(needsSetup ? renderSetup({ onSuccess: boot }) : renderLogin({ onSuccess: boot }));
+  }
+}
+
+setUnauthorizedHandler(() => {
+  if (state.user) { state.user = null; boot(); }
+});
+window.addEventListener('hashchange', route);
+boot();

@@ -1,0 +1,106 @@
+// Banco de dados próprio (SQLite embutido no Node 22+).
+// Aqui ficam SÓ os dados da aplicação: administradores, sessões, perfis, pagamentos,
+// chamados, histórico, configurações e uma cópia em cache das linhas lidas da API.
+// Dados de assinatura (vencimento, plano, status) vêm sempre da API do fornecedor.
+import { DatabaseSync } from 'node:sqlite';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { config } from './env.js';
+
+mkdirSync(dirname(config.dbFile), { recursive: true });
+export const db = new DatabaseSync(config.dbFile);
+db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS admins (
+  id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, pass_hash TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sessions (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL, subject TEXT NOT NULL, csrf TEXT NOT NULL,
+  created_at TEXT NOT NULL, expires_at TEXT NOT NULL, ip TEXT, extra TEXT);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS lines_cache (
+  id INTEGER PRIMARY KEY, username TEXT, data TEXT NOT NULL, synced_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS lines_cache_username ON lines_cache(username);
+CREATE TABLE IF NOT EXISTS profiles (
+  line_id INTEGER PRIMARY KEY, name TEXT, email TEXT, phone TEXT, internal_notes TEXT, updated_at TEXT);
+CREATE TABLE IF NOT EXISTS payments (
+  id INTEGER PRIMARY KEY, line_id INTEGER NOT NULL, username TEXT, amount_cents INTEGER NOT NULL, method TEXT NOT NULL,
+  paid_at TEXT NOT NULL, period_days INTEGER, period_months INTEGER, reference TEXT, notes TEXT,
+  status TEXT NOT NULL DEFAULT 'valid', created_by TEXT, created_at TEXT NOT NULL, voided_at TEXT, void_reason TEXT);
+CREATE TABLE IF NOT EXISTS tickets (
+  id INTEGER PRIMARY KEY, line_id INTEGER NOT NULL, username TEXT, subject TEXT NOT NULL, status TEXT NOT NULL,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS messages (
+  id INTEGER PRIMARY KEY, ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+  author_type TEXT NOT NULL, author_name TEXT, body TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS audit (
+  id INTEGER PRIMARY KEY, at TEXT NOT NULL, actor_type TEXT, actor_id TEXT, actor_name TEXT, action TEXT NOT NULL,
+  line_id INTEGER, target TEXT, endpoint TEXT, http_status INTEGER, ok INTEGER NOT NULL, detail TEXT, ip TEXT);
+CREATE INDEX IF NOT EXISTS audit_line ON audit(line_id);
+CREATE TABLE IF NOT EXISTS app_activations (
+  id INTEGER PRIMARY KEY, line_id INTEGER NOT NULL, activation_id TEXT, app_name TEXT, mac TEXT, playlist_name TEXT,
+  status TEXT NOT NULL, error_message TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS resellers (
+  id INTEGER PRIMARY KEY, username TEXT, data TEXT NOT NULL, created_at TEXT NOT NULL, deleted_at TEXT);
+CREATE TABLE IF NOT EXISTS idempotency (
+  key TEXT PRIMARY KEY, scope TEXT NOT NULL, state TEXT NOT NULL, response TEXT, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS migration_batches (
+  id TEXT PRIMARY KEY, idempotency_key TEXT, items INTEGER, state TEXT, response TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+`);
+
+// Bancos criados antes desta versão: acrescenta colunas novas.
+try { db.exec('ALTER TABLE sessions ADD COLUMN extra TEXT'); } catch { /* já existe */ }
+
+export const one = (sql, ...a) => db.prepare(sql).get(...a) ?? null;
+export const all = (sql, ...a) => db.prepare(sql).all(...a);
+export const run = (sql, ...a) => db.prepare(sql).run(...a);
+
+export function getSetting(key, fallback = null) {
+  const r = one('SELECT value FROM settings WHERE key = ?', key);
+  if (!r) return fallback;
+  try { return JSON.parse(r.value); } catch { return fallback; }
+}
+export function setSetting(key, value) {
+  if (value === undefined) return;
+  if (value === null) run('DELETE FROM settings WHERE key = ?', key);
+  else run('INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, JSON.stringify(value));
+}
+
+export const DEFAULT_SETTINGS = {
+  company_name: 'Minha Empresa',
+  support_whatsapp: '',
+  support_hours: '',
+  whatsapp_message: 'Olá! Preciso de ajuda com minha assinatura.',
+  allow_client_password_change: false,
+  server_url: '',
+  faq: [],
+  // Configuração lida pelo APP do cliente (rota pública /app-config.json).
+  // Pode trocar aqui a qualquer momento, sem atualizar o app na loja.
+  app_name: 'Meu Player',
+  renew_url: '',   // link de pagamento/renovação
+  site_url: '',    // link da área do cliente
+  app_site_url: '', // link do site (botão "Nosso site" no app)
+  app_notice: '',  // aviso/promoção exibido no topo do app (vazio = some)
+};
+export const appSettings = () => ({ ...DEFAULT_SETTINGS, ...(getSetting('app', {}) || {}) });
+
+// Só o que o APP do cliente precisa ler. NÃO leva nenhum segredo (sem API Key).
+// Apenas os 3 destinos editáveis: Criar conta, Renovar conta e Ajuda (WhatsApp).
+// O nome do app é fixo no aplicativo ("Wapp TV").
+export function appPublicConfig() {
+  const s = appSettings();
+  return {
+    serverUrl: s.server_url || '',       // servidor de streaming (trocável se cair)
+    createUrl: s.renew_url || '',        // botão "Criar conta" (pagamento)
+    renewUrl: s.site_url || '',          // botão "Renovar conta" (área do cliente)
+    siteUrl: s.app_site_url || '',       // botão "Nosso site"
+    supportWhatsapp: s.support_whatsapp || '', // botão "Ajuda" (WhatsApp)
+  };
+}
+
+export function audit({ actorType, actorId = null, actorName = null, action, line = null, endpoint = null, status = null, ok = true, detail = null, ip = null }) {
+  run(`INSERT INTO audit(at, actor_type, actor_id, actor_name, action, line_id, target, endpoint, http_status, ok, detail, ip)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+  new Date().toISOString(), actorType, actorId === null ? null : String(actorId), actorName, action,
+  line?.id ?? null, line?.username ?? null, endpoint, status, ok ? 1 : 0, detail === null ? null : String(detail).slice(0, 500), ip);
+}

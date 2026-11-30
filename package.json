@@ -1,0 +1,12 @@
+{
+  "name": "sistema-assinaturas",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Painel administrativo e área do cliente integrados à API do fornecedor.",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "testar-api": "node scripts/testar-api.js"
+  }
+}

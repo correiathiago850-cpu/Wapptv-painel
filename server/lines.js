@@ -1,0 +1,161 @@
+// Linhas (clientes) vindas da API: leitura com GET /lines, cache local e normalização.
+//
+// O formato exato da resposta de GET /lines não está no prompt; por isso a
+// normalização aceita os nomes de campo mais prováveis (snake_case e camelCase)
+// e guarda o objeto original em "raw". Confira com o script scripts/testar-api.js
+// e ajuste FIELD_MAP se a API usar outros nomes (ANALISE.md, item 7).
+import { api, listFrom } from './supplier.js';
+import { all, one, run, db } from './db.js';
+import { config } from './env.js';
+import { log } from './util.js';
+
+const FIELD_MAP = {
+  id: ['id', 'id_line', 'line_id', '_id'],
+  username: ['username', 'user', 'login'],
+  password: ['password', 'pass'],
+  status: ['status', 'enabled', 'active'],
+  expDate: ['exp_date', 'expDate', 'expires_at', 'expiration', 'due_date'],
+  isTrial: ['is_trial', 'isTrial', 'trial'],
+  trash: ['trash', 'deleted', 'is_deleted'],
+  whatsapp: ['whatsapp', 'phone_whatsapp'],
+  notes: ['notes', 'note', 'obs'],
+  country: ['country'],
+  planId: ['planId', 'plan_id', 'plan'],
+  addons: ['addons'],
+  maxConnections: ['max_connections', 'maxConnections', 'access_iptv', 'connections'],
+  packageIptv: ['package_iptv', 'packageIptv'],
+  packageP2p: ['package_p2p', 'packageP2p'],
+  createdAt: ['created_at', 'createdAt', 'created'],
+  updatedAt: ['updated_at', 'updatedAt'],
+  owner: ['owner'],
+};
+const pick = (o, keys) => { for (const k of keys) if (o?.[k] !== undefined && o[k] !== null) return o[k]; return undefined; };
+
+function toIso(v) {
+  if (v === undefined || v === null || v === '') return null;
+  if (typeof v === 'number') return new Date(v < 1e12 ? v * 1000 : v).toISOString(); // segundos ou ms
+  const s = String(v);
+  if (/^\d+$/.test(s)) return toIso(Number(s));
+  // "2026-01-31 23:59:59" sem fuso -> interpretado em America/Sao_Paulo (UTC-3)
+  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?$/.test(s)) return new Date(`${s.replace(' ', 'T')}-03:00`).toISOString();
+  const t = Date.parse(s);
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+}
+const bool01 = (v) => (v === true || v === 1 || v === '1' || v === 'true' ? 1 : 0);
+
+export function normalizeLine(raw) {
+  const id = Number(pick(raw, FIELD_MAP.id));
+  const status = pick(raw, FIELD_MAP.status);
+  const addons = pick(raw, FIELD_MAP.addons);
+  return {
+    id,
+    username: pick(raw, FIELD_MAP.username) !== undefined ? String(pick(raw, FIELD_MAP.username)) : null,
+    password: pick(raw, FIELD_MAP.password) ?? null,
+    status: status === undefined ? 1 : bool01(status) || (typeof status === 'string' && /ativ|active|enable/i.test(status) ? 1 : 0),
+    expDate: toIso(pick(raw, FIELD_MAP.expDate)),
+    isTrial: bool01(pick(raw, FIELD_MAP.isTrial)),
+    trash: bool01(pick(raw, FIELD_MAP.trash)),
+    whatsapp: pick(raw, FIELD_MAP.whatsapp) ?? null,
+    notes: pick(raw, FIELD_MAP.notes) ?? '',
+    country: pick(raw, FIELD_MAP.country) ?? null,
+    planId: pick(raw, FIELD_MAP.planId) !== undefined ? Number(pick(raw, FIELD_MAP.planId)) : null,
+    addons: Array.isArray(addons) ? addons.map((a) => (typeof a === 'object' ? Number(a.id) : Number(a))).filter(Number.isFinite) : [],
+    maxConnections: pick(raw, FIELD_MAP.maxConnections) !== undefined ? Number(pick(raw, FIELD_MAP.maxConnections)) : null,
+    packageIptv: pick(raw, FIELD_MAP.packageIptv) !== undefined ? Number(pick(raw, FIELD_MAP.packageIptv)) : null,
+    packageP2p: pick(raw, FIELD_MAP.packageP2p) ?? null,
+    createdAt: toIso(pick(raw, FIELD_MAP.createdAt)),
+    updatedAt: toIso(pick(raw, FIELD_MAP.updatedAt)),
+    owner: pick(raw, FIELD_MAP.owner) ?? null,
+  };
+}
+
+// Grava no cache. A senha da linha NÃO é guardada no banco.
+function store(rawList) {
+  const now = new Date().toISOString();
+  const ins = db.prepare('INSERT INTO lines_cache(id, username, data, synced_at) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET username = excluded.username, data = excluded.data, synced_at = excluded.synced_at');
+  const out = [];
+  for (const raw of rawList) {
+    const l = normalizeLine(raw);
+    if (!Number.isFinite(l.id)) continue;
+    const { password, ...safe } = l;
+    ins.run(l.id, l.username, JSON.stringify(safe), now);
+    out.push(l);
+  }
+  return out;
+}
+
+let syncing = null;
+let lastSync = 0;
+export const lastSyncAt = () => (lastSync ? new Date(lastSync).toISOString() : null);
+
+/** Lê todas as linhas da API. Segue paginação só se a resposta indicar que existe. */
+// GET /lines paginado. Campos de paginação da documentação: items, total,
+// actualPage, pagesQuantity. Pede páginas grandes para reduzir chamadas.
+const PER_PAGE = 1000;
+function pagesOf(data) {
+  return Number(data?.pagesQuantity ?? data?.totalPages ?? data?.pages ?? data?.last_page ?? data?.meta?.pagesQuantity ?? 1) || 1;
+}
+async function fetchAllRaw() {
+  const first = await api('GET', '/lines', { query: { page: 1, quantityPerPage: PER_PAGE } });
+  const items = [...listFrom(first.data)];
+  const pages = pagesOf(first.data);
+  for (let p = 2; p <= Math.min(pages, 500); p++) {
+    const r = await api('GET', '/lines', { query: { page: p, quantityPerPage: PER_PAGE } });
+    const more = listFrom(r.data);
+    if (!more.length) break;
+    items.push(...more);
+  }
+  return items;
+}
+
+function storeAll(items) {
+  const kept = store(items);
+  const ids = new Set(kept.map((l) => l.id));
+  // Linhas que sumiram da API saem do cache (foram excluídas no fornecedor).
+  for (const r of all('SELECT id FROM lines_cache')) if (!ids.has(r.id)) run('DELETE FROM lines_cache WHERE id = ?', r.id);
+  lastSync = Date.now();
+  log('Linhas sincronizadas:', kept.length);
+  return kept;
+}
+
+export function syncLines({ force = false } = {}) {
+  if (!force && Date.now() - lastSync < config.linesSyncMinutes * 60_000) return Promise.resolve();
+  syncing ??= fetchAllRaw().then(storeAll).finally(() => { syncing = null; });
+  return syncing;
+}
+
+export function cachedLines() {
+  return all('SELECT data FROM lines_cache').map((r) => JSON.parse(r.data));
+}
+export function cachedLine(id) {
+  const r = one('SELECT data FROM lines_cache WHERE id = ?', Number(id));
+  return r ? JSON.parse(r.data) : null;
+}
+export function cachedLineByUsername(username) {
+  const r = one('SELECT data FROM lines_cache WHERE username = ?', String(username));
+  return r ? JSON.parse(r.data) : null;
+}
+/** Atualiza uma linha no cache após uma operação (ex.: bloqueio) sem reler tudo. */
+export function patchCachedLine(id, changes) {
+  const l = cachedLine(id);
+  if (!l) return null;
+  const next = { ...l, ...changes };
+  run('UPDATE lines_cache SET data = ?, username = ? WHERE id = ?', JSON.stringify(next), next.username, Number(id));
+  return next;
+}
+export const removeCachedLine = (id) => run('DELETE FROM lines_cache WHERE id = ?', Number(id));
+/** Se a resposta de uma escrita trouxer a linha, aproveita para atualizar o cache. */
+export function absorbLine(data) {
+  const raw = data?.line || data?.data || data;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw) && (raw.id !== undefined || raw.id_line !== undefined)) return store([raw])[0];
+  return null;
+}
+/**
+ * Busca a linha (com senha, se a API devolver) direto da API. Usado só no login
+ * do cliente; a senha fica apenas na memória desta chamada e nunca é salva.
+ */
+export async function fetchLineWithPassword(username) {
+  const items = await fetchAllRaw();
+  const lines = storeAll(items);
+  return lines.find((l) => String(l.username) === String(username)) || null;
+}

@@ -1,0 +1,355 @@
+// Área do cliente: login, início, pagamentos, suporte e conta.
+import {
+  h, icon, spinner, errorBox, meter, pill, fmtDate, fmtDateTime, fmtMoney, METHODS, toast, empty, copyText,
+} from './ui.js';
+import { get, post, patch, setUnauthorizedHandler } from './api.js';
+
+const root = document.getElementById('app');
+const state = { me: null, pub: null };
+
+const NAV = [
+  ['#/', 'Início', 'dashboard', /^\/$/],
+  ['#/pagamentos', 'Pagamentos', 'wallet', /^\/pagamentos/],
+  ['#/suporte', 'Suporte', 'chat', /^\/suporte/],
+  ['#/conta', 'Minha conta', 'settings', /^\/conta/],
+];
+
+// ---------- WhatsApp ----------
+function waUrl(extra) {
+  const s = state.me?.settings || state.pub;
+  if (!s?.supportWhatsapp) return null;
+  const msg = [s.whatsappMessage, state.me ? `Usuário: ${state.me.account.username}` : null, extra].filter(Boolean).join('\n');
+  return `https://wa.me/${s.supportWhatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(msg)}`;
+}
+function waButton(label = 'Falar no WhatsApp', extra) {
+  const url = waUrl(extra);
+  if (!url) return null;
+  return h('a', { class: 'btn btn-wa', href: url, target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', 18), label);
+}
+
+// ---------- Login ----------
+function renderLogin(message) {
+  const name = state.pub?.companyName || 'Minha assinatura';
+  const err = h('div', { class: message ? 'error-box' : 'hidden', role: 'alert' }, message || '');
+  const user = h('input', { class: 'input', id: 'user', autocomplete: 'username', required: true, autocapitalize: 'none', spellcheck: 'false' });
+  const pass = h('input', { class: 'input', id: 'pass', type: 'password', autocomplete: 'current-password', required: true });
+  const btn = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Entrar');
+  const form = h('form', { class: 'form-grid' },
+    h('div', { class: 'field' }, h('label', { for: 'user' }, 'Usuário'), user),
+    h('div', { class: 'field' }, h('label', { for: 'pass' }, 'Senha'), pass),
+    err, btn);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    btn.disabled = true;
+    err.className = 'hidden';
+    try {
+      await post('/auth/login', { username: user.value.trim(), password: pass.value });
+      await boot();
+    } catch (ex) {
+      err.className = 'error-box';
+      err.textContent = ex.message;
+      pass.value = '';
+    } finally { btn.disabled = false; }
+  });
+  setTimeout(() => user.focus(), 20);
+  const wa = waButton('Esqueci meus dados', 'Não consigo acessar minha conta.');
+  root.replaceChildren(h('div', { class: 'login-wrap' },
+    h('div', { class: 'login panel panel-pad' },
+      h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('signal', 18)), name),
+      h('h1', {}, 'Acesse sua assinatura'),
+      h('p', { class: 'muted' }, 'Use o mesmo usuário e senha dos seus aplicativos.'),
+      form,
+      wa ? h('div', { class: 'form-grid' }, h('p', { class: 'muted' }, 'Não lembra o usuário ou a senha?'), wa) : null)));
+}
+
+// ---------- Acesso ao servidor (HTTP) ----------
+// O link vem pronto do backend: o servidor troca só o username e o password
+// pelos dados do cliente que fez login. O navegador nunca monta nem guarda a senha.
+function serverAccessPanel(access) {
+  if (!access?.url) return null;
+  let shown = false;
+  const masked = access.url.replace(/([?&]password=)[^&]*/i, '$1••••••');
+  const text = h('code', { class: 'access-url' }, masked);
+  const toggle = h('button', { class: 'btn btn-sm', type: 'button' }, icon('eye', 16), 'Mostrar');
+  toggle.addEventListener('click', () => {
+    shown = !shown;
+    text.textContent = shown ? access.url : masked;
+    toggle.replaceChildren(icon(shown ? 'eyeOff' : 'eye', 16), shown ? 'Ocultar' : 'Mostrar');
+  });
+  return h('section', { class: 'panel', 'aria-label': 'Acesso ao servidor' },
+    h('div', { class: 'panel-head' }, h('h2', {}, 'Seu acesso ao servidor')),
+    h('div', { class: 'panel-pad form-grid' },
+      h('p', { class: 'muted' }, 'Este link já está com o seu usuário e senha. Use no aplicativo que pedir o endereço do servidor.'),
+      text,
+      h('div', { class: 'btn-row' },
+        h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: () => copyText(access.url) }, icon('copy', 16), 'Copiar link'),
+        toggle),
+      h('p', { class: 'hint' }, 'Não compartilhe este link: ele dá acesso à sua assinatura.')));
+}
+
+// ---------- Shell ----------
+let main;
+function buildShell() {
+  const s = state.me.settings;
+  const navLinks = (cls) => NAV.map(([href, label, ic, re]) => {
+    const a = h('a', { href }, cls === 'tab' ? icon(ic, 22) : null, label);
+    a._re = re;
+    return a;
+  });
+  const desk = navLinks('desk');
+  const tabs = navLinks('tab');
+  main = h('main', { class: 'p-main', id: 'main', tabindex: '-1' });
+  const wa = waUrl();
+  root.replaceChildren(h('div', { class: 'portal' },
+    h('header', { class: 'p-top' },
+      h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('signal', 18)), s.companyName),
+      h('nav', { class: 'p-nav-desk', 'aria-label': 'Menu' }, desk),
+      h('button', { class: 'btn btn-ghost icon-btn', 'aria-label': 'Sair', title: 'Sair', onclick: logout }, icon('logout'))),
+    main,
+    h('nav', { class: 'p-tabbar', 'aria-label': 'Menu' }, tabs),
+    wa ? h('a', { class: 'fab-wa', href: wa, target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'Falar com o suporte no WhatsApp' }, icon('whatsapp', 28)) : null));
+  return [...desk, ...tabs];
+}
+let links = [];
+
+async function logout() {
+  await post('/auth/logout').catch(() => {});
+  state.me = null;
+  renderLogin();
+}
+
+// ---------- Páginas ----------
+function daysText(d) {
+  if (d === null || d === undefined) return ['—', 'sem data de vencimento'];
+  if (d > 1) return [String(d), 'dias restantes'];
+  if (d === 1) return ['1', 'dia restante'];
+  if (d === 0) return ['Hoje', 'é o último dia'];
+  return [String(Math.abs(d)), Math.abs(d) === 1 ? 'dia vencido' : 'dias vencida'];
+}
+
+async function pageHome() {
+  const me = await get('/me');
+  state.me = me;
+  const a = me.account;
+  const [big, small] = daysText(a.daysLeft);
+  const first = (a.profile.name || '').split(' ')[0];
+  const code = a.situation.code;
+
+  let callout = null;
+  if (code === 'blocked') {
+    callout = h('div', { class: 'callout bad', role: 'status' }, icon('lock', 22), h('div', { class: 'grow' },
+      h('strong', {}, 'Sua conta está bloqueada'), h('p', { class: 'muted' }, 'Fale com o suporte para entender o motivo e regularizar.'), waButton('Falar com o suporte', 'Minha conta aparece como bloqueada.')));
+  } else if (code === 'expired' || code === 'trial_expired') {
+    callout = h('div', { class: 'callout bad', role: 'status' }, icon('alert', 22), h('div', { class: 'grow' },
+      h('strong', {}, code === 'trial_expired' ? 'Seu período de teste terminou' : 'Sua assinatura venceu'),
+      h('p', { class: 'muted' }, 'Renove pelo WhatsApp para voltar a assistir.'), waButton('Renovar pelo WhatsApp', 'Quero renovar minha assinatura.')));
+  } else if (code === 'expiring' || (code === 'trial' && a.daysLeft !== null && a.daysLeft <= 2)) {
+    callout = h('div', { class: 'callout warn', role: 'status' }, icon('clock', 22), h('div', { class: 'grow' },
+      h('strong', {}, `Vence em ${fmtDate(a.expDate)}`), h('p', { class: 'muted' }, 'Renove antes para não ficar sem acesso.'), waButton('Renovar pelo WhatsApp', 'Quero renovar minha assinatura.')));
+  }
+
+  return h('div', { class: 'p-main-inner form-grid' },
+    h('section', { class: 'panel hero', 'aria-label': 'Situação da assinatura' },
+      h('div', {}, h('p', { class: 'hero-hello' }, first ? `Olá, ${first}` : `Olá, ${a.username}`), pill(a.situation)),
+      h('div', { class: 'hero-days' }, h('strong', {}, big), h('span', {}, small)),
+      meter({ ...a, situation: a.situation }, { big: true }),
+      h('div', { class: 'hero-facts' },
+        h('div', { class: 'fact' }, h('span', {}, 'Plano'), h('strong', {}, a.plan.name || '—')),
+        h('div', { class: 'fact' }, h('span', {}, 'Vencimento'), h('strong', { class: 'num' }, fmtDate(a.expDate))),
+        h('div', { class: 'fact' }, h('span', {}, 'Usuário'), h('strong', {}, a.username)),
+        h('div', { class: 'fact' }, h('span', {}, 'Último pagamento'), h('strong', { class: 'num' }, me.lastPayment ? `${fmtMoney(me.lastPayment.amountCents)} · ${fmtDate(me.lastPayment.paidAt)}` : '—')))),
+    callout,
+    a.addons.length ? h('section', { class: 'panel panel-pad' }, h('h2', {}, 'Adicionais'), h('p', { class: 'muted' }, a.addons.join(', '))) : null,
+    h('section', { class: 'panel' },
+      h('div', { class: 'panel-head' }, h('h2', {}, 'Precisa de ajuda?')),
+      h('div', { class: 'panel-pad form-grid' },
+        h('p', { class: 'muted' }, me.settings.supportHours ? `Atendimento: ${me.settings.supportHours}` : 'Fale com a gente quando precisar.'),
+        h('div', { class: 'btn-row' }, waButton(), h('a', { class: 'btn', href: '#/suporte' }, icon('chat', 18), 'Abrir chamado')))),
+    code === 'blocked' ? null : serverAccessPanel(me.access));
+}
+
+async function pagePayments() {
+  const r = await get('/payments');
+  return h('div', { class: 'form-grid' },
+    h('h1', {}, 'Pagamentos'),
+    h('section', { class: 'panel' },
+      r.items.length
+        ? h('div', { class: 'rows' }, r.items.map((p) => h('div', { class: 'row' },
+          h('div', { class: 'who' }, h('strong', { class: 'num' }, fmtMoney(p.amountCents)),
+            h('span', { class: 'num' }, [fmtDate(p.paidAt), METHODS[p.method] || p.method, p.periodMonths ? `${p.periodMonths} mês(es)` : null, p.periodDays ? `${p.periodDays} dia(s)` : null].filter(Boolean).join(' · '))),
+          h('span', { class: 'pill active' }, 'Confirmado'))))
+        : empty('Nenhum pagamento registrado ainda. Os pagamentos aparecem aqui depois de confirmados pelo suporte.')));
+}
+
+const TSTATUS = { open: ['Aguardando resposta', 'expiring'], answered: ['Respondido', 'active'], closed: ['Encerrado', ''] };
+
+async function pageSupport() {
+  const [tickets, me] = [await get('/tickets'), state.me];
+  const subject = h('input', { class: 'input', id: 't-subject', maxlength: 120, required: true });
+  const body = h('textarea', { class: 'input', id: 't-body', maxlength: 4000, required: true });
+  const send = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Enviar chamado');
+  const form = h('form', { class: 'panel' },
+    h('div', { class: 'form-section' }, h('h3', {}, 'Abrir chamado'),
+      h('div', { class: 'form-grid' },
+        h('div', { class: 'field' }, h('label', { for: 't-subject' }, 'Assunto'), subject),
+        h('div', { class: 'field' }, h('label', { for: 't-body' }, 'Mensagem'), body))),
+    h('div', { class: 'form-actions' }, send));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    send.disabled = true;
+    try {
+      const r = await post('/tickets', { subject: subject.value.trim(), body: body.value.trim() });
+      toast('Chamado enviado. Responderemos por aqui.');
+      location.hash = `#/suporte/${r.ticket.id}`;
+    } catch (ex) { toast(ex.message, 'err'); send.disabled = false; }
+  });
+  const faq = me?.settings?.faq || [];
+  return h('div', { class: 'form-grid' },
+    h('h1', {}, 'Suporte'),
+    h('section', { class: 'panel panel-pad form-grid' },
+      h('p', {}, 'O jeito mais rápido é pelo WhatsApp.'),
+      me?.settings?.supportHours ? h('p', { class: 'muted' }, `Atendimento: ${me.settings.supportHours}`) : null,
+      h('div', {}, waButton() || h('p', { class: 'muted' }, 'O WhatsApp de suporte ainda não foi configurado. Use o formulário abaixo.'))),
+    faq.length ? h('section', { class: 'panel faq' }, h('div', { class: 'panel-head' }, h('h2', {}, 'Perguntas frequentes')),
+      faq.map((f) => h('details', {}, h('summary', {}, f.q), h('p', {}, f.a)))) : null,
+    tickets.items.length ? h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h2', {}, 'Meus chamados')),
+      h('div', { class: 'rows' }, tickets.items.map((t) => h('a', { class: 'row', href: `#/suporte/${t.id}` },
+        h('div', { class: 'who' }, h('strong', {}, t.subject), h('span', { class: 'num' }, fmtDateTime(t.updated_at))),
+        h('span', { class: `pill ${TSTATUS[t.status][1]}` }, TSTATUS[t.status][0]))))) : null,
+    form);
+}
+
+async function pageTicket(id) {
+  const r = await get(`/tickets/${id}`);
+  const t = r.ticket;
+  const text = h('textarea', { class: 'input', id: 'reply', maxlength: 4000, required: true });
+  const send = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Enviar');
+  const form = t.status === 'closed'
+    ? h('div', { class: 'form-section muted' }, 'Este chamado foi encerrado. Se precisar, abra um novo.')
+    : h('form', { class: 'form-section' }, h('div', { class: 'field' }, h('label', { for: 'reply' }, 'Responder'), text), h('div', { class: 'form-actions' }, send));
+  form.addEventListener?.('submit', async (e) => {
+    e.preventDefault();
+    send.disabled = true;
+    try {
+      await post(`/tickets/${id}/reply`, { body: text.value.trim() });
+      route();
+    } catch (ex) { toast(ex.message, 'err'); send.disabled = false; }
+  });
+  return h('div', { class: 'form-grid' },
+    h('div', {}, h('a', { class: 'btn btn-ghost btn-sm', href: '#/suporte' }, icon('back', 18), 'Suporte')),
+    h('section', { class: 'panel' },
+      h('div', { class: 'panel-head' }, h('h2', {}, t.subject), h('span', { class: 'spacer' }), h('span', { class: `pill ${TSTATUS[t.status][1]}` }, TSTATUS[t.status][0])),
+      h('div', { class: 'thread' }, r.messages.map((m) => h('div', { class: `msg ${m.author === 'customer' ? 'mine' : ''}` }, m.body,
+        h('small', {}, `${m.author === 'customer' ? 'Você' : 'Suporte'} · ${fmtDateTime(m.createdAt)}`)))),
+      form));
+}
+
+async function pageAccount() {
+  const me = await get('/me');
+  state.me = me;
+  const a = me.account;
+  const name = h('input', { class: 'input', id: 'a-name', maxlength: 120, value: a.profile.name || '' });
+  const email = h('input', { class: 'input', id: 'a-email', type: 'email', maxlength: 160, value: a.profile.email || '' });
+  const wa = h('input', { class: 'input', id: 'a-wa', inputmode: 'tel', value: a.whatsapp || '', placeholder: '+5585999999999' });
+  const save = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Salvar dados');
+  const dataForm = h('form', { class: 'panel' },
+    h('div', { class: 'form-section' }, h('h3', {}, 'Meus dados'),
+      h('div', { class: 'form-grid two' },
+        h('div', { class: 'field' }, h('label', { for: 'a-name' }, 'Nome'), name),
+        h('div', { class: 'field' }, h('label', { for: 'a-email' }, 'E-mail'), email),
+        h('div', { class: 'field full' }, h('label', { for: 'a-wa' }, 'WhatsApp (com DDD e código do país)'), wa))),
+    h('div', { class: 'form-actions' }, save));
+  dataForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const body = {};
+    if (name.value.trim() !== (a.profile.name || '')) body.name = name.value.trim();
+    if (email.value.trim() !== (a.profile.email || '')) body.email = email.value.trim();
+    if (wa.value.trim() && wa.value.trim() !== (a.whatsapp || '')) body.whatsapp = wa.value.trim();
+    if (!Object.keys(body).length) return toast('Nenhuma alteração.');
+    save.disabled = true;
+    try { await patch('/me', body); toast('Dados salvos.'); route(); } catch (ex) { toast(ex.message, 'err'); save.disabled = false; }
+  });
+
+  let pwForm = null;
+  if (me.settings.allowPasswordChange) {
+    const cur = h('input', { class: 'input', id: 'p-cur', type: 'password', autocomplete: 'current-password', required: true });
+    const nw = h('input', { class: 'input', id: 'p-new', type: 'password', autocomplete: 'new-password', minlength: 6, maxlength: 60, required: true });
+    const cf = h('input', { class: 'input', id: 'p-conf', type: 'password', autocomplete: 'new-password', required: true });
+    const btn = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Trocar senha');
+    pwForm = h('form', { class: 'panel' },
+      h('div', { class: 'form-section' }, h('h3', {}, 'Trocar senha'),
+        h('p', { class: 'note-box' }, 'Esta é a mesma senha dos seus aplicativos. Depois de trocar, entre com a nova senha em todos eles.'),
+        h('div', { class: 'form-grid' },
+          h('div', { class: 'field' }, h('label', { for: 'p-cur' }, 'Senha atual'), cur),
+          h('div', { class: 'field' }, h('label', { for: 'p-new' }, 'Nova senha'), nw, h('span', { class: 'hint' }, 'De 6 a 60 caracteres: letras, números e @ # $ % & * _ - . !')),
+          h('div', { class: 'field' }, h('label', { for: 'p-conf' }, 'Repita a nova senha'), cf))),
+      h('div', { class: 'form-actions' }, btn));
+    pwForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (nw.value !== cf.value) return toast('As senhas novas não conferem.', 'err');
+      btn.disabled = true;
+      try { await post('/me/password', { current: cur.value, next: nw.value }); pwForm.reset(); toast('Senha trocada.'); } catch (ex) { toast(ex.message, 'err'); } finally { btn.disabled = false; }
+    });
+  }
+
+  return h('div', { class: 'form-grid' },
+    h('h1', {}, 'Minha conta'),
+    h('section', { class: 'panel' },
+      h('div', { class: 'panel-head' }, h('h2', {}, 'Assinatura')),
+      h('dl', { class: 'kv' },
+        h('dt', {}, 'Usuário'), h('dd', {}, a.username),
+        h('dt', {}, 'Situação'), h('dd', {}, pill(a.situation)),
+        h('dt', {}, 'Plano'), h('dd', {}, a.plan.name || '—'),
+        h('dt', {}, 'Vencimento'), h('dd', { class: 'num' }, fmtDateTime(a.expDate)),
+        h('dt', {}, 'Cliente desde'), h('dd', { class: 'num' }, fmtDate(a.createdAt)))),
+    dataForm, pwForm,
+    h('button', { class: 'btn', onclick: logout }, icon('logout', 18), 'Sair'));
+}
+
+// ---------- Roteamento ----------
+let token = 0;
+async function route() {
+  if (!state.me) return;
+  const path = (location.hash.replace(/^#/, '') || '/').split('?')[0];
+  for (const a of links) {
+    const on = a._re.test(path);
+    a.classList.toggle('active', on);
+    if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  }
+  const my = ++token;
+  main.replaceChildren(spinner());
+  try {
+    let view;
+    let m;
+    if (path === '/') view = await pageHome();
+    else if (path === '/pagamentos') view = await pagePayments();
+    else if ((m = path.match(/^\/suporte\/(\d+)$/))) view = await pageTicket(m[1]);
+    else if (path === '/suporte') view = await pageSupport();
+    else if (path === '/conta') view = await pageAccount();
+    else view = errorBox('Página não encontrada.');
+    if (my !== token) return;
+    main.replaceChildren(view);
+    window.scrollTo(0, 0);
+  } catch (ex) {
+    if (my === token && state.me) main.replaceChildren(errorBox(ex.message));
+  }
+}
+
+async function boot() {
+  try { state.pub = await get('/public'); } catch { state.pub = null; }
+  if (state.pub?.companyName) document.title = state.pub.companyName;
+  try {
+    state.me = await get('/me');
+    links = buildShell();
+    route();
+  } catch {
+    state.me = null;
+    renderLogin();
+  }
+}
+
+setUnauthorizedHandler((msg) => {
+  if (state.me) { state.me = null; renderLogin(msg); }
+});
+window.addEventListener('hashchange', route);
+boot();
