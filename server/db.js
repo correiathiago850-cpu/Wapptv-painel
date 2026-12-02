@@ -91,10 +91,11 @@ export function appPublicConfig() {
   const s = appSettings();
   return {
     serverUrl: s.server_url || '',       // servidor de streaming (trocável se cair)
-    createUrl: s.renew_url || '',        // botão "Criar conta" (pagamento)
-    renewUrl: s.site_url || '',          // botão "Renovar conta" (área do cliente)
-    siteUrl: s.app_site_url || '',       // botão "Nosso site"
-    supportWhatsapp: s.support_whatsapp || '', // botão "Ajuda" (WhatsApp)
+    createUrl: s.renew_url || '',        // "Criar conta" -> link de pagamento
+    renewUrl: s.renew_url || '',         // "Renovar" -> MESMO link de pagamento
+    portalUrl: s.site_url || '',         // "Alterar senha no portal" -> area do cliente
+    siteUrl: s.app_site_url || '',       // "Nosso site"
+    supportWhatsapp: s.support_whatsapp || '', // "Ajuda" (WhatsApp)
   };
 }
 
