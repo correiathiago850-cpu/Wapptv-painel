@@ -48,29 +48,17 @@ function renderPlans(plans) {
       el('button', { class: 'btn btn-green btn-block', onclick: () => renderCheckout(p) }, 'Assinar')));
   }
 
-  const strips = tests.map((t) => el('div', { class: 'test-strip' },
-    el('div', { class: 'test-info' },
-      el('div', { class: 'test-title' }, 'Prefere experimentar antes?'),
-      el('div', { class: 'test-sub' }, `Faça um teste de ${t.days} ${t.days > 1 ? 'dias' : 'dia'} por ${money(t.priceCents)}`)),
-    el('button', { class: 'btn btn-dark', onclick: () => renderCheckout(t) }, 'Fazer teste')));
+  view.replaceChildren(grid);
 
-  view.replaceChildren(grid, ...strips);
-
-  // Notificação no rodapé: toca e rola até a faixa de teste.
+  // Notificação no rodapé, no estilo da faixa de teste (desliza ao abrir).
   removeTestToast();
   if (tests.length) {
     const t = tests[0];
     const toast = el('div', { class: 'test-toast' },
-      el('button', { class: 'test-toast-main', onclick: () => {
-        const strip = document.querySelector('.test-strip');
-        if (strip) {
-          strip.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          strip.classList.add('flash');
-          setTimeout(() => strip.classList.remove('flash'), 1600);
-        }
-      } },
-        el('span', { class: 'tt-emoji' }, '🎁'),
-        el('span', {}, el('b', {}, `Teste ${t.days} ${t.days > 1 ? 'dias' : 'dia'} por ${money(t.priceCents)}`), el('small', {}, 'Toque para ver'))),
+      el('div', { class: 'tt-info' },
+        el('div', { class: 'tt-title' }, 'Prefere experimentar antes?'),
+        el('div', { class: 'tt-sub' }, `Faça um teste de ${t.days} ${t.days > 1 ? 'dias' : 'dia'} por ${money(t.priceCents)}`)),
+      el('button', { class: 'btn btn-green', onclick: () => renderCheckout(t) }, 'Fazer teste'),
       el('button', { class: 'test-toast-x', 'aria-label': 'Fechar', onclick: removeTestToast }, '✕'));
     document.body.append(toast);
     requestAnimationFrame(() => toast.classList.add('show'));
