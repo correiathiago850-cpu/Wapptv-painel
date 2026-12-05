@@ -58,7 +58,7 @@ export async function renderSalePlans() {
         { name: 'name', label: 'Nome do plano', value: p?.name, required: true, placeholder: 'Ex.: Mensal' },
         { name: 'price', label: 'Preço (R$)', type: 'text', inputmode: 'decimal', value: p ? toReais(p.priceCents) : '', placeholder: '29,90' },
         { name: 'days', label: 'Duração (dias)', type: 'number', min: 1, value: p?.days ?? 30 },
-        { name: 'screens', label: 'Telas incluídas', type: 'number', min: 1, value: p?.screens ?? 1 },
+        { name: 'screens', label: 'Telas incluídas', type: 'number', min: 1, value: p?.screens ?? 2 },
         { name: 'badge', label: 'Selo (opcional)', value: p?.badge ?? '', placeholder: 'Ex.: Mais popular' },
         { name: 'features', label: 'Benefícios (um por linha)', type: 'textarea', value: (p ? p.features : DEFAULT_FEATURES).join('\n') },
         ...(pkgOptions.length ? [{ name: 'packageKey', label: 'Pacote (opcional)', type: 'select', placeholder: '— Padrão —', options: pkgOptions, value: p?.packageKey ?? '' }] : []),

@@ -40,6 +40,7 @@ function renderPlans(plans) {
       p.badge ? el('span', { class: 'badge' }, p.badge) : null,
       el('h3', {}, p.name),
       el('div', { class: 'price' }, el('b', {}, money(p.priceCents)), el('span', {}, `/ ${p.days} dias`)),
+      el('div', { class: 'screens' }, el('span', { html: CHECK }), `${p.screens} ${p.screens > 1 ? 'telas' : 'tela'} inclusa${p.screens > 1 ? 's' : ''}`),
       el('ul', {}, ...feats),
       el('button', { class: 'btn btn-green btn-block', onclick: () => renderCheckout(p) }, 'Assinar')));
   }
@@ -84,7 +85,7 @@ function renderCheckout(plan) {
   view.replaceChildren(el('div', { class: 'co' },
     el('button', { class: 'back', onclick: loadPlans }, '‹ Trocar plano'),
     el('div', { class: 'summary' },
-      el('div', {}, el('div', { class: 's-name' }, plan.name), el('div', { class: 's-sub' }, `${plan.days} dias de acesso`)),
+      el('div', {}, el('div', { class: 's-name' }, plan.name), el('div', { class: 's-sub' }, `${plan.days} dias de acesso · ${plan.screens} ${plan.screens > 1 ? 'telas' : 'tela'}`)),
       el('div', { class: 's-price' }, money(plan.priceCents))),
     el('div', { class: 'panel' },
       el('h4', {}, 'Seus dados'),
