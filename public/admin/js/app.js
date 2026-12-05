@@ -74,7 +74,7 @@ function buildShell() {
     return a;
   });
   sidebar.append(
-    h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('signal', 18)), h('span', { id: 'brand-name' }, state.company)),
+    h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('chevron', 18)), h('span', { id: 'brand-name' }, state.company)),
     nav,
     h('div', { class: 'nav-foot nav' },
       h('a', { href: '#', onclick: async (e) => { e.preventDefault(); await post('/auth/logout').catch(() => {}); state.user = null; boot(); } },
@@ -83,7 +83,7 @@ function buildShell() {
   const main = h('main', { class: 'main', id: 'main', tabindex: '-1' });
   const topbar = h('header', { class: 'topbar' },
     h('button', { class: 'btn btn-ghost icon-btn menu-btn', 'aria-label': 'Abrir menu', 'aria-controls': 'sidebar', onclick: () => toggleMenu(true) }, icon('menu')),
-    h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('signal', 18)), h('span', {}, state.company)));
+    h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('chevron', 18)), h('span', {}, state.company)));
   const warning = state.apiConfigured ? null
     : h('div', { class: 'note-box' }, 'A conexão com a API ainda não está configurada. Vá em Configurações > Conexão com a API do fornecedor (ou preencha o arquivo .env).');
   root.replaceChildren(sidebar, scrim, h('div', { class: 'content' }, topbar, warning ? h('div', { class: 'main' }, warning) : null, main));

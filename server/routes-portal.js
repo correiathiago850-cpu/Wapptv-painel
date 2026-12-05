@@ -142,11 +142,10 @@ export const portalRoutes = {
     await syncLines().catch(() => {}); // se a API falhar, usa o cache
     const l = me(ctx);
     const lp = one("SELECT * FROM payments WHERE line_id = ? AND status = 'valid' ORDER BY paid_at DESC LIMIT 1", l.id);
-    const url = ctx.session.extra ? open(ctx.session.extra) : null;
-    const s = appSettings();
-    // Se o link do servidor mudou no painel depois do login, o antigo não vale mais.
-    const sameServer = url && s.server_url && new URL(url).origin === new URL(s.server_url).origin;
-    return { account: customerView(l), lastPayment: lp ? pubPay(lp) : null, settings: pubSettings(), access: sameServer && l.status === 1 ? { url } : null };
+    // SEGURANÇA: o portal NUNCA recebe o link/endereço do servidor (lista m3u8).
+    // O link pronto continua guardado criptografado na sessão (ctx.session.extra)
+    // só para uso interno do servidor; não é mais exposto ao cliente.
+    return { account: customerView(l), lastPayment: lp ? pubPay(lp) : null, settings: pubSettings(), access: null };
   },
   'PATCH /me': (ctx) => {
     const l = me(ctx);

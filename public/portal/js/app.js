@@ -65,7 +65,7 @@ function renderLogin(message) {
 
   root.replaceChildren(h('div', { class: 'login-wrap' },
     h('div', { class: 'login panel panel-pad' },
-      h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('signal', 18)), name),
+      h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('chevron', 18)), name),
       h('h1', {}, 'Acesse sua assinatura'),
       h('p', { class: 'muted' }, 'Use o mesmo usuário e senha dos seus aplicativos.'),
       form,
@@ -75,29 +75,8 @@ function renderLogin(message) {
 }
 
 // ---------- Acesso ao servidor (HTTP) ----------
-// O link vem pronto do backend: o servidor troca só o username e o password
-// pelos dados do cliente que fez login. O navegador nunca monta nem guarda a senha.
-function serverAccessPanel(access) {
-  if (!access?.url) return null;
-  let shown = false;
-  const masked = access.url.replace(/([?&]password=)[^&]*/i, '$1••••••');
-  const text = h('code', { class: 'access-url' }, masked);
-  const toggle = h('button', { class: 'btn btn-sm', type: 'button' }, icon('eye', 16), 'Mostrar');
-  toggle.addEventListener('click', () => {
-    shown = !shown;
-    text.textContent = shown ? access.url : masked;
-    toggle.replaceChildren(icon(shown ? 'eyeOff' : 'eye', 16), shown ? 'Ocultar' : 'Mostrar');
-  });
-  return h('section', { class: 'panel', 'aria-label': 'Acesso ao servidor' },
-    h('div', { class: 'panel-head' }, h('h2', {}, 'Seu acesso ao servidor')),
-    h('div', { class: 'panel-pad form-grid' },
-      h('p', { class: 'muted' }, 'Este link já está com o seu usuário e senha. Use no aplicativo que pedir o endereço do servidor.'),
-      text,
-      h('div', { class: 'btn-row' },
-        h('button', { class: 'btn btn-primary btn-sm', type: 'button', onclick: () => copyText(access.url) }, icon('copy', 16), 'Copiar link'),
-        toggle),
-      h('p', { class: 'hint' }, 'Não compartilhe este link: ele dá acesso à sua assinatura.')));
-}
+// (Removido) O cliente NÃO vê o link/endereço do servidor (lista) em hipótese
+// alguma. Esse dado não é mais enviado ao portal pelo backend (GET /me).
 
 // ---------- Shell ----------
 let main;
@@ -114,7 +93,7 @@ function buildShell() {
   const wa = waUrl();
   root.replaceChildren(h('div', { class: 'portal' },
     h('header', { class: 'p-top' },
-      h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('signal', 18)), s.companyName),
+      h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('chevron', 18)), s.companyName),
       h('nav', { class: 'p-nav-desk', 'aria-label': 'Menu' }, desk),
       h('button', { class: 'btn btn-ghost icon-btn', 'aria-label': 'Sair', title: 'Sair', onclick: logout }, icon('logout'))),
     main,
@@ -176,8 +155,7 @@ async function pageHome() {
       h('div', { class: 'panel-head' }, h('h2', {}, 'Precisa de ajuda?')),
       h('div', { class: 'panel-pad form-grid' },
         h('p', { class: 'muted' }, me.settings.supportHours ? `Atendimento: ${me.settings.supportHours}` : 'Fale com a gente quando precisar.'),
-        h('div', { class: 'btn-row' }, waButton(), h('a', { class: 'btn', href: '#/suporte' }, icon('chat', 18), 'Abrir chamado')))),
-    code === 'blocked' ? null : serverAccessPanel(me.access));
+        h('div', { class: 'btn-row' }, waButton(), h('a', { class: 'btn', href: '#/suporte' }, icon('chat', 18), 'Abrir chamado')))));
 }
 
 async function pagePayments() {
