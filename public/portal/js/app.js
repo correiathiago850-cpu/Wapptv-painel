@@ -9,9 +9,10 @@ const state = { me: null, pub: null };
 
 const NAV = [
   ['#/', 'Início', 'dashboard', /^\/$/],
+  ['#/conteudos', 'Conteúdos', 'tv', /^\/conteudos/],
   ['#/pagamentos', 'Pagamentos', 'wallet', /^\/pagamentos/],
   ['#/suporte', 'Suporte', 'chat', /^\/suporte/],
-  ['#/conta', 'Minha conta', 'settings', /^\/conta/],
+  ['#/conta', 'Conta', 'settings', /^\/conta/],
 ];
 
 // ---------- WhatsApp ----------
@@ -229,6 +230,25 @@ async function pageHome() {
         h('div', { class: 'btn-row' }, waButton(), h('a', { class: 'btn', href: '#/suporte' }, icon('chat', 18), 'Abrir chamado')))));
 }
 
+async function pageContent() {
+  const r = await get('/content');
+  const section = (title, items) => (items && items.length
+    ? h('section', { class: 'panel panel-pad form-grid' }, h('h2', {}, title),
+      h('div', { class: 'content-grid' }, items.map((it) => h('div', { class: 'content-card' },
+        it.img
+          ? h('img', { class: 'content-img', src: it.img, alt: '', loading: 'lazy' })
+          : h('div', { class: 'content-img ph' }, icon('tv', 26)),
+        h('div', { class: 'content-name' }, it.name)))))
+    : null);
+  const has = (r.movies && r.movies.length) || (r.series && r.series.length);
+  return h('div', { class: 'form-grid' },
+    h('h1', {}, 'Conteúdos'),
+    h('p', { class: 'muted' }, 'Novidades adicionadas recentemente na sua Wapp TV.'),
+    section('Filmes recém-adicionados', r.movies),
+    section('Séries recém-adicionadas', r.series),
+    has ? null : empty('Os conteúdos adicionados recentemente vão aparecer aqui.'));
+}
+
 async function pagePayments() {
   const r = await get('/payments');
   return h('div', { class: 'form-grid' },
@@ -383,6 +403,7 @@ async function route() {
     let view;
     let m;
     if (path === '/') view = await pageHome();
+    else if (path === '/conteudos') view = await pageContent();
     else if (path === '/pagamentos') view = await pagePayments();
     else if ((m = path.match(/^\/suporte\/(\d+)$/))) view = await pageTicket(m[1]);
     else if (path === '/suporte') view = await pageSupport();

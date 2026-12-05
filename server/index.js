@@ -4,8 +4,9 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { resolve, extname, normalize, sep } from 'node:path';
 import { config, ROOT } from './env.js';
-import { one, appPublicConfig } from './db.js';
+import { one, appPublicConfig, appSettings } from './db.js';
 import { ensureAdmin, readSession } from './auth.js';
+import { open } from './crypto-box.js';
 import { adminRoutes } from './routes-admin.js';
 import { portalRoutes } from './routes-portal.js';
 import { HttpError, log } from './util.js';
@@ -122,8 +123,36 @@ async function serveStatic(req, res, path) {
   }
 }
 
+// 1x1 PNG transparente, usado quando a imagem não carrega.
+const BLANK_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+async function serveContentImage(req, res, url) {
+  const blank = () => { res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); res.end(BLANK_PNG); };
+  try {
+    if (!readSession(req, 'customer')) return blank(); // só cliente logado
+    const token = url.searchParams.get('t');
+    if (!token) return blank();
+    let target;
+    try { target = open(token); } catch { return blank(); }
+    // SSRF: só imagens do MESMO servidor configurado (origin igual), http(s).
+    const s = appSettings();
+    let ok = false;
+    try { const t = new URL(target); ok = Boolean(s.server_url) && t.origin === new URL(s.server_url).origin && /^https?:$/.test(t.protocol); } catch {}
+    if (!ok) return blank();
+    const r = await fetch(target, { signal: AbortSignal.timeout(10_000), headers: { Accept: 'image/*' } });
+    const ct = r.headers.get('content-type') || '';
+    if (!r.ok || !ct.startsWith('image/')) return blank();
+    const buf = Buffer.from(await r.arrayBuffer());
+    if (buf.length > 4 * 1024 * 1024) return blank();
+    res.writeHead(200, { 'Content-Type': ct, 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' });
+    res.end(req.method === 'HEAD' ? undefined : buf);
+  } catch { blank(); }
+}
+
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
+  // Proxy de imagem do catálogo (pôsteres). O cliente NUNCA vê o endereço do
+  // servidor: a imagem é buscada aqui no backend e devolvida pelo próprio portal.
+  if (url.pathname === '/api/portal/content/img' && req.method === 'GET') return serveContentImage(req, res, url);
   const m = url.pathname.match(/^\/api\/(admin|portal)(\/.*)?$/);
   if (m) return handleApi(req, res, m[1], m[2] || '/', Object.fromEntries(url.searchParams));
   if (url.pathname === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }

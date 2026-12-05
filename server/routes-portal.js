@@ -210,6 +210,35 @@ export const portalRoutes = {
     return { ok: true };
   },
 
+  // Conteúdos recém-adicionados (lidos do catálogo do servidor do cliente).
+  // As imagens passam pelo proxy /api/portal/content/img (o cliente não vê o servidor).
+  'GET /content': async (ctx) => {
+    me(ctx);
+    const raw = ctx.session.extra ? open(ctx.session.extra) : null;
+    if (!raw) return { movies: [], series: [], available: false };
+    let origin; let user; let pass;
+    try { const u = new URL(raw); origin = u.origin; user = u.searchParams.get('username'); pass = u.searchParams.get('password'); } catch { return { movies: [], series: [], available: false }; }
+    if (!origin || !user || !pass) return { movies: [], series: [], available: false };
+    const call = async (action) => {
+      try {
+        const u = new URL('/player_api.php', origin);
+        u.searchParams.set('username', user); u.searchParams.set('password', pass); u.searchParams.set('action', action);
+        const r = await fetch(u, { signal: AbortSignal.timeout(12_000), headers: { Accept: 'application/json' } });
+        const j = await r.json().catch(() => null);
+        return Array.isArray(j) ? j : [];
+      } catch { return []; }
+    };
+    const [vod, series] = await Promise.all([call('get_vod_streams'), call('get_series')]);
+    const tok = (u) => (u && /^https?:\/\//i.test(String(u)) ? `/api/portal/content/img?t=${encodeURIComponent(seal(String(u)))}` : null);
+    const top = (arr, iconKey, dateKey) => arr
+      .map((x) => ({ name: str(x.name, 160) || '', img: tok(x[iconKey] || x.cover || x.stream_icon), added: Number(x[dateKey]) || 0 }))
+      .filter((x) => x.name)
+      .sort((a, b) => b.added - a.added)
+      .slice(0, 12)
+      .map(({ name, img }) => ({ name, img }));
+    return { movies: top(vod, 'stream_icon', 'added'), series: top(series, 'cover', 'last_modified'), available: true };
+  },
+
   'GET /payments': (ctx) => ({ items: all("SELECT * FROM payments WHERE line_id = ? AND status = 'valid' ORDER BY paid_at DESC", me(ctx).id).map(pubPay) }),
 
   'GET /tickets': (ctx) => ({ items: all('SELECT id, subject, status, created_at, updated_at FROM tickets WHERE line_id = ? ORDER BY updated_at DESC', me(ctx).id) }),
