@@ -176,6 +176,16 @@ async function pageHome() {
   const [big, small] = daysText(a.daysLeft);
   const first = (a.profile.name || '').split(' ')[0];
   const code = a.situation.code;
+  const d = a.daysLeft;
+  // Urgência: vermelho (bloqueado/vencido) ou amarelo (vence em até 7 dias).
+  const urgency = (code === 'blocked' || code === 'expired' || code === 'trial_expired' || (d !== null && d <= 0)) ? 'bad'
+    : (code === 'expiring' || (code === 'trial' && d !== null && d <= 3) || (d !== null && d > 0 && d <= 7)) ? 'warn' : '';
+
+  // Botão "Renovar": usa o link de pagamento (se houver), senão o WhatsApp.
+  const renewUrl = me.settings?.createUrl;
+  const renewButton = (label = 'Renovar agora') => (renewUrl
+    ? h('a', { class: 'btn btn-primary', href: renewUrl, target: '_blank', rel: 'noopener noreferrer' }, icon('refresh', 18), label)
+    : waButton(label, 'Quero renovar minha assinatura.'));
 
   let callout = null;
   if (code === 'blocked') {
@@ -184,16 +194,20 @@ async function pageHome() {
   } else if (code === 'expired' || code === 'trial_expired') {
     callout = h('div', { class: 'callout bad', role: 'status' }, icon('alert', 22), h('div', { class: 'grow' },
       h('strong', {}, code === 'trial_expired' ? 'Seu período de teste terminou' : 'Sua assinatura venceu'),
-      h('p', { class: 'muted' }, 'Renove pelo WhatsApp para voltar a assistir.'), waButton('Renovar pelo WhatsApp', 'Quero renovar minha assinatura.')));
-  } else if (code === 'expiring' || (code === 'trial' && a.daysLeft !== null && a.daysLeft <= 2)) {
+      h('p', { class: 'muted' }, 'Renove agora para voltar a assistir na hora.'),
+      h('div', { class: 'btn-row' }, renewButton('Renovar agora'), waButton('Falar no WhatsApp', 'Quero renovar minha assinatura.'))));
+  } else if (code === 'expiring' || (code === 'trial' && d !== null && d <= 3)) {
+    const quando = d === 0 ? 'Vence hoje!' : d === 1 ? 'Vence amanhã' : `Faltam ${d} dias`;
     callout = h('div', { class: 'callout warn', role: 'status' }, icon('clock', 22), h('div', { class: 'grow' },
-      h('strong', {}, `Vence em ${fmtDate(a.expDate)}`), h('p', { class: 'muted' }, 'Renove antes para não ficar sem acesso.'), waButton('Renovar pelo WhatsApp', 'Quero renovar minha assinatura.')));
+      h('strong', {}, `${quando} — vence em ${fmtDate(a.expDate)}`),
+      h('p', { class: 'muted' }, 'Fica ligado: renove antes para não ficar sem acesso.'),
+      h('div', { class: 'btn-row' }, renewButton('Renovar agora'), waButton('Falar no WhatsApp', 'Quero renovar minha assinatura.'))));
   }
 
   return h('div', { class: 'p-main-inner form-grid' },
     h('section', { class: 'panel hero', 'aria-label': 'Situação da assinatura' },
       h('div', {}, h('p', { class: 'hero-hello' }, first ? `Olá, ${first}` : `Olá, ${a.username}`), pill(a.situation)),
-      h('div', { class: 'hero-days' }, h('strong', {}, big), h('span', {}, small)),
+      h('div', { class: 'hero-days' }, h('strong', { class: urgency }, big), h('span', {}, small)),
       meter({ ...a, situation: a.situation }, { big: true }),
       h('div', { class: 'hero-facts' },
         h('div', { class: 'fact' }, h('span', {}, 'Plano'), h('strong', {}, a.plan.name || '—')),

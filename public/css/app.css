@@ -286,6 +286,8 @@ button.row { width: 100%; border: 0; border-top: 1px solid var(--line); backgrou
 .hero-hello { color: var(--muted); }
 .hero-days { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .hero-days strong { font-size: clamp(3rem, 14vw, 4.6rem); line-height: 1; font-weight: 720; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; }
+.hero-days strong.warn { color: var(--warn); }
+.hero-days strong.bad { color: var(--bad); }
 .hero-days span { font-size: 1.1rem; color: var(--muted); }
 .hero .meter.big .meter-track { height: 12px; }
 .hero-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
