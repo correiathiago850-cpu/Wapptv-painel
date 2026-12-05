@@ -53,12 +53,24 @@ function renderLogin(message) {
   });
   setTimeout(() => user.focus(), 20);
   const wa = waButton('Esqueci meus dados', 'Não consigo acessar minha conta.');
+
+  // "Ainda não tenho conta": leva ao link de assinatura/pagamento (se configurado)
+  // ou, na falta dele, abre o WhatsApp dizendo que quer assinar.
+  const createUrl = state.pub?.createUrl;
+  const waNew = waUrl('Olá! Ainda não tenho conta e quero assinar.');
+  const signupHref = createUrl || waNew;
+  const signup = signupHref
+    ? h('a', { class: 'btn', href: signupHref, target: '_blank', rel: 'noopener noreferrer' }, icon('userPlus', 18), 'Ainda não tenho conta')
+    : null;
+
   root.replaceChildren(h('div', { class: 'login-wrap' },
     h('div', { class: 'login panel panel-pad' },
       h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('signal', 18)), name),
       h('h1', {}, 'Acesse sua assinatura'),
       h('p', { class: 'muted' }, 'Use o mesmo usuário e senha dos seus aplicativos.'),
       form,
+      signup ? h('div', { class: 'login-sep' }, h('span', {}, 'ou')) : null,
+      signup,
       wa ? h('div', { class: 'form-grid' }, h('p', { class: 'muted' }, 'Não lembra o usuário ou a senha?'), wa) : null)));
 }
 

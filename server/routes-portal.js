@@ -14,7 +14,8 @@ import { fail, situation, daysLeft, str, wa, nowIso, log } from './util.js';
 
 const pubSettings = () => {
   const s = appSettings();
-  return { companyName: s.company_name, supportWhatsapp: s.support_whatsapp, supportHours: s.support_hours, whatsappMessage: s.whatsapp_message, allowPasswordChange: s.allow_client_password_change, faq: s.faq };
+  // createUrl (link de pagamento/assinatura) é público: o app já o expõe em /app-config.json.
+  return { companyName: s.company_name, supportWhatsapp: s.support_whatsapp, supportHours: s.support_hours, whatsappMessage: s.whatsapp_message, allowPasswordChange: s.allow_client_password_change, faq: s.faq, createUrl: s.renew_url || '' };
 };
 const profileOf = (id) => one('SELECT name, email FROM profiles WHERE line_id = ?', id) || {};
 function customerView(l) {

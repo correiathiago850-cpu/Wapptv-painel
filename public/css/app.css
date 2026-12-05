@@ -1,18 +1,18 @@
 /* Área do cliente — tema escuro, mobile-first (base compartilhada com o painel) */
 :root {
-  --bg: #121830;
-  --surface: #1a2242;
-  --surface-2: #222b50;
-  --line: #2e3863;
-  --text: #e9edf7;
-  --muted: #8e98b8;
-  --accent: #f4b740;
-  --accent-ink: #1d1503;
-  --ok: #38c9a6;
+  --bg: #080d0a;
+  --surface: #121a15;
+  --surface-2: #18231b;
+  --line: #243029;
+  --text: #e9f3ec;
+  --muted: #8ea89a;
+  --accent: #22c55e;
+  --accent-ink: #04210f;
+  --ok: #2fd27a;
   --warn: #f4b740;
   --bad: #f2706a;
   --trial: #a394ff;
-  --focus: #7fb4ff;
+  --focus: #34d399;
   --r-lg: 14px;
   --r-md: 9px;
   --r-sm: 6px;
@@ -61,7 +61,7 @@ p { margin: 0; }
   display: flex; flex-direction: column; padding: 14px 10px;
 }
 .sidebar.open { transform: none; }
-.scrim { position: fixed; inset: 0; background: rgba(5, 8, 20, .6); z-index: 25; }
+.scrim { position: fixed; inset: 0; background: rgba(2, 6, 3, .62); z-index: 25; }
 .nav { display: flex; flex-direction: column; gap: 2px; margin-top: 18px; }
 .nav a {
   display: flex; align-items: center; gap: 12px; padding: 9px 12px;
@@ -139,7 +139,7 @@ textarea.input { min-height: 96px; resize: vertical; }
 /* ---------- Status ---------- */
 .pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: .8rem; font-weight: 560; background: var(--surface-2); color: var(--muted); }
 .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.pill.active { color: var(--ok); background: rgba(56, 201, 166, .12); }
+.pill.active { color: var(--ok); background: rgba(34, 197, 94, .14); }
 .pill.expiring { color: var(--warn); background: rgba(244, 183, 64, .12); }
 .pill.expired, .pill.blocked, .pill.trial_expired { color: var(--bad); background: rgba(242, 112, 106, .12); }
 .pill.trial { color: var(--trial); background: rgba(163, 148, 255, .14); }
@@ -228,11 +228,11 @@ button.row { width: 100%; border: 0; border-top: 1px solid var(--line); backgrou
 /* ---------- Chat de suporte ---------- */
 .thread { display: flex; flex-direction: column; gap: 10px; padding: 16px; }
 .msg { max-width: 82%; padding: 10px 12px; border-radius: var(--r-lg); background: var(--surface-2); white-space: pre-wrap; word-break: break-word; }
-.msg.mine { align-self: flex-end; background: rgba(244, 183, 64, .14); border: 1px solid rgba(244, 183, 64, .3); }
+.msg.mine { align-self: flex-end; background: rgba(34, 197, 94, .15); border: 1px solid rgba(34, 197, 94, .34); }
 .msg small { display: block; color: var(--muted); margin-top: 4px; font-size: .78rem; }
 
 /* ---------- Modal / toast ---------- */
-.modal-backdrop { position: fixed; inset: 0; background: rgba(5, 8, 20, .7); z-index: 50; display: flex; align-items: flex-end; justify-content: center; }
+.modal-backdrop { position: fixed; inset: 0; background: rgba(2, 6, 3, .72); z-index: 50; display: flex; align-items: flex-end; justify-content: center; }
 @media (min-width: 640px) { .modal-backdrop { align-items: center; padding: 20px; } }
 .modal { width: 100%; max-width: 560px; max-height: 92vh; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg) var(--r-lg) 0 0; }
 @media (min-width: 640px) { .modal { border-radius: var(--r-lg); } }
@@ -241,7 +241,7 @@ button.row { width: 100%; border: 0; border-top: 1px solid var(--line); backgrou
 .modal-body { padding: 16px; display: flex; flex-direction: column; gap: 14px; }
 .toasts { position: fixed; bottom: 16px; left: 16px; right: 16px; z-index: 60; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
 .toast { pointer-events: auto; max-width: 480px; width: 100%; padding: 12px 14px; border-radius: var(--r-md); background: var(--surface-2); border: 1px solid var(--line); box-shadow: 0 8px 28px rgba(0, 0, 0, .35); }
-.toast.ok { border-color: rgba(56, 201, 166, .5); }
+.toast.ok { border-color: rgba(34, 197, 94, .55); }
 .toast.err { border-color: rgba(242, 112, 106, .6); }
 .creds { display: grid; grid-template-columns: auto 1fr auto; gap: 8px 12px; align-items: center; padding: 14px; border-radius: var(--r-md); background: var(--bg); border: 1px dashed var(--accent); }
 .creds code { font-size: 1.05rem; user-select: all; }
@@ -251,6 +251,8 @@ button.row { width: 100%; border: 0; border-top: 1px solid var(--line); backgrou
 .login { width: 100%; max-width: 380px; display: flex; flex-direction: column; gap: 14px; }
 .login .brand { margin-bottom: 12px; font-size: 1.1rem; }
 .login form { display: flex; flex-direction: column; gap: 14px; }
+.login-sep { display: flex; align-items: center; gap: 12px; color: var(--muted); font-size: .85rem; }
+.login-sep::before, .login-sep::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 
 .spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin .7s linear infinite; }
 .loading { display: flex; justify-content: center; padding: 40px; }
