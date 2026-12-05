@@ -29,6 +29,17 @@ function waButton(label = 'Falar no WhatsApp', extra) {
 }
 
 // ---------- Login ----------
+// Chevron da Wapp TV com gradiente verde (igual ao app), fundo transparente.
+function wappMark(px = 24) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  el.setAttribute('viewBox', '0 0 48 48'); el.setAttribute('width', px); el.setAttribute('height', px);
+  el.setAttribute('aria-hidden', 'true'); el.classList.add('wapp-mark');
+  el.innerHTML = '<defs><linearGradient id="wmk" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#43d873"/><stop offset="1" stop-color="#139a44"/></linearGradient></defs>'
+    + '<g fill="none" stroke="url(#wmk)" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round">'
+    + '<path d="M12 13 L26 24 L12 35"/><path d="M24 13 L38 24 L24 35"/></g>';
+  return el;
+}
+
 function renderLogin(message) {
   const name = state.pub?.companyName || 'Minha assinatura';
   const err = h('div', { class: message ? 'error-box' : 'hidden', role: 'alert' }, message || '');
@@ -65,14 +76,16 @@ function renderLogin(message) {
     : null;
 
   root.replaceChildren(h('div', { class: 'login-wrap' },
+    h('div', { class: 'login-head' },
+      h('img', { class: 'login-logo', src: '/assets/wapp-logo.png', alt: name }),
+      h('p', { class: 'login-tag' }, 'Seu entretenimento, do seu jeito')),
     h('div', { class: 'login panel panel-pad' },
-      h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('chevron', 18)), name),
       h('h1', {}, 'Acesse sua assinatura'),
       h('p', { class: 'muted' }, 'Use o mesmo usuário e senha dos seus aplicativos.'),
       form,
       signup ? h('div', { class: 'login-sep' }, h('span', {}, 'ou')) : null,
       signup,
-      wa ? h('div', { class: 'form-grid' }, h('p', { class: 'muted' }, 'Não lembra o usuário ou a senha?'), wa) : null)));
+      wa ? h('div', { class: 'login-help' }, h('span', { class: 'muted' }, 'Não lembra o usuário ou a senha?'), wa) : null)));
 }
 
 // ---------- Acesso ao servidor (HTTP) ----------
@@ -145,7 +158,7 @@ function buildShell() {
   const wa = waUrl();
   root.replaceChildren(h('div', { class: 'portal' },
     h('header', { class: 'p-top' },
-      h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('chevron', 18)), s.companyName),
+      h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, wappMark(24)), s.companyName),
       h('nav', { class: 'p-nav-desk', 'aria-label': 'Menu' }, desk),
       h('button', { class: 'btn btn-ghost icon-btn', 'aria-label': 'Sair', title: 'Sair', onclick: logout }, icon('logout'))),
     main,

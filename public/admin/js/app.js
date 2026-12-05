@@ -18,6 +18,14 @@ import { renderMigrations } from './views/migrations.js';
 const root = document.getElementById('app');
 const state = { user: null, apiConfigured: true, company: 'Painel' };
 
+// Chevron da Wapp TV com gradiente verde (igual ao app).
+function wappMark(px = 24) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  el.setAttribute('viewBox', '0 0 48 48'); el.setAttribute('width', px); el.setAttribute('height', px); el.setAttribute('aria-hidden', 'true'); el.classList.add('wapp-mark');
+  el.innerHTML = '<defs><linearGradient id="wmk" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#43d873"/><stop offset="1" stop-color="#139a44"/></linearGradient></defs><g fill="none" stroke="url(#wmk)" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 13 L26 24 L12 35"/><path d="M24 13 L38 24 L24 35"/></g>';
+  return el;
+}
+
 const NAV = [
   { href: '#/', label: 'Visão geral', icon: 'dashboard', match: /^\/$/ },
   { href: '#/clientes', label: 'Clientes', icon: 'users', match: /^\/clientes(?!\/novo)/ },
@@ -74,7 +82,7 @@ function buildShell() {
     return a;
   });
   sidebar.append(
-    h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('chevron', 18)), h('span', { id: 'brand-name' }, state.company)),
+    h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, wappMark(24)), h('span', { id: 'brand-name' }, state.company)),
     nav,
     h('div', { class: 'nav-foot nav' },
       h('a', { href: '#', onclick: async (e) => { e.preventDefault(); await post('/auth/logout').catch(() => {}); state.user = null; boot(); } },
@@ -83,7 +91,7 @@ function buildShell() {
   const main = h('main', { class: 'main', id: 'main', tabindex: '-1' });
   const topbar = h('header', { class: 'topbar' },
     h('button', { class: 'btn btn-ghost icon-btn menu-btn', 'aria-label': 'Abrir menu', 'aria-controls': 'sidebar', onclick: () => toggleMenu(true) }, icon('menu')),
-    h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, icon('chevron', 18)), h('span', {}, state.company)));
+    h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, wappMark(24)), h('span', {}, state.company)));
   const warning = state.apiConfigured ? null
     : h('div', { class: 'note-box' }, 'A conexão com a API ainda não está configurada. Vá em Configurações > Conexão com a API do fornecedor (ou preencha o arquivo .env).');
   root.replaceChildren(sidebar, scrim, h('div', { class: 'content' }, topbar, warning ? h('div', { class: 'main' }, warning) : null, main));
