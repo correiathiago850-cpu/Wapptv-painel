@@ -33,8 +33,11 @@ async function loadPlans() {
 
 function renderPlans(plans) {
   subtitle.textContent = 'Escolha seu plano e comece a assistir';
+  const paid = plans.filter((p) => !p.isTest);
+  const tests = plans.filter((p) => p.isTest);
+
   const grid = el('div', { class: 'grid' });
-  for (const p of plans) {
+  for (const p of paid) {
     const feats = (p.features || []).map((f) => el('li', {}, el('span', { html: CHECK }), f));
     grid.append(el('div', { class: 'plan' + (p.badge ? ' pop' : '') },
       p.badge ? el('span', { class: 'badge' }, p.badge) : null,
@@ -44,7 +47,14 @@ function renderPlans(plans) {
       el('ul', {}, ...feats),
       el('button', { class: 'btn btn-green btn-block', onclick: () => renderCheckout(p) }, 'Assinar')));
   }
-  view.replaceChildren(grid);
+
+  const strips = tests.map((t) => el('div', { class: 'test-strip' },
+    el('div', { class: 'test-info' },
+      el('div', { class: 'test-title' }, 'Prefere experimentar antes?'),
+      el('div', { class: 'test-sub' }, `Faça um teste de ${t.days} ${t.days > 1 ? 'dias' : 'dia'} por ${money(t.priceCents)}`)),
+    el('button', { class: 'btn btn-dark', onclick: () => renderCheckout(t) }, 'Fazer teste')));
+
+  view.replaceChildren(grid, ...strips);
 }
 
 function renderCheckout(plan) {
