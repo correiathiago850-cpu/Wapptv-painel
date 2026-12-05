@@ -22,7 +22,8 @@ function customerView(l) {
   const p = profileOf(l.id);
   return {
     username: l.username, status: l.status, isTrial: l.isTrial, expDate: l.expDate, daysLeft: daysLeft(l), situation: situation(l),
-    plan: { id: l.planId, name: CAT.planName(l.planId) }, addons: (l.addons || []).map((id) => CAT.ADDONS.find((a) => a.id === id)?.name).filter(Boolean),
+    // Rótulo do plano exibido ao cliente (apenas visual; não afeta a assinatura).
+    plan: { id: l.planId, name: 'Pacote Wapp TV' }, addons: (l.addons || []).map((id) => CAT.ADDONS.find((a) => a.id === id)?.name).filter(Boolean),
     // Pacote atual como UM nome só (IPTV+P2P pareados por país).
     package: { name: CAT.combinedName(l.packageIptv, l.packageP2p), iptv: l.packageIptv ?? null, p2p: l.packageP2p ?? null },
     whatsapp: l.whatsapp, createdAt: l.createdAt, profile: { name: p.name || null, email: p.email || null },
