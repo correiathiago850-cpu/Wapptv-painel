@@ -110,6 +110,41 @@ const intIn = (v, min, max, label) => {
   return n;
 };
 
+// ---------- Planos de venda ----------
+function planView(r) {
+  if (!r) return null;
+  let features = [];
+  try { features = JSON.parse(r.features || '[]'); } catch { features = []; }
+  return {
+    id: r.id, name: r.name, priceCents: r.price_cents, days: r.days, screens: r.screens,
+    isTest: !!r.is_test, badge: r.badge || null, features,
+    supplierPlanId: r.supplier_plan_id ?? null, packageKey: r.package_key || null,
+    active: !!r.active, sort: r.sort,
+  };
+}
+function planInput(b) {
+  const name = str(b.name, 60, 'Nome') || fail(400, 'Informe o nome do plano.');
+  const features = Array.isArray(b.features)
+    ? b.features.map((f) => str(f, 80, 'Benefício')).filter(Boolean).slice(0, 12)
+    : [];
+  const packageKey = b.packageKey ? (CAT.combinedByKey(b.packageKey) ? String(b.packageKey) : null) : null;
+  const supplierPlanId = (b.supplierPlanId === null || b.supplierPlanId === undefined || b.supplierPlanId === '')
+    ? null : intIn(b.supplierPlanId, 1, 100000, 'Plano do fornecedor');
+  return {
+    name,
+    price_cents: intIn(b.priceCents ?? 0, 0, 100000000, 'Preço'),
+    days: intIn(b.days ?? 30, 1, 3650, 'Duração'),
+    screens: intIn(b.screens ?? 1, 1, 20, 'Telas'),
+    is_test: b.isTest ? 1 : 0,
+    badge: str(b.badge, 30, 'Selo') || null,
+    features: JSON.stringify(features),
+    supplier_plan_id: supplierPlanId,
+    package_key: packageKey,
+    active: b.active === false ? 0 : 1,
+    sort: intIn(b.sort ?? 0, 0, 9999, 'Ordem'),
+  };
+}
+
 // =============================================================================
 export const adminRoutes = {
   // ---------- Autenticação do painel ----------
@@ -176,6 +211,32 @@ export const adminRoutes = {
   },
   'GET /catalog': () => CAT.catalogSnapshot(),
   'POST /sync': async () => { await syncLines({ force: true }); return { ok: true, lastSyncAt: lastSyncAt(), total: cachedLines().length }; },
+
+  // ---------- Planos de venda (checkout/portal) ----------
+  'GET /plans': () => ({
+    items: all('SELECT * FROM sale_plans ORDER BY sort, id').map(planView),
+    packages: CAT.COMBINED_PACKAGES.map((c) => ({ key: c.key, name: c.name, group: c.group })),
+  }),
+  'POST /plans': (ctx) => {
+    const p = planInput(ctx.body);
+    const r = run(`INSERT INTO sale_plans(name, price_cents, days, screens, is_test, badge, features, supplier_plan_id, package_key, active, sort, created_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+    p.name, p.price_cents, p.days, p.screens, p.is_test, p.badge, p.features, p.supplier_plan_id, p.package_key, p.active, p.sort, nowIso());
+    return { plan: planView(one('SELECT * FROM sale_plans WHERE id = ?', r.lastInsertRowid)) };
+  },
+  'PUT /plans/:id': (ctx) => {
+    const id = Number(ctx.params.id);
+    if (!one('SELECT id FROM sale_plans WHERE id = ?', id)) fail(404, 'Plano não encontrado.');
+    const p = planInput(ctx.body);
+    run(`UPDATE sale_plans SET name=?, price_cents=?, days=?, screens=?, is_test=?, badge=?, features=?, supplier_plan_id=?, package_key=?, active=?, sort=? WHERE id=?`,
+      p.name, p.price_cents, p.days, p.screens, p.is_test, p.badge, p.features, p.supplier_plan_id, p.package_key, p.active, p.sort, id);
+    return { plan: planView(one('SELECT * FROM sale_plans WHERE id = ?', id)) };
+  },
+  'DELETE /plans/:id': (ctx) => {
+    const id = Number(ctx.params.id);
+    run('DELETE FROM sale_plans WHERE id = ?', id);
+    return { ok: true };
+  },
 
   // ---------- Clientes (GET /lines) ----------
   'GET /customers': async (ctx) => {

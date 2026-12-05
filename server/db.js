@@ -46,6 +46,12 @@ CREATE TABLE IF NOT EXISTS idempotency (
   key TEXT PRIMARY KEY, scope TEXT NOT NULL, state TEXT NOT NULL, response TEXT, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS migration_batches (
   id TEXT PRIMARY KEY, idempotency_key TEXT, items INTEGER, state TEXT, response TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sale_plans (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, price_cents INTEGER NOT NULL DEFAULT 0,
+  days INTEGER NOT NULL DEFAULT 30, screens INTEGER NOT NULL DEFAULT 1,
+  is_test INTEGER NOT NULL DEFAULT 0, badge TEXT, features TEXT NOT NULL DEFAULT '[]',
+  supplier_plan_id INTEGER, package_key TEXT, active INTEGER NOT NULL DEFAULT 1,
+  sort INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
 `);
 
 // Bancos criados antes desta versão: acrescenta colunas novas.
