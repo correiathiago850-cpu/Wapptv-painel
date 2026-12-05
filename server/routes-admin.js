@@ -145,6 +145,42 @@ function planInput(b) {
   };
 }
 
+// ---------- Mensagens automáticas (régua de cobrança/renovação) ----------
+const AUTO_STAGES = [
+  { key: 'before7', label: '7 dias antes de vencer', offset: -7 },
+  { key: 'before3', label: '3 dias antes de vencer', offset: -3 },
+  { key: 'before1', label: '1 dia antes de vencer', offset: -1 },
+  { key: 'expired0', label: 'No dia em que vence', offset: 0 },
+  { key: 'after3', label: '3 dias depois de vencer', offset: 3 },
+  { key: 'after7', label: '7 dias depois de vencer', offset: 7 },
+  { key: 'after30', label: '30 dias depois (promoção)', offset: 30 },
+];
+const AUTO_DEFAULT_MSG = {
+  before7: 'Oi {nome}! Sua Wapp TV vence em 7 dias. Garanta já sua renovação e continue assistindo 📺',
+  before3: '{nome}, faltam 3 dias para o seu plano vencer. Renove e não fique sem seus canais e filmes!',
+  before1: '⏰ {nome}, seu plano vence amanhã! Renove hoje para não ter interrupção.',
+  expired0: '{nome}, seu plano venceu hoje. Renove agora e volte a assistir na hora!',
+  after3: 'Sentimos sua falta, {nome}! Faz 3 dias que seu plano venceu. Volte com 1 clique 💚',
+  after7: '{nome}, última chamada! Renove e recupere seu acesso completo à Wapp TV.',
+  after30: '🎁 {nome}, uma oferta especial para você voltar! Condição exclusiva por tempo limitado.',
+};
+function autoConfig() {
+  const saved = getSetting('automsg', {}) || {};
+  const savedStages = saved.stages || {};
+  return {
+    senderWhatsapp: saved.senderWhatsapp || '',
+    senderEmail: saved.senderEmail || '',
+    throttlePerMinute: saved.throttlePerMinute ?? 30,
+    throttleSeconds: saved.throttleSeconds ?? 2,
+    stages: AUTO_STAGES.map((s) => ({
+      key: s.key, label: s.label, offset: s.offset,
+      enabled: savedStages[s.key]?.enabled ?? true,
+      channels: Array.isArray(savedStages[s.key]?.channels) ? savedStages[s.key].channels : ['email'],
+      message: typeof savedStages[s.key]?.message === 'string' ? savedStages[s.key].message : AUTO_DEFAULT_MSG[s.key],
+    })),
+  };
+}
+
 // =============================================================================
 export const adminRoutes = {
   // ---------- Autenticação do painel ----------
@@ -246,6 +282,31 @@ export const adminRoutes = {
       return { id: l.id, name: p.name || l.username, username: l.username, whatsapp: l.whatsapp || '', email: p.email || '', daysLeft: daysLeft(l), expDate: l.expDate || null };
     });
     return { view, total: items.length, withWhatsapp: items.filter((x) => x.whatsapp).length, withEmail: items.filter((x) => x.email).length, items };
+  },
+
+  // ---------- Mensagens automáticas ----------
+  'GET /automessages': () => autoConfig(),
+  'PUT /automessages': (ctx) => {
+    const b = ctx.body || {};
+    const cur = autoConfig();
+    const stages = {};
+    for (const s of cur.stages) {
+      const inc = (b.stages && b.stages[s.key]) || {};
+      stages[s.key] = {
+        enabled: inc.enabled !== undefined ? Boolean(inc.enabled) : s.enabled,
+        channels: Array.isArray(inc.channels) ? inc.channels.filter((c) => c === 'email' || c === 'whatsapp') : s.channels,
+        message: typeof inc.message === 'string' ? str(inc.message, 1000, 'Mensagem') : s.message,
+      };
+    }
+    const next = {
+      senderWhatsapp: str(b.senderWhatsapp, 30, 'Número') || '',
+      senderEmail: str(b.senderEmail, 120, 'E-mail') || '',
+      throttlePerMinute: intIn(b.throttlePerMinute ?? cur.throttlePerMinute, 1, 300, 'Limite por minuto'),
+      throttleSeconds: intIn(b.throttleSeconds ?? cur.throttleSeconds, 1, 120, 'Intervalo'),
+      stages,
+    };
+    setSetting('automsg', next);
+    return autoConfig();
   },
 
   // ---------- Clientes (GET /lines) ----------
