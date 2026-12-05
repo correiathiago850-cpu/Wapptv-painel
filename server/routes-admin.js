@@ -238,6 +238,16 @@ export const adminRoutes = {
     return { ok: true };
   },
 
+  // ---------- Promoções / mensagens (lista um grupo com WhatsApp e e-mail) ----------
+  'GET /broadcast': (ctx) => {
+    const view = ctx.query.view && VIEWS[ctx.query.view] ? ctx.query.view : 'expired';
+    const items = cachedLines().filter(VIEWS[view]).map((l) => {
+      const p = profileOf(l.id);
+      return { id: l.id, name: p.name || l.username, username: l.username, whatsapp: l.whatsapp || '', email: p.email || '', daysLeft: daysLeft(l), expDate: l.expDate || null };
+    });
+    return { view, total: items.length, withWhatsapp: items.filter((x) => x.whatsapp).length, withEmail: items.filter((x) => x.email).length, items };
+  },
+
   // ---------- Clientes (GET /lines) ----------
   'GET /customers': async (ctx) => {
     const q = ctx.query;

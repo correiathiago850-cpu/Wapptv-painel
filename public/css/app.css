@@ -378,3 +378,10 @@ button.row { width: 100%; border: 0; border-top: 1px solid var(--line); backgrou
 .plan-feats { list-style: none; display: flex; flex-direction: column; gap: 6px; }
 .plan-feats li { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: .92rem; }
 .plan-feats li svg { color: var(--accent); flex: none; }
+
+/* ---------- Promoções / mensagens (admin) ---------- */
+.msg-counts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; }
+.msg-list { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.msg-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+.msg-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.msg-who .muted { font-size: .85rem; }

@@ -12,6 +12,7 @@ import { renderHistory } from './views/history.js';
 import { renderSupport, renderTicket } from './views/support.js';
 import { renderCatalog } from './views/catalog.js';
 import { renderSalePlans } from './views/sale-plans.js';
+import { renderMessages } from './views/messages.js';
 import { renderSettings } from './views/settings.js';
 import { renderResellers } from './views/resellers.js';
 import { renderMigrations } from './views/migrations.js';
@@ -35,6 +36,7 @@ const NAV = [
   { href: '#/clientes?view=expiring7', label: 'Vencimentos', icon: 'calendar', match: /^\/vencimentos/ },
   { href: '#/pagamentos', label: 'Pagamentos', icon: 'wallet', match: /^\/pagamentos/ },
   { href: '#/suporte', label: 'Suporte', icon: 'chat', match: /^\/suporte/, badge: 'tickets' },
+  { href: '#/promocoes', label: 'Promoções', icon: 'megaphone', match: /^\/promocoes/ },
   { href: '#/historico', label: 'Histórico', icon: 'history', match: /^\/historico/ },
   { href: '#/revendedores', label: 'Revendedores', icon: 'users', match: /^\/revendedores/ },
   { href: '#/migracao', label: 'Migração em lote', icon: 'refresh', match: /^\/migracao/ },
@@ -54,6 +56,7 @@ const ROUTES = [
   [/^\/suporte\/(\d+)$/, renderTicket],
   [/^\/suporte$/, renderSupport],
   [/^\/planos-venda$/, renderSalePlans],
+  [/^\/promocoes$/, renderMessages],
   [/^\/planos$/, renderCatalog],
   [/^\/configuracoes$/, renderSettings],
   [/^\/revendedores$/, renderResellers],
