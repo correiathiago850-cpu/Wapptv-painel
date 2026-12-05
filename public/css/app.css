@@ -315,9 +315,27 @@ button.row { width: 100%; border: 0; border-top: 1px solid var(--line); backgrou
 .faq details p { padding: 0 16px 14px; color: var(--muted); white-space: pre-wrap; }
 .hero .meter-label { display: none; }
 .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
-.pkg-row { display: flex; align-items: center; gap: 12px; }
-.pkg-row .pkg-info { flex: 1; min-width: 0; }
-.pkg-row .pkg-info h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- Pacote do cliente ---------- */
+.pkg-card { display: flex; flex-direction: column; gap: 14px; }
+.pkg-top { display: flex; align-items: center; gap: 14px; }
+.pkg-ico { flex: none; width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; color: var(--accent); background: rgba(34, 197, 94, .14); }
+.pkg-info { min-width: 0; }
+.pkg-info h2 { font-size: 1.3rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pkg-change { align-self: stretch; }
+@media (min-width: 560px) { .pkg-change { align-self: flex-start; } }
+
+/* modal de troca de pacote */
+.pkg-modal { display: flex; flex-direction: column; gap: 14px; }
+.pkg-list { display: flex; flex-direction: column; gap: 4px; max-height: 46vh; overflow-y: auto; margin: 0 -4px; padding: 0 4px; }
+.pkg-group { font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 12px 4px 4px; }
+.pkg-opt { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; cursor: pointer;
+  padding: 14px 14px; border-radius: var(--r-md); border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.pkg-opt:hover { border-color: var(--accent); }
+.pkg-opt-name { flex: 1; font-weight: 560; }
+.pkg-opt-check { display: none; color: var(--accent); }
+.pkg-opt.sel { border-color: var(--accent); background: rgba(34, 197, 94, .12); }
+.pkg-opt.sel .pkg-opt-check { display: inline-flex; }
 
 /* Acesso ao servidor (HTTP) */
 .access-url { display: block; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line, rgba(255,255,255,.12)); background: rgba(0,0,0,.25); font: .85rem/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; user-select: all; }

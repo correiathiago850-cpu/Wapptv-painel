@@ -1,6 +1,6 @@
 // Área do cliente: login, início, pagamentos, suporte e conta.
 import {
-  h, icon, spinner, errorBox, meter, pill, fmtDate, fmtDateTime, fmtMoney, METHODS, toast, empty, copyText, formModal,
+  h, icon, spinner, errorBox, meter, pill, fmtDate, fmtDateTime, fmtMoney, METHODS, toast, empty, copyText, modal,
 } from './ui.js';
 import { get, post, patch, setUnauthorizedHandler } from './api.js';
 
@@ -78,34 +78,55 @@ function renderLogin(message) {
 // (Removido) O cliente NÃO vê o link/endereço do servidor (lista) em hipótese
 // alguma. Esse dado não é mais enviado ao portal pelo backend (GET /me).
 
-// ---------- Pacote (cliente escolhe UM nome; muda IPTV+P2P de uma vez) ----------
+// ---------- Pacote (cliente escolhe UM nome; o sistema muda tudo de uma vez) ----------
 function packageCard(me) {
   const pkg = me.account.package;
   if (!pkg || !pkg.name) return null;
   const canChange = me.settings.allowPackageChange && (me.packages || []).length > 0;
-  return h('section', { class: 'panel panel-pad' },
-    h('div', { class: 'pkg-row' },
-      h('div', { class: 'pkg-info' }, h('p', { class: 'muted' }, 'Meu pacote'), h('h2', {}, pkg.name)),
-      canChange ? h('button', { class: 'btn btn-sm', type: 'button', onclick: () => openPackageModal(me) }, icon('layers', 16), 'Alterar pacote') : null));
+  return h('section', { class: 'panel panel-pad pkg-card' },
+    h('div', { class: 'pkg-top' },
+      h('span', { class: 'pkg-ico' }, icon('tv', 22)),
+      h('div', { class: 'pkg-info' }, h('p', { class: 'muted' }, 'Seu pacote Wapp TV'), h('h2', {}, pkg.name))),
+    canChange
+      ? h('button', { class: 'btn btn-primary pkg-change', type: 'button', onclick: () => openPackageModal(me) }, icon('refresh', 18), 'Mudar pacote')
+      : null);
 }
 
 function openPackageModal(me) {
+  const currentName = me.account.package?.name;
+  let selected = me.packages.find((p) => p.name === currentName)?.key || null;
+
   const groups = {};
-  for (const p of me.packages) (groups[p.group] ||= []).push({ value: p.key, label: p.name });
-  const options = Object.entries(groups).map(([group, items]) => ({ group, items }));
-  const currentKey = me.packages.find((p) => p.name === me.account.package?.name)?.key;
-  formModal('Alterar pacote', [
-    { name: 'key', label: 'Escolha o pacote', type: 'select', required: true, options, value: currentKey, placeholder: 'Selecione…' },
-  ], {
-    submitLabel: 'Alterar pacote',
-    note: h('p', { class: 'note-box' }, 'O pacote muda na hora e vale para IPTV e P2P ao mesmo tempo.'),
-    onSubmit: async (vals, m) => {
-      await post('/me/package', { key: vals.key });
-      m.close();
-      toast('Pacote alterado.');
-      route();
-    },
+  for (const p of me.packages) (groups[p.group] ||= []).push(p);
+
+  const rows = [];
+  const list = h('div', { class: 'pkg-list' });
+  for (const [group, items] of Object.entries(groups)) {
+    list.append(h('div', { class: 'pkg-group' }, group));
+    for (const p of items) {
+      const row = h('button', { class: `pkg-opt${p.key === selected ? ' sel' : ''}`, type: 'button' },
+        h('span', { class: 'pkg-opt-name' }, p.name), h('span', { class: 'pkg-opt-check' }, icon('check', 18)));
+      row.addEventListener('click', () => { selected = p.key; rows.forEach((r) => r.el.classList.toggle('sel', r.key === selected)); });
+      rows.push({ el: row, key: p.key });
+      list.append(row);
+    }
+  }
+
+  let m;
+  const cancel = h('button', { class: 'btn', type: 'button', onclick: () => m.close() }, 'Cancelar');
+  const confirm = h('button', { class: 'btn btn-primary', type: 'button' }, 'Mudar pacote');
+  confirm.addEventListener('click', async () => {
+    if (!selected) return toast('Escolha um pacote.', 'err');
+    confirm.disabled = true;
+    try { await post('/me/package', { key: selected }); m.close(); toast('Pacote alterado.'); route(); }
+    catch (ex) { toast(ex.message, 'err'); confirm.disabled = false; }
   });
+
+  const body = h('div', { class: 'pkg-modal' },
+    h('p', { class: 'muted' }, 'Escolha o pacote da sua Wapp TV. A troca vale na hora.'),
+    list,
+    h('div', { class: 'form-actions' }, cancel, confirm));
+  m = modal('Mude seu pacote', body);
 }
 
 // ---------- Shell ----------
