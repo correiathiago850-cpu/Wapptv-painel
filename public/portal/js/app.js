@@ -186,6 +186,11 @@ async function pageHome() {
   const renewButton = (label = 'Renovar agora') => (renewUrl
     ? h('a', { class: 'btn btn-primary', href: renewUrl, target: '_blank', rel: 'noopener noreferrer' }, icon('refresh', 18), label)
     : waButton(label, 'Quero renovar minha assinatura.'));
+  // Botão "Ativar renovação automática" (recorrente). Hoje leva ao pagamento;
+  // com o Mercado Pago ligado, é aqui que o cliente salva o cartão p/ renovar sozinho.
+  const autoRenewButton = () => (renewUrl
+    ? h('a', { class: 'btn', href: renewUrl, target: '_blank', rel: 'noopener noreferrer' }, icon('zap', 18), 'Ativar renovação automática')
+    : waButton('Ativar renovação automática', 'Quero ativar a renovação automática da minha assinatura.'));
 
   let callout = null;
   if (code === 'blocked') {
@@ -195,13 +200,13 @@ async function pageHome() {
     callout = h('div', { class: 'callout bad', role: 'status' }, icon('alert', 22), h('div', { class: 'grow' },
       h('strong', {}, code === 'trial_expired' ? 'Seu período de teste terminou' : 'Sua assinatura venceu'),
       h('p', { class: 'muted' }, 'Renove agora para voltar a assistir na hora.'),
-      h('div', { class: 'btn-row' }, renewButton('Renovar agora'), waButton('Falar no WhatsApp', 'Quero renovar minha assinatura.'))));
+      h('div', { class: 'btn-row' }, renewButton('Renovar agora'), autoRenewButton())));
   } else if (code === 'expiring' || (code === 'trial' && d !== null && d <= 3)) {
     const quando = d === 0 ? 'Vence hoje!' : d === 1 ? 'Vence amanhã' : `Faltam ${d} dias`;
     callout = h('div', { class: 'callout warn', role: 'status' }, icon('clock', 22), h('div', { class: 'grow' },
       h('strong', {}, `${quando} — vence em ${fmtDate(a.expDate)}`),
       h('p', { class: 'muted' }, 'Fica ligado: renove antes para não ficar sem acesso.'),
-      h('div', { class: 'btn-row' }, renewButton('Renovar agora'), waButton('Falar no WhatsApp', 'Quero renovar minha assinatura.'))));
+      h('div', { class: 'btn-row' }, renewButton('Renovar agora'), autoRenewButton())));
   }
 
   return h('div', { class: 'p-main-inner form-grid' },
