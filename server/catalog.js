@@ -120,6 +120,28 @@ export const planName = (id) => PLANS.find((p) => p.id === id)?.name ?? null;
 export const iptvName = (id) => IPTV_PACKAGES.find((p) => p.id === id)?.name ?? null;
 export const p2pName = (id) => P2P_PACKAGES.find((p) => p.id === id)?.name ?? null;
 
+// ---------- Pacotes COMBINADOS (um nome -> IPTV + P2P do mesmo país/variante) ----------
+// O cliente escolhe UM pacote pelo nome e o sistema troca os dois (IPTV e P2P) de uma vez.
+const stripNum = (s) => String(s || '').replace(/^\s*\d+\.\s*/, '').trim();
+export const COMBINED_PACKAGES = (() => {
+  const out = [];
+  for (const ip of IPTV_PACKAGES) {
+    const key = stripNum(ip.name).toLowerCase();
+    const pp = P2P_PACKAGES.find((p) => !p.unavailable && stripNum(p.name).toLowerCase() === key);
+    if (pp) out.push({ key, name: stripNum(ip.name), group: ip.group, iptv: ip.id, p2p: pp.id });
+  }
+  return out;
+})();
+export const combinedByKey = (key) => COMBINED_PACKAGES.find((c) => c.key === String(key || '').toLowerCase()) || null;
+export const combinedByIptv = (id) => COMBINED_PACKAGES.find((c) => c.iptv === Number(id)) || null;
+// Nome único do pacote atual do cliente (prioriza o combinado; senão cai no IPTV/P2P).
+export const combinedName = (iptvId, p2pId) => {
+  const c = combinedByIptv(iptvId);
+  if (c) return c.name;
+  return (iptvName(Number(iptvId)) ? stripNum(iptvName(Number(iptvId))) : null)
+      || (p2pName(String(p2pId)) ? stripNum(p2pName(String(p2pId))) : null) || null;
+};
+
 export function catalogSnapshot() {
   return {
     source: 'Enums da documentação da API (não há endpoint de consulta de planos)',

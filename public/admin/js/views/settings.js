@@ -12,6 +12,7 @@ export async function renderSettings() {
   const msg = h('textarea', { class: 'input', maxlength: 300 }); msg.value = s.whatsapp_message;
   const server = h('input', { class: 'input', type: 'url', value: s.server_url || '', maxlength: 500, placeholder: 'http://seu-servidor:8080/get.php?username=USUARIO&password=SENHA&type=m3u_plus' });
   const allowPwd = h('input', { type: 'checkbox', id: 'allow-pwd' }); allowPwd.checked = Boolean(s.allow_client_password_change);
+  const allowPkg = h('input', { type: 'checkbox', id: 'allow-pkg' }); allowPkg.checked = Boolean(s.allow_client_package_change);
 
   // App do cliente (rota pública /app-config.json) — só os 3 botões editáveis
   const createUrl = h('input', { class: 'input', type: 'url', value: s.renew_url || '', maxlength: 500, placeholder: 'https://seusite.com.br/pagamento' });
@@ -49,7 +50,9 @@ export async function renderSettings() {
       h('p', { class: 'muted' }, 'O botão "Ajuda" do app usa o WhatsApp do suporte configurado acima.')),
     h('div', { class: 'form-section' }, h('h3', {}, 'Permissões do cliente'),
       h('label', { class: 'check', for: 'allow-pwd' }, allowPwd, 'Permitir que o cliente troque a própria senha'),
-      h('p', { class: 'muted' }, 'É a mesma senha usada nos aplicativos. O cliente sempre pode alterar nome, e-mail e WhatsApp.')),
+      h('p', { class: 'muted' }, 'É a mesma senha usada nos aplicativos. O cliente sempre pode alterar nome, e-mail e WhatsApp.'),
+      h('label', { class: 'check', for: 'allow-pkg' }, allowPkg, 'Permitir que o cliente troque o próprio pacote'),
+      h('p', { class: 'muted' }, 'O cliente escolhe o pacote pelo nome (ex.: "Brasil (+18)") e o sistema muda IPTV e P2P de uma vez. Use com cuidado: a troca vale na hora.')),
     h('div', { class: 'form-section' }, h('h3', {}, 'Perguntas frequentes'), faqList,
       h('button', { type: 'button', class: 'btn btn-sm', onclick: () => addFaq() }, icon('plus', 16), 'Adicionar pergunta')),
     h('div', { class: 'form-actions' }, save));
@@ -60,7 +63,7 @@ export async function renderSettings() {
     try {
       await put('/settings', {
         company_name: company.value.trim(), support_whatsapp: wa.value.trim(), support_hours: hours.value.trim(),
-        whatsapp_message: msg.value.trim(), server_url: server.value.trim(), allow_client_password_change: allowPwd.checked,
+        whatsapp_message: msg.value.trim(), server_url: server.value.trim(), allow_client_password_change: allowPwd.checked, allow_client_package_change: allowPkg.checked,
         renew_url: createUrl.value.trim(), site_url: renewUrl2.value.trim(), app_site_url: siteApp.value.trim(),
         faq: [...faqList.children].map((x) => x._get()).filter((x) => x.q && x.a),
       });

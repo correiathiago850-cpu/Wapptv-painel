@@ -72,6 +72,7 @@ export const DEFAULT_SETTINGS = {
   support_hours: '',
   whatsapp_message: 'Olá! Preciso de ajuda com minha assinatura.',
   allow_client_password_change: false,
+  allow_client_package_change: false,
   server_url: '',
   faq: [],
   // Configuração lida pelo APP do cliente (rota pública /app-config.json).

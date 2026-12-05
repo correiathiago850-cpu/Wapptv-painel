@@ -501,6 +501,7 @@ export const adminRoutes = {
     if (b.support_hours !== undefined) next.support_hours = str(b.support_hours, 120, 'Horário');
     if (b.whatsapp_message !== undefined) next.whatsapp_message = str(b.whatsapp_message, 300, 'Mensagem');
     if (b.allow_client_password_change !== undefined) next.allow_client_password_change = Boolean(b.allow_client_password_change);
+    if (b.allow_client_package_change !== undefined) next.allow_client_package_change = Boolean(b.allow_client_package_change);
     if (b.server_url !== undefined) {
       const v = String(b.server_url || '').trim();
       if (v) { try { const u = new URL(v); if (!/^https?:$/.test(u.protocol)) throw 0; } catch { fail(400, 'Link do servidor inválido. Use um endereço começando com http:// ou https://'); } }

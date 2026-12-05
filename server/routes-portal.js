@@ -15,7 +15,7 @@ import { fail, situation, daysLeft, str, wa, nowIso, log } from './util.js';
 const pubSettings = () => {
   const s = appSettings();
   // createUrl (link de pagamento/assinatura) é público: o app já o expõe em /app-config.json.
-  return { companyName: s.company_name, supportWhatsapp: s.support_whatsapp, supportHours: s.support_hours, whatsappMessage: s.whatsapp_message, allowPasswordChange: s.allow_client_password_change, faq: s.faq, createUrl: s.renew_url || '' };
+  return { companyName: s.company_name, supportWhatsapp: s.support_whatsapp, supportHours: s.support_hours, whatsappMessage: s.whatsapp_message, allowPasswordChange: s.allow_client_password_change, allowPackageChange: s.allow_client_package_change, faq: s.faq, createUrl: s.renew_url || '' };
 };
 const profileOf = (id) => one('SELECT name, email FROM profiles WHERE line_id = ?', id) || {};
 function customerView(l) {
@@ -23,6 +23,8 @@ function customerView(l) {
   return {
     username: l.username, status: l.status, isTrial: l.isTrial, expDate: l.expDate, daysLeft: daysLeft(l), situation: situation(l),
     plan: { id: l.planId, name: CAT.planName(l.planId) }, addons: (l.addons || []).map((id) => CAT.ADDONS.find((a) => a.id === id)?.name).filter(Boolean),
+    // Pacote atual como UM nome só (IPTV+P2P pareados por país).
+    package: { name: CAT.combinedName(l.packageIptv, l.packageP2p), iptv: l.packageIptv ?? null, p2p: l.packageP2p ?? null },
     whatsapp: l.whatsapp, createdAt: l.createdAt, profile: { name: p.name || null, email: p.email || null },
   };
 }
@@ -145,7 +147,25 @@ export const portalRoutes = {
     // SEGURANÇA: o portal NUNCA recebe o link/endereço do servidor (lista m3u8).
     // O link pronto continua guardado criptografado na sessão (ctx.session.extra)
     // só para uso interno do servidor; não é mais exposto ao cliente.
-    return { account: customerView(l), lastPayment: lp ? pubPay(lp) : null, settings: pubSettings(), access: null };
+    const packages = s.allow_client_package_change ? CAT.COMBINED_PACKAGES.map((c) => ({ key: c.key, name: c.name, group: c.group })) : [];
+    return { account: customerView(l), lastPayment: lp ? pubPay(lp) : null, settings: pubSettings(), access: null, packages };
+  },
+
+  // Troca o pacote do cliente: UM nome -> muda IPTV e P2P de uma vez (PATCH manage-plan).
+  'POST /me/package': async (ctx) => {
+    if (!appSettings().allow_client_package_change) fail(403, 'A troca de pacote pelo cliente está desativada.');
+    const l = me(ctx);
+    const combo = CAT.combinedByKey(ctx.body.key);
+    if (!combo) fail(400, 'Pacote inválido.');
+    // Já está nesse pacote? Evita chamada desnecessária à API.
+    if (Number(l.packageIptv) === combo.iptv && String(l.packageP2p) === combo.p2p) {
+      return { account: customerView(l) };
+    }
+    await api('PATCH', `/lines/manage-plan/${l.id}`, { body: { package_iptv: combo.iptv, package_p2p: combo.p2p } });
+    audit({ actorType: 'customer', actorId: l.id, actorName: l.username, action: 'portal.change_package', line: l, endpoint: 'PATCH /lines/manage-plan/{id}', ok: true, detail: combo.name, ip: ctx.ip });
+    await syncLines({ force: true }).catch(() => {});
+    const fresh = cachedLine(l.id) || { ...l, packageIptv: combo.iptv, packageP2p: combo.p2p };
+    return { account: customerView(fresh) };
   },
   'PATCH /me': (ctx) => {
     const l = me(ctx);

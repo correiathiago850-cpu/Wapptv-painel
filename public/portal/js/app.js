@@ -1,6 +1,6 @@
 // Área do cliente: login, início, pagamentos, suporte e conta.
 import {
-  h, icon, spinner, errorBox, meter, pill, fmtDate, fmtDateTime, fmtMoney, METHODS, toast, empty, copyText,
+  h, icon, spinner, errorBox, meter, pill, fmtDate, fmtDateTime, fmtMoney, METHODS, toast, empty, copyText, formModal,
 } from './ui.js';
 import { get, post, patch, setUnauthorizedHandler } from './api.js';
 
@@ -78,6 +78,36 @@ function renderLogin(message) {
 // (Removido) O cliente NÃO vê o link/endereço do servidor (lista) em hipótese
 // alguma. Esse dado não é mais enviado ao portal pelo backend (GET /me).
 
+// ---------- Pacote (cliente escolhe UM nome; muda IPTV+P2P de uma vez) ----------
+function packageCard(me) {
+  const pkg = me.account.package;
+  if (!pkg || !pkg.name) return null;
+  const canChange = me.settings.allowPackageChange && (me.packages || []).length > 0;
+  return h('section', { class: 'panel panel-pad' },
+    h('div', { class: 'pkg-row' },
+      h('div', { class: 'pkg-info' }, h('p', { class: 'muted' }, 'Meu pacote'), h('h2', {}, pkg.name)),
+      canChange ? h('button', { class: 'btn btn-sm', type: 'button', onclick: () => openPackageModal(me) }, icon('layers', 16), 'Alterar pacote') : null));
+}
+
+function openPackageModal(me) {
+  const groups = {};
+  for (const p of me.packages) (groups[p.group] ||= []).push({ value: p.key, label: p.name });
+  const options = Object.entries(groups).map(([group, items]) => ({ group, items }));
+  const currentKey = me.packages.find((p) => p.name === me.account.package?.name)?.key;
+  formModal('Alterar pacote', [
+    { name: 'key', label: 'Escolha o pacote', type: 'select', required: true, options, value: currentKey, placeholder: 'Selecione…' },
+  ], {
+    submitLabel: 'Alterar pacote',
+    note: h('p', { class: 'note-box' }, 'O pacote muda na hora e vale para IPTV e P2P ao mesmo tempo.'),
+    onSubmit: async (vals, m) => {
+      await post('/me/package', { key: vals.key });
+      m.close();
+      toast('Pacote alterado.');
+      route();
+    },
+  });
+}
+
 // ---------- Shell ----------
 let main;
 function buildShell() {
@@ -150,6 +180,7 @@ async function pageHome() {
         h('div', { class: 'fact' }, h('span', {}, 'Usuário'), h('strong', {}, a.username)),
         h('div', { class: 'fact' }, h('span', {}, 'Último pagamento'), h('strong', { class: 'num' }, me.lastPayment ? `${fmtMoney(me.lastPayment.amountCents)} · ${fmtDate(me.lastPayment.paidAt)}` : '—')))),
     callout,
+    packageCard(me),
     a.addons.length ? h('section', { class: 'panel panel-pad' }, h('h2', {}, 'Adicionais'), h('p', { class: 'muted' }, a.addons.join(', '))) : null,
     h('section', { class: 'panel' },
       h('div', { class: 'panel-head' }, h('h2', {}, 'Precisa de ajuda?')),
