@@ -211,6 +211,15 @@ export const portalRoutes = {
     return { ok: true };
   },
 
+  // Planos ativos para o checkout público (sem login).
+  'GET /public-plans': () => ({
+    items: all('SELECT * FROM sale_plans WHERE active = 1 ORDER BY sort, id').map((r) => {
+      let features = [];
+      try { features = JSON.parse(r.features || '[]'); } catch { features = []; }
+      return { id: r.id, name: r.name, priceCents: r.price_cents, days: r.days, screens: r.screens, isTest: !!r.is_test, badge: r.badge || null, features };
+    }),
+  }),
+
   // Conteúdos recém-adicionados (lidos do catálogo do servidor do cliente).
   // As imagens passam pelo proxy /api/portal/content/img (o cliente não vê o servidor).
   'GET /content': async (ctx) => {

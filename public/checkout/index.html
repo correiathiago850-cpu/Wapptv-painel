@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Assinar — Wapp TV</title>
+<style>
+  :root{
+    --bg:#f5f7f6; --card:#ffffff; --ink:#0c1512; --muted:#5c6b64; --line:#e4e9e6;
+    --green:#16a34a; --green-ink:#0a3d20; --black:#0c1512;
+    --radius:16px;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;font-family:'Segoe UI',Roboto,-apple-system,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+  body{background:var(--bg);color:var(--ink);line-height:1.5;
+    padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+  .wrap{max-width:860px;margin:0 auto}
+  /* topo / marca */
+  .top{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:28px 0 18px}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:1.5rem;color:var(--black)}
+  .brand b{color:var(--green)}
+  .brand svg{width:34px;height:34px}
+  .top p{color:var(--muted)}
+  .demo{max-width:860px;margin:0 auto 10px;background:#fff8e1;border:1px solid #f0d98a;color:#7a5b00;
+    border-radius:12px;padding:10px 14px;font-size:.9rem;text-align:center}
+  /* planos */
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-top:8px}
+  .plan{background:var(--card);border:1.5px solid var(--line);border-radius:var(--radius);padding:22px;
+    display:flex;flex-direction:column;gap:14px;position:relative;box-shadow:0 6px 20px rgba(12,21,18,.05)}
+  .plan.pop{border-color:var(--green);box-shadow:0 10px 30px rgba(22,163,74,.14)}
+  .plan .badge{position:absolute;top:-11px;left:50%;transform:translateX(-50%);
+    background:var(--green);color:#fff;font-size:.72rem;font-weight:800;letter-spacing:.3px;padding:4px 12px;border-radius:20px}
+  .plan h3{font-size:1.2rem}
+  .plan .price{display:flex;align-items:baseline;gap:6px}
+  .plan .price b{font-size:2rem;color:var(--black);letter-spacing:-.02em}
+  .plan .price span{color:var(--muted);font-size:.95rem}
+  .plan ul{list-style:none;display:flex;flex-direction:column;gap:8px;margin-top:2px}
+  .plan li{display:flex;align-items:center;gap:8px;font-size:.95rem}
+  .plan li svg{color:var(--green);flex:none}
+  .btn{border:none;cursor:pointer;border-radius:12px;font-weight:700;font-size:1rem;padding:13px 18px;
+    display:inline-flex;align-items:center;justify-content:center;gap:8px}
+  .btn-green{background:var(--green);color:#fff}
+  .btn-green:hover{background:#12883d}
+  .btn-ghost{background:#fff;border:1.5px solid var(--line);color:var(--ink)}
+  .btn-block{width:100%}
+  .btn-dark{background:var(--black);color:#fff}
+  /* checkout */
+  .co{max-width:520px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+  .back{display:inline-flex;align-items:center;gap:6px;color:var(--muted);background:none;border:none;cursor:pointer;font-size:.95rem;align-self:flex-start}
+  .summary{background:var(--card);border:1.5px solid var(--line);border-radius:var(--radius);padding:18px;display:flex;justify-content:space-between;align-items:center}
+  .summary .s-name{font-weight:700}
+  .summary .s-sub{color:var(--muted);font-size:.9rem}
+  .summary .s-price{font-size:1.5rem;font-weight:800}
+  .panel{background:var(--card);border:1.5px solid var(--line);border-radius:var(--radius);padding:20px;display:flex;flex-direction:column;gap:14px}
+  .panel h4{font-size:1.05rem}
+  .field{display:flex;flex-direction:column;gap:6px}
+  .field label{font-size:.88rem;color:var(--muted);font-weight:600}
+  .input{border:1.5px solid var(--line);border-radius:12px;padding:12px 14px;font-size:1rem;background:#fff;color:var(--ink);width:100%}
+  .input:focus{outline:none;border-color:var(--green)}
+  .pays{display:flex;gap:10px}
+  .pay{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:14px;cursor:pointer;text-align:center;font-weight:700;background:#fff;display:flex;flex-direction:column;align-items:center;gap:6px}
+  .pay svg{color:var(--black)}
+  .pay.sel{border-color:var(--green);background:rgba(22,163,74,.08);color:var(--green-ink)}
+  .pay.sel svg{color:var(--green)}
+  .pay small{font-weight:500;color:var(--muted);font-size:.78rem}
+  .method-box{border:1.5px dashed var(--line);border-radius:12px;padding:18px;text-align:center;color:var(--muted);font-size:.92rem;background:#fafbfa}
+  .card-row{display:flex;gap:10px}
+  .trust{display:flex;align-items:center;justify-content:center;gap:8px;color:var(--muted);font-size:.82rem}
+  .hidden{display:none!important}
+</style>
+</head>
+<body>
+  <div class="demo">Esboço do checkout — o pagamento de verdade entra quando o Mercado Pago for ativado.</div>
+  <div class="wrap">
+    <div class="top">
+      <div class="brand">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#43d873"/><stop offset="1" stop-color="#139a44"/></linearGradient></defs><g fill="none" stroke="url(#g)" stroke-width="8.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 13 L26 24 L12 35"/><path d="M24 13 L38 24 L24 35"/></g></svg>
+        <span>Wapp <b>TV</b></span>
+      </div>
+      <p id="subtitle">Escolha seu plano e comece a assistir</p>
+    </div>
+    <div id="view"></div>
+  </div>
+  <script src="/checkout/app.js" type="module"></script>
+</body>
+</html>

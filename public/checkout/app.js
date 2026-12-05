@@ -1,0 +1,102 @@
+// Checkout público (esboço). Passo 1: escolher plano. Passo 2: dados + pagamento.
+const view = document.getElementById('view');
+const subtitle = document.getElementById('subtitle');
+
+const money = (c) => 'R$ ' + (c / 100).toFixed(2).replace('.', ',');
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') n.className = v;
+    else if (k === 'html') n.innerHTML = v;
+    else if (k.startsWith('on') && typeof v === 'function') n.addEventListener(k.slice(2), v);
+    else if (v != null) n.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) if (kid != null) n.append(kid.nodeType ? kid : document.createTextNode(kid));
+  return n;
+};
+const CHECK = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+const PIX = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 12l8 9 8-9z"/></svg>';
+const CARD = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>';
+const LOCK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+
+async function loadPlans() {
+  view.replaceChildren(el('p', { class: 'trust' }, 'Carregando planos…'));
+  try {
+    const r = await fetch('/api/portal/public-plans').then((x) => x.json());
+    const plans = r.items || [];
+    if (!plans.length) { view.replaceChildren(el('p', { class: 'trust' }, 'Nenhum plano disponível no momento.')); return; }
+    renderPlans(plans);
+  } catch {
+    view.replaceChildren(el('p', { class: 'trust' }, 'Não foi possível carregar os planos.'));
+  }
+}
+
+function renderPlans(plans) {
+  subtitle.textContent = 'Escolha seu plano e comece a assistir';
+  const grid = el('div', { class: 'grid' });
+  for (const p of plans) {
+    const feats = (p.features || []).map((f) => el('li', {}, el('span', { html: CHECK }), f));
+    grid.append(el('div', { class: 'plan' + (p.badge ? ' pop' : '') },
+      p.badge ? el('span', { class: 'badge' }, p.badge) : null,
+      el('h3', {}, p.name),
+      el('div', { class: 'price' }, el('b', {}, money(p.priceCents)), el('span', {}, `/ ${p.days} dias`)),
+      el('ul', {}, ...feats),
+      el('button', { class: 'btn btn-green btn-block', onclick: () => renderCheckout(p) }, 'Assinar')));
+  }
+  view.replaceChildren(grid);
+}
+
+function renderCheckout(plan) {
+  subtitle.textContent = 'Finalize sua assinatura';
+  let method = 'pix';
+
+  const name = el('input', { class: 'input', placeholder: 'Seu nome completo' });
+  const email = el('input', { class: 'input', type: 'email', placeholder: 'voce@email.com' });
+  const phone = el('input', { class: 'input', inputmode: 'tel', placeholder: '(85) 9 9999-9999' });
+
+  const methodBox = el('div', { class: 'method-box' });
+  const payPix = el('div', { class: 'pay sel', onclick: () => setMethod('pix') }, el('span', { html: PIX }), 'PIX', el('small', {}, 'Aprovação na hora'));
+  const payCard = el('div', { class: 'pay', onclick: () => setMethod('card') }, el('span', { html: CARD }), 'Cartão', el('small', {}, 'Renova sozinho'));
+
+  function setMethod(m) {
+    method = m;
+    payPix.classList.toggle('sel', m === 'pix');
+    payCard.classList.toggle('sel', m === 'card');
+    if (m === 'pix') {
+      methodBox.replaceChildren(el('div', {}, 'Ao confirmar, o QR Code do PIX aparece aqui para você pagar na hora.'));
+    } else {
+      methodBox.replaceChildren(
+        el('div', { class: 'field' }, el('label', {}, 'Número do cartão'), el('input', { class: 'input', placeholder: '0000 0000 0000 0000' })),
+        el('div', { class: 'card-row' },
+          el('div', { class: 'field', style: 'flex:1' }, el('label', {}, 'Validade'), el('input', { class: 'input', placeholder: 'MM/AA' })),
+          el('div', { class: 'field', style: 'flex:1' }, el('label', {}, 'CVV'), el('input', { class: 'input', placeholder: '123' }))),
+        el('label', { class: 'trust', style: 'justify-content:flex-start;gap:8px;margin-top:4px' },
+          el('input', { type: 'checkbox', checked: 'checked' }), 'Ativar renovação automática todo mês'));
+    }
+  }
+  setMethod('pix');
+
+  const finalize = el('button', { class: 'btn btn-green btn-block', onclick: () => {
+    methodBox.scrollIntoView({ behavior: 'smooth' });
+    alert('Esboço: aqui o pagamento será processado pelo Mercado Pago e o acesso liberado automaticamente.');
+  } }, 'Finalizar pagamento');
+
+  view.replaceChildren(el('div', { class: 'co' },
+    el('button', { class: 'back', onclick: loadPlans }, '‹ Trocar plano'),
+    el('div', { class: 'summary' },
+      el('div', {}, el('div', { class: 's-name' }, plan.name), el('div', { class: 's-sub' }, `${plan.days} dias de acesso`)),
+      el('div', { class: 's-price' }, money(plan.priceCents))),
+    el('div', { class: 'panel' },
+      el('h4', {}, 'Seus dados'),
+      el('div', { class: 'field' }, el('label', {}, 'Nome'), name),
+      el('div', { class: 'field' }, el('label', {}, 'E-mail'), email),
+      el('div', { class: 'field' }, el('label', {}, 'WhatsApp'), phone)),
+    el('div', { class: 'panel' },
+      el('h4', {}, 'Forma de pagamento'),
+      el('div', { class: 'pays' }, payPix, payCard),
+      methodBox),
+    finalize,
+    el('p', { class: 'trust' }, el('span', { html: LOCK }), 'Pagamento seguro • seus dados ficam protegidos')));
+}
+
+loadPlans();
