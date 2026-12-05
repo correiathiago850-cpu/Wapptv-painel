@@ -1,11 +1,11 @@
 /* Área do cliente — tema escuro, mobile-first (base compartilhada com o painel) */
 :root {
-  --bg: #080d0a;
-  --surface: #121a15;
-  --surface-2: #18231b;
-  --line: #243029;
-  --text: #e9f3ec;
-  --muted: #8ea89a;
+  --bg: #09131d;
+  --surface: #121b2a;
+  --surface-2: #1a2538;
+  --line: #273449;
+  --text: #e9eef7;
+  --muted: #8e9ab5;
   --accent: #22c55e;
   --accent-ink: #04210f;
   --ok: #2fd27a;
@@ -61,7 +61,7 @@ p { margin: 0; }
   display: flex; flex-direction: column; padding: 14px 10px;
 }
 .sidebar.open { transform: none; }
-.scrim { position: fixed; inset: 0; background: rgba(2, 6, 3, .62); z-index: 25; }
+.scrim { position: fixed; inset: 0; background: rgba(4, 8, 14, .64); z-index: 25; }
 .nav { display: flex; flex-direction: column; gap: 2px; margin-top: 18px; }
 .nav a {
   display: flex; align-items: center; gap: 12px; padding: 9px 12px;
@@ -232,7 +232,7 @@ button.row { width: 100%; border: 0; border-top: 1px solid var(--line); backgrou
 .msg small { display: block; color: var(--muted); margin-top: 4px; font-size: .78rem; }
 
 /* ---------- Modal / toast ---------- */
-.modal-backdrop { position: fixed; inset: 0; background: rgba(2, 6, 3, .72); z-index: 50; display: flex; align-items: flex-end; justify-content: center; }
+.modal-backdrop { position: fixed; inset: 0; background: rgba(4, 8, 14, .74); z-index: 50; display: flex; align-items: flex-end; justify-content: center; }
 @media (min-width: 640px) { .modal-backdrop { align-items: center; padding: 20px; } }
 .modal { width: 100%; max-width: 560px; max-height: 92vh; overflow: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg) var(--r-lg) 0 0; }
 @media (min-width: 640px) { .modal { border-radius: var(--r-lg); } }
