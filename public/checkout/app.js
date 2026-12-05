@@ -58,7 +58,7 @@ function renderPlans(plans) {
       el('div', { class: 'tt-info' },
         el('div', { class: 'tt-title' }, 'Prefere experimentar antes?'),
         el('div', { class: 'tt-sub' }, `Faça um teste de ${t.days} ${t.days > 1 ? 'dias' : 'dia'} por ${money(t.priceCents)}`)),
-      el('button', { class: 'btn btn-green', onclick: () => renderCheckout(t) }, 'Fazer teste'),
+      el('button', { class: 'btn btn-dark', onclick: () => renderCheckout(t) }, 'Fazer teste'),
       el('button', { class: 'test-toast-x', 'aria-label': 'Fechar', onclick: removeTestToast }, '✕'));
     document.body.append(toast);
     requestAnimationFrame(() => toast.classList.add('show'));
