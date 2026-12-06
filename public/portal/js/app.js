@@ -64,16 +64,22 @@ function renderLogin(message) {
     } finally { btn.disabled = false; }
   });
   setTimeout(() => user.focus(), 20);
-  const wa = waButton('Esqueci meus dados', 'Não consigo acessar minha conta.');
 
-  // "Ainda não tenho conta": leva ao link de assinatura/pagamento (se configurado)
-  // ou, na falta dele, abre o WhatsApp dizendo que quer assinar.
+  // "Esqueci minha senha": sempre aparece. Com WhatsApp do suporte -> abre a conversa.
+  // Sem WhatsApp -> explica que é a mesma senha dos apps e como recuperar.
+  const forgotWa = waUrl('Esqueci minha senha e não consigo acessar minha conta.');
+  const forgot = forgotWa
+    ? h('a', { class: 'btn btn-ghost btn-link', href: forgotWa, target: '_blank', rel: 'noopener noreferrer' }, 'Esqueci minha senha')
+    : h('button', { class: 'btn btn-ghost btn-link', type: 'button', onclick: () => modal('Esqueci minha senha',
+        h('div', { class: 'form-grid' },
+          h('p', {}, 'Sua senha é a mesma usada nos aplicativos Wapp TV.'),
+          h('p', { class: 'muted' }, 'Se você não lembra, fale com o suporte para redefinir o seu acesso.'))) }, 'Esqueci minha senha');
+
+  // "Ainda não tenho conta": leva ao checkout (ou link configurado); na falta, WhatsApp.
   const createUrl = state.pub?.createUrl;
   const waNew = waUrl('Olá! Ainda não tenho conta e quero assinar.');
-  const signupHref = createUrl || waNew;
-  const signup = signupHref
-    ? h('a', { class: 'btn', href: signupHref, target: '_blank', rel: 'noopener noreferrer' }, icon('userPlus', 18), 'Ainda não tenho conta')
-    : null;
+  const signupHref = createUrl || '/checkout/' || waNew;
+  const signup = h('a', { class: 'btn', href: signupHref, target: signupHref.startsWith('http') ? '_blank' : null, rel: 'noopener noreferrer' }, icon('userPlus', 18), 'Ainda não tenho conta');
 
   root.replaceChildren(h('div', { class: 'login-wrap' },
     h('div', { class: 'login-head' },
@@ -83,9 +89,9 @@ function renderLogin(message) {
       h('h1', {}, 'Acesse sua assinatura'),
       h('p', { class: 'muted' }, 'Use o mesmo usuário e senha dos seus aplicativos.'),
       form,
-      signup ? h('div', { class: 'login-sep' }, h('span', {}, 'ou')) : null,
-      signup,
-      wa ? h('div', { class: 'login-help' }, h('span', { class: 'muted' }, 'Não lembra o usuário ou a senha?'), wa) : null)));
+      h('div', { class: 'login-forgot' }, forgot),
+      h('div', { class: 'login-sep' }, h('span', {}, 'ou')),
+      signup)));
 }
 
 // ---------- Acesso ao servidor (HTTP) ----------

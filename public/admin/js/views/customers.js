@@ -1,5 +1,6 @@
-import { h, icon, meter, pill, displayName, fmtInt, empty, debounce } from '../ui.js';
+import { h, icon, meter, pill, displayName, fmtInt, fmtDate, empty, debounce, actionMenu, formModal, confirmModal, copyText, toast } from '../ui.js';
 import { get, post, catalog } from '../api.js';
+import { periodFields, periodFrom, paymentFields, paymentFrom } from './forms.js';
 
 const VIEWS = [
   ['all', 'Todos'], ['active', 'Ativos'], ['expiring48', 'Vencem em 48 h'], ['expiring7', 'Vencem em 7 dias'],
@@ -19,6 +20,7 @@ export async function renderCustomers({ query, navigate }) {
   if (query.orderBy) params.set('orderBy', query.orderBy);
   const [data, cat] = await Promise.all([get(`/customers?${params}`), catalog()]);
 
+  const reload = () => navigate(location.hash || '#/clientes');
   const go = (patch) => {
     const next = new URLSearchParams({ ...query, ...patch });
     for (const [k, v] of [...next]) if (!v) next.delete(k);
@@ -26,6 +28,61 @@ export async function renderCustomers({ query, navigate }) {
     navigate(`#/clientes?${next}`);
   };
 
+  // ---------- Ações rápidas (sem abrir a ficha) ----------
+  const renew = (c) => formModal(`Renovar ${displayName(c)}`, [...periodFields(), ...paymentFields()], {
+    submitLabel: 'Renovar',
+    note: `Vencimento atual: ${fmtDate(c.expDate)}. A renovação usa créditos da sua conta no fornecedor.`,
+    onSubmit: async (v, m) => {
+      const r = await post(`/customers/${c.id}/extend`, { ...periodFrom(v), payment: paymentFrom(v) });
+      m.close(); toast(`Renovado. Novo vencimento: ${fmtDate(r.newExpDate)}.`); reload();
+    },
+  });
+  const bonus = async (c) => {
+    if (!(await confirmModal('Adicionar 48 horas', `Adicionar 48 horas à validade de ${displayName(c)}?`, { confirmLabel: 'Adicionar 48 horas' }))) return;
+    try { const r = await post(`/customers/${c.id}/bonus48h`); toast(`48 horas adicionadas. Novo vencimento: ${fmtDate(r.newExpDate)}.`); reload(); }
+    catch (e) { toast(e.message, 'err'); }
+  };
+  const toggleBlock = async (c) => {
+    const blocking = c.status === 1;
+    const ok = await confirmModal(blocking ? 'Bloquear cliente' : 'Desbloquear cliente',
+      blocking ? `${displayName(c)} perde o acesso imediatamente. O vencimento não muda.` : `${displayName(c)} volta a ter acesso.`,
+      { confirmLabel: blocking ? 'Bloquear' : 'Desbloquear', danger: blocking });
+    if (!ok) return;
+    try { await post(`/customers/${c.id}/${blocking ? 'block' : 'unblock'}`); toast(blocking ? 'Cliente bloqueado.' : 'Cliente desbloqueado.'); reload(); }
+    catch (e) { toast(e.message, 'err'); }
+  };
+  const newPass = (c) => formModal(`Nova senha de ${displayName(c)}`, [
+    { name: 'password', label: 'Nova senha', required: true, min: 4, max: 60, autocomplete: 'new-password' },
+  ], {
+    submitLabel: 'Recriar', danger: true,
+    note: 'O cliente precisará usar a nova senha nos aplicativos e na área do cliente.',
+    onSubmit: async (v, m) => { await post(`/customers/${c.id}/recreate`, { password: v.password }); m.close(); toast('Cliente recriado com a nova senha.'); reload(); },
+  });
+  const showPass = (c) => {
+    if (!c.password) return toast('A senha não foi informada pela API. Use "Nova senha" para definir uma.', 'err');
+    formModal(`Senha de ${displayName(c)}`, [], {
+      submitLabel: 'Copiar senha',
+      note: h('div', {}, h('p', { class: 'muted' }, 'Usuário:'), h('code', { class: 'num big-code' }, c.username),
+        h('p', { class: 'muted', style: 'margin-top:10px' }, 'Senha:'), h('code', { class: 'num big-code' }, c.password)),
+      onSubmit: async (_v, m) => { await copyText(c.password); m.close(); },
+    });
+  };
+  const waOpen = (c) => { const n = (c.whatsapp || '').replace(/\D/g, ''); if (!n) return toast('Cliente sem WhatsApp cadastrado.', 'err'); window.open(`https://wa.me/${n}`, '_blank', 'noopener'); };
+
+  const menuFor = (c) => actionMenu([
+    { label: 'Abrir ficha', icon: 'eye', onClick: () => navigate(`#/clientes/${c.id}`) },
+    'sep',
+    c.isTrial ? null : { label: 'Renovar', icon: 'refresh', onClick: () => renew(c) },
+    { label: '+ 48 horas', icon: 'clock', onClick: () => bonus(c) },
+    { label: c.status === 1 ? 'Bloquear' : 'Desbloquear', icon: c.status === 1 ? 'lock' : 'unlock', onClick: () => toggleBlock(c), danger: c.status === 1 },
+    'sep',
+    { label: 'Ver / copiar senha', icon: 'key', onClick: () => showPass(c) },
+    { label: 'Definir nova senha', icon: 'key', onClick: () => newPass(c) },
+    { label: 'Copiar usuário', icon: 'copy', onClick: () => copyText(c.username) },
+    c.whatsapp ? { label: 'Abrir WhatsApp', icon: 'whatsapp', onClick: () => waOpen(c) } : null,
+  ], { label: `Ações de ${displayName(c)}` });
+
+  // ---------- Busca, filtros e ordenação ----------
   const search = h('input', { class: 'input', type: 'search', placeholder: 'Buscar por nome, usuário, WhatsApp ou ID', 'aria-label': 'Buscar clientes', value: query.q || '' });
   search.addEventListener('input', debounce(() => go({ q: search.value.trim() }), 500));
   const plan = h('select', { class: 'input', 'aria-label': 'Filtrar por plano' },
@@ -36,18 +93,24 @@ export async function renderCustomers({ query, navigate }) {
   order.value = query.orderBy || 'exp_date.ASC';
   order.onchange = () => go({ orderBy: order.value });
 
+  const curLabel = (VIEWS.find(([k]) => k === view) || VIEWS[0])[1];
+  const filterBtn = actionMenu(
+    VIEWS.map(([k, l]) => ({ label: l + (k === view ? '  ✓' : ''), onClick: () => go({ view: k, page: '' }) })),
+    { label: 'Filtrar clientes', ico: 'filter', text: curLabel });
+
   const title = view.startsWith('expiring') ? 'Vencimentos' : 'Clientes';
   const list = data.items.length
-    ? h('div', { class: 'rows' },
-      h('div', { class: 'row-head', 'aria-hidden': 'true' }, h('span', {}, 'Cliente'), h('span', {}, 'Plano'), h('span', {}, 'Validade'), h('span', {}, 'Situação')),
+    ? h('div', { class: 'rows cards' },
       data.items.map((c) =>
-        h('a', { class: 'row customer', href: `#/clientes/${c.id}` },
-          h('div', { class: 'who' },
-            h('strong', {}, displayName(c)),
-            h('span', {}, [c.profile?.name ? c.username : null, c.whatsapp, `ID ${c.id}`].filter(Boolean).join(' · '))),
-          h('span', { class: 'plan' }, c.planName || '—'),
-          meter(c),
-          h('span', {}, pill(c.situation)))))
+        h('div', { class: 'row customer card-row' },
+          h('a', { class: 'row-main', href: `#/clientes/${c.id}` },
+            h('div', { class: 'who' },
+              h('strong', {}, displayName(c)),
+              h('span', {}, [c.profile?.name ? c.username : null, c.whatsapp, `ID ${c.id}`].filter(Boolean).join(' · '))),
+            h('span', { class: 'plan' }, c.planName || '—'),
+            meter(c),
+            h('span', { class: 'sit' }, pill(c.situation))),
+          menuFor(c))))
     : empty(query.q ? `Nenhum cliente encontrado para "${query.q}".` : 'Nenhum cliente nesta lista.',
       view === 'all' && !query.q ? h('a', { class: 'btn btn-primary', href: '#/clientes/novo' }, icon('plus'), 'Cadastrar cliente') : null);
 
@@ -57,11 +120,11 @@ export async function renderCustomers({ query, navigate }) {
       h('button', { class: 'btn', type: 'button', title: data.lastSyncAt ? `Última leitura da API: ${new Date(data.lastSyncAt).toLocaleString('pt-BR')}` : 'Reler a lista na API',
         onclick: async (e) => { e.currentTarget.disabled = true; try { await post('/sync'); } catch (ex) { alert(ex.message); } navigate(location.hash || '#/clientes'); } }, icon('refresh', 18), 'Atualizar'),
       h('a', { class: 'btn btn-primary', href: '#/clientes/novo' }, icon('plus'), 'Novo cliente')),
-    h('nav', { class: 'tabs', 'aria-label': 'Filtros rápidos' }, VIEWS.map(([k, l]) =>
-      h('a', { href: `#/clientes?view=${k}${query.q ? '&q=' + encodeURIComponent(query.q) : ''}`, class: k === view ? 'on' : '', 'aria-current': k === view ? 'page' : null }, l))),
-    h('div', { class: 'toolbar' }, h('div', { class: 'search' }, icon('search', 18), search), plan, order),
+    h('div', { class: 'toolbar' },
+      h('div', { class: 'search' }, icon('search', 18), search),
+      filterBtn, plan, order),
     query.q ? h('p', { class: 'muted' }, 'A busca procura usuário, WhatsApp, observações e ID (dados lidos da API) e nome e e-mail (base própria).') : null,
-    h('section', { class: 'panel' }, list,
+    h('section', { class: 'panel panel-plain' }, list,
       data.pages > 1
         ? h('div', { class: 'pager' },
           h('button', { class: 'btn btn-sm', disabled: page <= 1, onclick: () => go({ page: String(page - 1) }) }, 'Anterior'),

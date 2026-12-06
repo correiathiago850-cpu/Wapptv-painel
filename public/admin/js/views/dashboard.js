@@ -45,11 +45,16 @@ export async function renderDashboard() {
         h('div', { class: 'panel-head' }, h('h2', { id: 'up-title' }, 'Próximos vencimentos'), h('span', { class: 'spacer' }),
           h('a', { class: 'btn btn-sm', href: '#/clientes?view=expiring7' }, 'Ver todos')),
         d.upcoming.length
-          ? h('div', { class: 'rows' }, d.upcoming.map((u) =>
-            h('a', { class: 'row', href: `#/clientes/${u.id}` },
-              h('div', { class: 'who' }, h('strong', {}, displayName(u)), h('span', {}, `${u.username} · ${u.planName || 'Plano ' + (u.planId ?? '—')}`)),
-              h('span', { class: 'muted num' }, u.whatsapp || ''),
-              meter(u))))
+          ? h('div', { class: 'rows cards' }, d.upcoming.map((u) =>
+            h('div', { class: 'row customer card-row' },
+              h('a', { class: 'row-main up-row', href: `#/clientes/${u.id}` },
+                h('div', { class: 'who' },
+                  h('strong', {}, displayName(u)),
+                  h('span', {}, [u.username, u.planName || (u.planId != null ? 'Plano ' + u.planId : null)].filter(Boolean).join(' · '))),
+                meter(u)),
+              u.whatsapp
+                ? h('a', { class: 'btn btn-ghost kebab', href: `https://wa.me/${u.whatsapp.replace(/\D/g, '')}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': 'WhatsApp', title: 'Abrir WhatsApp' }, icon('whatsapp', 20))
+                : null)))
           : h('div', { class: 'empty' }, 'Nenhum cliente vence nos próximos 7 dias.')),
 
       h('div', { class: 'grid' },

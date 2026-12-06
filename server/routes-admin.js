@@ -294,7 +294,20 @@ export const adminRoutes = {
   // ---------- Promoções / mensagens (lista um grupo com WhatsApp e e-mail) ----------
   'GET /broadcast': (ctx) => {
     const view = ctx.query.view && VIEWS[ctx.query.view] ? ctx.query.view : 'expired';
-    const items = cachedLines().filter(VIEWS[view]).map((l) => {
+    // Filtro opcional por data de vencimento (from/to no formato AAAA-MM-DD).
+    const from = ctx.query.from ? Date.parse(`${ctx.query.from}T00:00:00`) : null;
+    const to = ctx.query.to ? Date.parse(`${ctx.query.to}T23:59:59`) : null;
+    let lines = cachedLines().filter(VIEWS[view]);
+    if (from || to) {
+      lines = lines.filter((l) => {
+        const t = l.expDate ? Date.parse(l.expDate) : NaN;
+        if (Number.isNaN(t)) return false;
+        if (from && t < from) return false;
+        if (to && t > to) return false;
+        return true;
+      });
+    }
+    const items = lines.map((l) => {
       const p = profileOf(l.id);
       return { id: l.id, name: p.name || l.username, username: l.username, whatsapp: l.whatsapp || '', email: p.email || '', daysLeft: daysLeft(l), expDate: l.expDate || null };
     });

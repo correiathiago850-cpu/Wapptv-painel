@@ -21,13 +21,24 @@ export async function renderMessages() {
 
   const seg = h('select', { class: 'input' }, SEGMENTS.map(([v, l]) => h('option', { value: v }, l)));
   seg.value = 'expired';
+  const from = h('input', { class: 'input', type: 'date' });
+  const to = h('input', { class: 'input', type: 'date' });
+  const dateRow = h('div', { class: 'field' },
+    h('label', {}, 'Período de vencimento (opcional)'),
+    h('div', { class: 'form-grid two' },
+      h('div', { class: 'field' }, h('span', { class: 'hint' }, 'De'), from),
+      h('div', { class: 'field' }, h('span', { class: 'hint' }, 'Até'), to)),
+    h('span', { class: 'hint' }, 'Deixe em branco para todos. Ex.: para quem venceu em novembro, escolha de 01/11 até 30/11.'));
   const msg = h('textarea', { class: 'input', rows: '4' }); msg.value = DEFAULT_MSG;
   const result = h('div', {});
 
   const load = async () => {
     result.replaceChildren(spinner());
     let data;
-    try { data = await get(`/broadcast?view=${encodeURIComponent(seg.value)}`); }
+    const qs = new URLSearchParams({ view: seg.value });
+    if (from.value) qs.set('from', from.value);
+    if (to.value) qs.set('to', to.value);
+    try { data = await get(`/broadcast?${qs}`); }
     catch (e) { result.replaceChildren(errorBox(e.message)); return; }
     if (!data.items.length) { result.replaceChildren(empty('Nenhum cliente neste grupo.')); return; }
 
@@ -58,8 +69,13 @@ export async function renderMessages() {
   wrap.replaceChildren(
     h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Promoções e mensagens'),
       h('p', { class: 'muted' }, 'Escolha um grupo de clientes e envie uma mensagem por WhatsApp (um a um, sem risco de bloqueio).'))),
+    h('div', { class: 'note-box' },
+      h('strong', {}, 'Manual × Automático: '),
+      'Aqui é o envio ', h('strong', {}, 'manual'), ' (você dispara a promoção para o grupo que quiser, quando quiser). As mensagens de ',
+      h('strong', {}, 'cobrança e renovação'), ' que saem sozinhas ficam na aba ', h('strong', {}, '“Mensagens automáticas”'), '.'),
     h('div', { class: 'panel panel-pad form-grid' },
       h('div', { class: 'field' }, h('label', {}, 'Grupo de clientes'), seg),
+      dateRow,
       h('div', { class: 'field' }, h('label', {}, 'Mensagem'), msg,
         h('span', { class: 'hint' }, 'Use {nome} para o nome do cliente e {dias} para os dias (de vencimento).')),
       h('div', { class: 'btn-row' }, h('button', { class: 'btn btn-primary', onclick: load }, icon('megaphone', 18), 'Carregar clientes'))),

@@ -181,3 +181,44 @@ export function debounce(fn, ms = 350) {
   let t;
   return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
 }
+
+// ---------- Menu suspenso (botão de 3 pontinhos) ----------
+// items: array de { label, icon, onClick, danger } ou o literal 'sep' para divisória.
+// Fecha ao clicar fora, no Esc ou ao escolher uma opção.
+let openMenu = null;
+function closeMenu() { if (openMenu) { openMenu.remove(); openMenu = null; document.removeEventListener('keydown', onMenuKey, true); } }
+function onMenuKey(e) { if (e.key === 'Escape') closeMenu(); }
+document.addEventListener('click', (e) => { if (openMenu && !openMenu.contains(e.target) && !e.target.closest('.kebab')) closeMenu(); }, true);
+window.addEventListener('resize', closeMenu);
+window.addEventListener('hashchange', closeMenu);
+
+export function actionMenu(items, { label = 'Ações', ico = 'more', text = null } = {}) {
+  const btn = text
+    ? h('button', { class: 'btn kebab kebab-text', type: 'button', 'aria-label': label, 'aria-haspopup': 'menu' }, icon(ico, 18), h('span', {}, text))
+    : h('button', { class: 'btn btn-ghost kebab', type: 'button', 'aria-label': label, 'aria-haspopup': 'menu' }, icon(ico, 20));
+  btn.addEventListener('click', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    if (openMenu) { const wasMine = openMenu.dataset.owner === btn.id; closeMenu(); if (wasMine) return; }
+    const menu = h('div', { class: 'menu', role: 'menu' },
+      items.filter(Boolean).map((it) => it === 'sep'
+        ? h('div', { class: 'menu-sep' })
+        : h('button', { class: `menu-item ${it.danger ? 'danger' : ''}`, type: 'button', role: 'menuitem',
+            onclick: (ev) => { ev.preventDefault(); ev.stopPropagation(); closeMenu(); it.onClick(); } },
+          it.icon ? icon(it.icon, 18) : null, h('span', {}, it.label))));
+    btn.id = btn.id || `kb${Math.random().toString(36).slice(2, 8)}`;
+    menu.dataset.owner = btn.id;
+    document.body.append(menu);
+    // posiciona abaixo e alinhado à direita do botão, sem sair da tela
+    const r = btn.getBoundingClientRect();
+    const mw = menu.offsetWidth, mh = menu.offsetHeight;
+    let left = Math.min(r.right - mw, window.innerWidth - mw - 8);
+    left = Math.max(8, left);
+    let top = r.bottom + 6;
+    if (top + mh > window.innerHeight - 8) top = Math.max(8, r.top - mh - 6);
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+    openMenu = menu;
+    document.addEventListener('keydown', onMenuKey, true);
+  });
+  return btn;
+}
