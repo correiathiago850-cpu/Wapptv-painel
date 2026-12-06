@@ -80,18 +80,25 @@ export const portalRoutes = {
     const keyUser = `cliu:${username}`;
     if (!loginAllowed(key) || !loginAllowed(keyUser)) fail(429, 'Muitas tentativas. Aguarde 15 minutos e tente de novo.');
 
-    let valid = await checkOnServer(username, password);
-    let line;
-    if (valid === null) {
-      // Sem link do servidor: confere com a senha devolvida pela API.
-      const l = await fetchLineWithPassword(username);
-      if (l && l.password === null) fail(503, 'Login indisponível: configure o "Link do servidor" no painel (a API não informa a senha da linha).');
-      valid = Boolean(l && safeEqual(l.password, password));
-      line = l;
-    } else if (valid) {
-      await syncLines();
-      line = cachedLineByUsername(username);
-      if (!line) { await syncLines({ force: true }); line = cachedLineByUsername(username); }
+    // Validação do login em duas frentes, nesta ordem:
+    //  1) API do fornecedor: se ela entrega a senha da linha, conferimos aqui.
+    //     Funciona mesmo quando o servidor de streaming bloqueia o IP da nuvem.
+    //  2) Servidor de streaming (player_api.php): usado só quando a API NÃO
+    //     informa a senha. Depende do "Endereço do servidor" e de o servidor
+    //     aceitar o acesso do painel.
+    let line = await fetchLineWithPassword(username);
+    let valid;
+    if (line && line.password != null && String(line.password) !== '') {
+      valid = safeEqual(String(line.password), password);
+    } else {
+      const srv = await checkOnServer(username, password);
+      if (srv === null) fail(503, 'Login indisponível: a API não informa a senha e o "Endereço do servidor" não está configurado no painel.');
+      valid = srv;
+      if (valid && !line) {
+        await syncLines();
+        line = cachedLineByUsername(username);
+        if (!line) { await syncLines({ force: true }); line = cachedLineByUsername(username); }
+      }
     }
     if (!valid || !line || line.trash) {
       loginFailed(key); loginFailed(keyUser);

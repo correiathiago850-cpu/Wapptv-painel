@@ -42,10 +42,18 @@ export async function renderSettings() {
       const r = await post('/diagnose-server', { server_url: server.value.trim(), username: diagUser.value.trim(), password: diagPass.value });
       let msg, kind;
       if (r.ok) { msg = '✅ O servidor aceitou o login (auth = 1). O login do cliente deve funcionar com este endereço.'; kind = 'ok'; }
-      else if (r.network) { msg = `❌ O servidor não respondeu ao painel. Detalhe: ${r.error}. Isso costuma ser bloqueio ao endereço do Render.`; kind = 'err'; }
+      else if (r.network) { msg = `❌ O servidor de streaming não respondeu ao painel. Detalhe: ${r.error}. Isso costuma ser bloqueio ao endereço do Render.`; kind = 'err'; }
       else if (r.isJson && (r.auth === 0 || r.auth === '0')) { msg = '⚠️ O servidor respondeu, mas recusou este usuário/senha (auth = 0). Confira as credenciais do cliente.'; kind = 'err'; }
       else { msg = `⚠️ O servidor respondeu algo que não é o login padrão (status ${r.status}). Trecho recebido: "${(r.snippet || '').slice(0, 160)}". Isso costuma ser uma página de bloqueio ao Render.`; kind = 'err'; }
-      diagResult.replaceChildren(h('div', { class: kind === 'ok' ? 'note-box' : 'error-box' }, msg));
+      // Resultado do caminho pela API do fornecedor
+      let apiMsg = null;
+      if (r.api) {
+        if (r.api.matches) apiMsg = h('div', { class: 'note-box', style: 'margin-top:8px' }, '✅ Pela API do fornecedor o login TAMBÉM funciona (a API entrega a senha e ela confere). Dá para validar o login sem depender do servidor de streaming.');
+        else if (!r.api.found) apiMsg = h('div', { class: 'error-box', style: 'margin-top:8px' }, '⚠️ Pela API: este usuário não foi encontrado na lista do fornecedor.');
+        else if (!r.api.hasPassword) apiMsg = h('div', { class: 'error-box', style: 'margin-top:8px' }, '⚠️ Pela API: o usuário existe, mas o fornecedor NÃO entrega a senha. Não dá para validar o login por aqui.');
+        else apiMsg = h('div', { class: 'error-box', style: 'margin-top:8px' }, '⚠️ Pela API: o usuário existe e tem senha, mas ela NÃO confere com a digitada no teste.');
+      }
+      diagResult.replaceChildren(h('div', { class: kind === 'ok' ? 'note-box' : 'error-box' }, msg), apiMsg);
     } catch (ex) { diagResult.replaceChildren(h('div', { class: 'error-box' }, ex.message)); }
   };
   const diagBox = h('div', { class: 'panel panel-pad form-grid', style: 'margin-top:12px' },

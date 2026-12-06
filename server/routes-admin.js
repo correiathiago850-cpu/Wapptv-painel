@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import * as CAT from './catalog.js';
 import { api, apiConfig, apiConfigured, listFrom, resetAuth } from './supplier.js';
 import {
-  syncLines, cachedLines, cachedLine, patchCachedLine, removeCachedLine, absorbLine, normalizeLine, lastSyncAt,
+  syncLines, cachedLines, cachedLine, patchCachedLine, removeCachedLine, absorbLine, normalizeLine, lastSyncAt, fetchLineWithPassword,
 } from './lines.js';
 import { db, one, all, run, audit, appSettings, setSetting, getSetting } from './db.js';
 import {
@@ -704,6 +704,13 @@ export const adminRoutes = {
     } catch (e) {
       out.error = e.name === 'TimeoutError' ? 'O servidor não respondeu a tempo (possível bloqueio ao Render).' : e.message;
       out.network = true;
+    }
+    // Também testa o caminho pela API do fornecedor (não depende do servidor de streaming).
+    try {
+      const l = await fetchLineWithPassword(username);
+      out.api = { found: Boolean(l), hasPassword: Boolean(l && l.password != null && String(l.password) !== ''), matches: Boolean(l && l.password != null && String(l.password) === password) };
+    } catch (e) {
+      out.api = { error: e.message };
     }
     return out;
   },
