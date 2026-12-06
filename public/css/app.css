@@ -408,6 +408,21 @@ button.row { width: 100%; border: 0; border-top: 1px solid var(--line); backgrou
 .content-img.ph { display: grid; place-items: center; color: var(--muted); }
 .content-name { font-size: .82rem; line-height: 1.25; color: var(--text); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 
+/* Aplicativos e tutoriais por TV */
+.apps-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+@media (min-width: 560px) { .apps-grid { grid-template-columns: 1fr 1fr; } }
+.app-card { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); }
+.app-ico { flex: none; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; color: var(--accent); background: rgba(34, 197, 94, .14); }
+.app-info { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.app-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-info .muted { font-size: .82rem; }
+.guide-item { border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; background: var(--bg); }
+.guide-head { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: transparent; border: 0; color: var(--text); font: inherit; font-weight: 600; padding: 14px; cursor: pointer; }
+.guide-head .grow { flex: 1; }
+.guide-head svg:last-child { transition: transform .18s; color: var(--muted); }
+.guide-head.open svg:last-child { transform: rotate(90deg); }
+.guide-steps { margin: 0; padding: 0 16px 14px 36px; display: flex; flex-direction: column; gap: 8px; color: var(--muted); font-size: .92rem; }
+
 /* Acesso ao servidor (HTTP) */
 .access-url { display: block; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line, rgba(255,255,255,.12)); background: rgba(0,0,0,.25); font: .85rem/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; user-select: all; }
 .panel .hint { font-size: .8rem; color: var(--muted); margin: 0; }

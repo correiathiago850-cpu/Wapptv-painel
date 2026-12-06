@@ -11,9 +11,28 @@ const NAV = [
   ['#/', 'Início', 'dashboard', /^\/$/],
   // Aba 'Conteúdos' desativada por enquanto (o servidor bloqueia o painel na nuvem).
   // Para reativar, basta voltar esta linha: ['#/conteudos', 'Conteúdos', 'tv', /^\/conteudos/],
+  ['#/aplicativos', 'Apps & TV', 'tv', /^\/aplicativos/],
   ['#/pagamentos', 'Pagamentos', 'wallet', /^\/pagamentos/],
   ['#/suporte', 'Suporte', 'chat', /^\/suporte/],
   ['#/conta', 'Conta', 'settings', /^\/conta/],
+];
+
+// Esboço: aplicativos que o cliente pode ativar e tutoriais por TV.
+// Os textos são provisórios — o lojista (você) ajusta depois.
+const TV_APPS = [
+  { name: 'IBO Player Pro', note: 'Smart TVs Samsung e LG' },
+  { name: 'IPTV Smarters Pro', note: 'Android, TV Box e celular' },
+  { name: 'Duplex Play', note: 'Smart TVs e TV Box' },
+  { name: 'Smart STB', note: 'Smart TVs Samsung e LG' },
+  { name: 'XCIPTV', note: 'Android TV e celular' },
+  { name: 'Flix IPTV', note: 'Smart TVs Samsung e LG' },
+];
+const TV_GUIDES = [
+  { tv: 'Samsung (Tizen)', steps: ['Abra a loja de apps da TV', 'Baixe o aplicativo indicado', 'Anote o código/MAC que aparece', 'Ative pelo portal ou envie o código pro suporte'] },
+  { tv: 'LG (webOS)', steps: ['Abra a Content Store', 'Baixe o aplicativo indicado', 'Anote o código/MAC do app', 'Ative pelo portal ou envie pro suporte'] },
+  { tv: 'Android TV / Google TV', steps: ['Abra a Play Store da TV', 'Instale o IPTV Smarters ou XCIPTV', 'Faça login com seus dados', 'Pronto para assistir'] },
+  { tv: 'Fire TV Stick', steps: ['Baixe o Downloader', 'Instale o app indicado', 'Entre com seus dados', 'Pronto'] },
+  { tv: 'TV Box / Android', steps: ['Abra a Play Store', 'Instale o app indicado', 'Faça login', 'Pronto'] },
 ];
 
 // ---------- WhatsApp ----------
@@ -54,6 +73,7 @@ function renderLogin(message) {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     btn.disabled = true;
+    btn.replaceChildren(spinner(), document.createTextNode(' Entrando…'));
     err.className = 'hidden';
     try {
       await post('/auth/login', { username: user.value.trim(), password: pass.value });
@@ -62,7 +82,7 @@ function renderLogin(message) {
       err.className = 'error-box';
       err.textContent = ex.message;
       pass.value = '';
-    } finally { btn.disabled = false; }
+    } finally { btn.disabled = false; btn.replaceChildren(document.createTextNode('Entrar')); }
   });
   setTimeout(() => user.focus(), 20);
 
@@ -269,6 +289,55 @@ async function pageContent() {
     has ? null : empty('Os conteúdos adicionados recentemente vão aparecer aqui.'));
 }
 
+// ESBOÇO: Aplicativos que o cliente pode ativar + tutoriais por TV.
+function pageApps() {
+  const activate = (appName) => {
+    const app = h('input', { class: 'input', value: appName, readonly: true });
+    const mac = h('input', { class: 'input', placeholder: 'Ex.: 00:1A:2B:3C:4D:5E', autocomplete: 'off' });
+    const pl = h('input', { class: 'input', value: 'Wapp TV', autocomplete: 'off' });
+    const err = h('div', { class: 'hidden' });
+    const btn = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Solicitar ativação');
+    const form = h('form', { class: 'form-grid' },
+      h('div', { class: 'field' }, h('label', {}, 'Aplicativo'), app),
+      h('div', { class: 'field' }, h('label', {}, 'MAC ou código do aparelho'), mac, h('span', { class: 'hint' }, 'Aparece na tela do aplicativo na sua TV.')),
+      h('div', { class: 'field' }, h('label', {}, 'Nome da lista'), pl),
+      err, btn);
+    const m = modal(`Ativar ${appName}`, form);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      // ESBOÇO: ainda não envia de verdade (a ativação real usa a API do fornecedor).
+      m.close();
+      toast('Esboço: aqui o pedido de ativação será enviado ao fornecedor.');
+    });
+  };
+
+  const appsGrid = h('div', { class: 'apps-grid' }, TV_APPS.map((a) =>
+    h('div', { class: 'app-card' },
+      h('div', { class: 'app-ico' }, icon('tv', 26)),
+      h('div', { class: 'app-info' }, h('strong', {}, a.name), h('span', { class: 'muted' }, a.note)),
+      h('button', { class: 'btn btn-sm btn-primary', onclick: () => activate(a.name) }, 'Ativar'))));
+
+  const guides = h('div', { class: 'form-grid' }, TV_GUIDES.map((g) => {
+    const body = h('ol', { class: 'guide-steps', hidden: true }, g.steps.map((s) => h('li', {}, s)));
+    const head = h('button', { class: 'guide-head', type: 'button' },
+      icon('tv', 18), h('span', { class: 'grow' }, g.tv), icon('chevron', 16));
+    head.onclick = () => { body.hidden = !body.hidden; head.classList.toggle('open', !body.hidden); };
+    return h('div', { class: 'guide-item' }, head, body);
+  }));
+
+  return h('div', { class: 'form-grid' },
+    h('h1', {}, 'Aplicativos e TVs'),
+    h('div', { class: 'note-box' }, 'Esboço para você ver o layout. Depois a gente liga a ativação de verdade e você preenche os tutoriais de cada TV.'),
+    h('section', { class: 'panel panel-pad form-grid' },
+      h('h2', {}, 'Ative nos seus aparelhos'),
+      h('p', { class: 'muted' }, 'Escolha o aplicativo da sua TV e solicite a ativação.'),
+      appsGrid),
+    h('section', { class: 'panel panel-pad form-grid' },
+      h('h2', {}, 'Tutoriais por TV'),
+      h('p', { class: 'muted' }, 'Passo a passo para instalar e ativar em cada tipo de aparelho.'),
+      guides));
+}
+
 async function pagePayments() {
   const r = await get('/payments');
   const renewUrl = state.me?.settings?.createUrl || '/checkout/';
@@ -434,6 +503,7 @@ async function route() {
     let m;
     if (path === '/') view = await pageHome();
     else if (path === '/conteudos') { location.hash = '#/'; return; } // aba desativada por enquanto
+    else if (path === '/aplicativos') view = pageApps();
     else if (path === '/pagamentos') view = await pagePayments();
     else if ((m = path.match(/^\/suporte\/(\d+)$/))) view = await pageTicket(m[1]);
     else if (path === '/suporte') view = await pageSupport();
