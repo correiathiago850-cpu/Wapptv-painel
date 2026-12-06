@@ -5,7 +5,7 @@
 //   2) Senão, compara com a senha que GET /lines devolver para essa linha.
 // A senha nunca é gravada em texto: o link pronto do cliente fica criptografado na sessão.
 import * as CAT from './catalog.js';
-import { api } from './supplier.js';
+import { api, listFrom } from './supplier.js';
 import { syncLines, cachedLineByUsername, cachedLine, fetchLineWithPassword } from './lines.js';
 import { one, all, run, audit, appSettings } from './db.js';
 import { createSession, destroySession, destroySessionsOf, sessionCookie, loginAllowed, loginFailed, loginOk, safeEqual } from './auth.js';
@@ -273,6 +273,46 @@ export const portalRoutes = {
   },
 
   'GET /payments': (ctx) => ({ items: all("SELECT * FROM payments WHERE line_id = ? AND status = 'valid' ORDER BY paid_at DESC", me(ctx).id).map(pubPay) }),
+
+  // ---------- Aplicativos (ativação pelo cliente) ----------
+  // Lista os aplicativos que o fornecedor oferece (vem da API, acessível pela nuvem).
+  'GET /apps-list': async (ctx) => {
+    me(ctx);
+    try {
+      const r = await api('GET', '/app-activations/apps');
+      const raw = listFrom(r.data).length ? listFrom(r.data) : (Array.isArray(r.data) ? r.data : []);
+      const items = raw
+        .map((a) => ({ code: String(a.code ?? a.nameApp ?? a.id ?? ''), name: String(a.name ?? a.title ?? a.code ?? a.id ?? '') }))
+        .filter((a) => a.code && a.name);
+      return { items };
+    } catch (e) { return { items: [], error: e.message }; }
+  },
+  // Ativa um aplicativo no aparelho do próprio cliente (usa a API do fornecedor).
+  'POST /me/apps': async (ctx) => {
+    const l = me(ctx);
+    const b = ctx.body || {};
+    const key = `cliapp:${l.id}`;
+    if (!loginAllowed(key)) fail(429, 'Muitas solicitações. Aguarde alguns minutos e tente de novo.');
+    const body = {
+      id_user: l.id,
+      nameApp: str(b.nameApp, 60, 'Aplicativo') || fail(400, 'Escolha o aplicativo.'),
+      mac: str(b.mac, 64, 'MAC') || fail(400, 'Informe o MAC ou código do aparelho.'),
+      namePlaylist: str(b.namePlaylist, 30, 'Nome da lista') || 'Wapp TV',
+      ...(b.deviceKey ? { deviceKey: str(b.deviceKey, 64, 'Chave do dispositivo') } : {}),
+    };
+    try {
+      const r = await api('POST', '/lines/active/app/xstream', { body });
+      const activationId = r.data?.activation_id ?? r.data?.id ?? r.data?.data?.id ?? null;
+      run('INSERT INTO app_activations(line_id, activation_id, app_name, mac, playlist_name, status, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?)',
+        l.id, activationId === null ? null : String(activationId), body.nameApp, body.mac, body.namePlaylist, 'pending', nowIso(), nowIso());
+      audit({ actorType: 'customer', actorId: l.id, actorName: l.username, action: 'portal.app_activate', line: l, ok: true, detail: body.nameApp, ip: ctx.ip });
+      loginFailed(key); // consome 1 do limite por solicitação
+      return { ok: true };
+    } catch (e) {
+      audit({ actorType: 'customer', actorId: l.id, actorName: l.username, action: 'portal.app_activate', line: l, ok: false, detail: e.message, ip: ctx.ip });
+      fail(e.status || 502, e.message || 'Não foi possível solicitar a ativação agora.');
+    }
+  },
 
   'GET /tickets': (ctx) => ({ items: all('SELECT id, subject, status, created_at, updated_at FROM tickets WHERE line_id = ? ORDER BY updated_at DESC', me(ctx).id) }),
   'POST /tickets': (ctx) => {

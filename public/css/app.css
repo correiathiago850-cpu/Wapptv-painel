@@ -422,6 +422,8 @@ button.row { width: 100%; border: 0; border-top: 1px solid var(--line); backgrou
 .guide-head svg:last-child { transition: transform .18s; color: var(--muted); }
 .guide-head.open svg:last-child { transform: rotate(90deg); }
 .guide-steps { margin: 0; padding: 0 16px 14px 36px; display: flex; flex-direction: column; gap: 8px; color: var(--muted); font-size: .92rem; }
+.boot-load { min-height: 60vh; display: grid; place-items: center; }
+.boot-load .spinner { width: 34px; height: 34px; border-width: 3px; }
 
 /* Acesso ao servidor (HTTP) */
 .access-url { display: block; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line, rgba(255,255,255,.12)); background: rgba(0,0,0,.25); font: .85rem/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; user-select: all; }

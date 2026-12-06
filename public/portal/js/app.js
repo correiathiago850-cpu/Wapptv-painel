@@ -289,33 +289,41 @@ async function pageContent() {
     has ? null : empty('Os conteúdos adicionados recentemente vão aparecer aqui.'));
 }
 
-// ESBOÇO: Aplicativos que o cliente pode ativar + tutoriais por TV.
-function pageApps() {
-  const activate = (appName) => {
-    const app = h('input', { class: 'input', value: appName, readonly: true });
+// Aplicativos (do fornecedor) que o cliente pode ativar + tutoriais por TV.
+async function pageApps() {
+  // Ativação real: envia o pedido ao fornecedor (POST /me/apps).
+  const activate = (app) => {
+    const appField = h('input', { class: 'input', value: app.name, readonly: true });
     const mac = h('input', { class: 'input', placeholder: 'Ex.: 00:1A:2B:3C:4D:5E', autocomplete: 'off' });
     const pl = h('input', { class: 'input', value: 'Wapp TV', autocomplete: 'off' });
     const err = h('div', { class: 'hidden' });
     const btn = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Solicitar ativação');
     const form = h('form', { class: 'form-grid' },
-      h('div', { class: 'field' }, h('label', {}, 'Aplicativo'), app),
+      h('div', { class: 'field' }, h('label', {}, 'Aplicativo'), appField),
       h('div', { class: 'field' }, h('label', {}, 'MAC ou código do aparelho'), mac, h('span', { class: 'hint' }, 'Aparece na tela do aplicativo na sua TV.')),
       h('div', { class: 'field' }, h('label', {}, 'Nome da lista'), pl),
       err, btn);
-    const m = modal(`Ativar ${appName}`, form);
-    form.addEventListener('submit', (e) => {
+    const m = modal(`Ativar ${app.name}`, form);
+    form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      // ESBOÇO: ainda não envia de verdade (a ativação real usa a API do fornecedor).
-      m.close();
-      toast('Esboço: aqui o pedido de ativação será enviado ao fornecedor.');
+      btn.disabled = true; err.className = 'hidden';
+      try {
+        await post('/me/apps', { nameApp: app.code, mac: mac.value.trim(), namePlaylist: pl.value.trim() });
+        m.close();
+        toast('Pedido de ativação enviado! Acompanhe na sua TV em alguns instantes.');
+      } catch (ex) { err.className = 'error-box'; err.textContent = ex.message; btn.disabled = false; }
     });
   };
 
-  const appsGrid = h('div', { class: 'apps-grid' }, TV_APPS.map((a) =>
-    h('div', { class: 'app-card' },
-      h('div', { class: 'app-ico' }, icon('tv', 26)),
-      h('div', { class: 'app-info' }, h('strong', {}, a.name), h('span', { class: 'muted' }, a.note)),
-      h('button', { class: 'btn btn-sm btn-primary', onclick: () => activate(a.name) }, 'Ativar'))));
+  let apps = [];
+  try { apps = (await get('/apps-list')).items || []; } catch { apps = []; }
+  const appsGrid = apps.length
+    ? h('div', { class: 'apps-grid' }, apps.map((a) =>
+      h('div', { class: 'app-card' },
+        h('div', { class: 'app-ico' }, icon('tv', 26)),
+        h('div', { class: 'app-info' }, h('strong', {}, a.name)),
+        h('button', { class: 'btn btn-sm btn-primary', onclick: () => activate(a) }, 'Ativar'))))
+    : empty('A lista de aplicativos não pôde ser carregada agora. Tente de novo em instantes ou fale com o suporte.');
 
   const guides = h('div', { class: 'form-grid' }, TV_GUIDES.map((g) => {
     const body = h('ol', { class: 'guide-steps', hidden: true }, g.steps.map((s) => h('li', {}, s)));
@@ -327,7 +335,6 @@ function pageApps() {
 
   return h('div', { class: 'form-grid' },
     h('h1', {}, 'Aplicativos e TVs'),
-    h('div', { class: 'note-box' }, 'Esboço para você ver o layout. Depois a gente liga a ativação de verdade e você preenche os tutoriais de cada TV.'),
     h('section', { class: 'panel panel-pad form-grid' },
       h('h2', {}, 'Ative nos seus aparelhos'),
       h('p', { class: 'muted' }, 'Escolha o aplicativo da sua TV e solicite a ativação.'),
@@ -503,7 +510,7 @@ async function route() {
     let m;
     if (path === '/') view = await pageHome();
     else if (path === '/conteudos') { location.hash = '#/'; return; } // aba desativada por enquanto
-    else if (path === '/aplicativos') view = pageApps();
+    else if (path === '/aplicativos') view = await pageApps();
     else if (path === '/pagamentos') view = await pagePayments();
     else if ((m = path.match(/^\/suporte\/(\d+)$/))) view = await pageTicket(m[1]);
     else if (path === '/suporte') view = await pageSupport();
@@ -534,4 +541,6 @@ setUnauthorizedHandler((msg) => {
   if (state.me) { state.me = null; renderLogin(msg); }
 });
 window.addEventListener('hashchange', route);
+// Mostra um carregamento enquanto o portal abre (antes de decidir login x início).
+root.replaceChildren(h('div', { class: 'boot-load' }, spinner()));
 boot();
