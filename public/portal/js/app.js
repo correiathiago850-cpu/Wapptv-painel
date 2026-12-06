@@ -479,6 +479,33 @@ async function pageAccount() {
     });
   }
 
+  // Indique e ganhe
+  let refCard = null;
+  try {
+    const ref = await get('/me/referral');
+    const base = ref.createUrl || (location.origin + '/checkout/');
+    const link = base + (base.includes('?') ? '&' : '?') + 'ref=' + encodeURIComponent(ref.code);
+    const shareMsg = `Vem pra Wapp TV! 📺 Assine usando o meu código de indicação ${ref.code}. ${link}`;
+    const waShare = `https://wa.me/?text=${encodeURIComponent(shareMsg)}`;
+    refCard = h('section', { class: 'panel panel-pad form-grid' },
+      h('h2', {}, 'Indique e ganhe'),
+      h('p', { class: 'muted' }, 'Compartilhe seu código. Quando alguém assinar por indicação sua, você ganha bônus.'),
+      h('div', { class: 'ref-code' },
+        h('div', { class: 'ref-code-box' }, h('span', { class: 'muted' }, 'Seu código'), h('code', { class: 'ref-code-val' }, ref.code)),
+        h('button', { class: 'btn btn-sm', onclick: () => copyText(ref.code) }, icon('copy', 16), 'Copiar')),
+      h('div', { class: 'btn-row' },
+        h('a', { class: 'btn btn-primary', href: waShare, target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', 18), 'Compartilhar'),
+        h('button', { class: 'btn', onclick: () => copyText(link) }, icon('copy', 18), 'Copiar link')),
+      h('div', { class: 'ref-stats' },
+        h('div', {}, h('strong', { class: 'num' }, String(ref.confirmed)), h('span', { class: 'muted' }, ' indicações')),
+        h('div', {}, h('strong', { class: 'num' }, String(ref.daysEarned)), h('span', { class: 'muted' }, ' dias ganhos'))),
+      ref.items.length
+        ? h('div', { class: 'rows' }, ref.items.map((it) => h('div', { class: 'row' },
+          h('div', { class: 'who' }, h('strong', {}, it.label), h('span', { class: 'num' }, fmtDate(it.createdAt))),
+          h('span', { class: `pill ${it.status === 'confirmed' ? 'active' : 'expiring'}` }, it.status === 'confirmed' ? 'Confirmada' : 'Pendente'))))
+        : null);
+  } catch { refCard = null; }
+
   return h('div', { class: 'form-grid' },
     h('h1', {}, 'Minha conta'),
     h('section', { class: 'panel' },
@@ -489,6 +516,7 @@ async function pageAccount() {
         h('dt', {}, 'Plano'), h('dd', {}, a.plan.name || '—'),
         h('dt', {}, 'Vencimento'), h('dd', { class: 'num' }, fmtDateTime(a.expDate)),
         h('dt', {}, 'Cliente desde'), h('dd', { class: 'num' }, fmtDate(a.createdAt)))),
+    refCard,
     dataForm, pwForm,
     h('button', { class: 'btn', onclick: logout }, icon('logout', 18), 'Sair'));
 }

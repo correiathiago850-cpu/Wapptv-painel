@@ -15,6 +15,7 @@ import { renderSalePlans } from './views/sale-plans.js';
 import { renderMessages } from './views/messages.js';
 import { renderAutoMessages } from './views/auto-messages.js';
 import { renderCoupons } from './views/coupons.js';
+import { renderReferrals } from './views/referrals.js';
 import { renderSettings } from './views/settings.js';
 import { renderResellers } from './views/resellers.js';
 import { renderMigrations } from './views/migrations.js';
@@ -45,6 +46,7 @@ const NAV = [
   { href: '#/migracao', label: 'Migração em lote', icon: 'refresh', match: /^\/migracao/ },
   { href: '#/planos-venda', label: 'Planos de venda', icon: 'tag', match: /^\/planos-venda/ },
   { href: '#/cupons', label: 'Cupons', icon: 'ticket', match: /^\/cupons/ },
+  { href: '#/indicacoes', label: 'Indicações', icon: 'userPlus', match: /^\/indicacoes/ },
   { href: '#/planos', label: 'Planos e pacotes', icon: 'layers', match: /^\/planos$/ },
   { href: '#/configuracoes', label: 'Configurações', icon: 'settings', match: /^\/configuracoes/ },
 ];
@@ -61,6 +63,7 @@ const ROUTES = [
   [/^\/suporte$/, renderSupport],
   [/^\/planos-venda$/, renderSalePlans],
   [/^\/cupons$/, renderCoupons],
+  [/^\/indicacoes$/, renderReferrals],
   [/^\/promocoes$/, renderMessages],
   [/^\/mensagens-automaticas$/, renderAutoMessages],
   [/^\/planos$/, renderCatalog],

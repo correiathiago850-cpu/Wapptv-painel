@@ -31,6 +31,19 @@ function customerView(l) {
 }
 const pubPay = (p) => ({ id: p.id, amountCents: p.amount_cents, method: p.method, paidAt: p.paid_at, periodDays: p.period_days, periodMonths: p.period_months, reference: p.reference });
 
+// Código de indicação do cliente (gera na primeira vez e reaproveita depois).
+function ensureReferralCode(lineId) {
+  const row = one('SELECT code FROM referral_codes WHERE line_id = ?', lineId);
+  if (row) return row.code;
+  let code = '';
+  for (let i = 0; i < 25; i++) {
+    code = 'WAPP' + Math.random().toString(36).slice(2, 7).toUpperCase();
+    if (!one('SELECT code FROM referral_codes WHERE code = ?', code)) break;
+  }
+  run('INSERT INTO referral_codes(line_id, code, created_at) VALUES(?,?,?)', lineId, code, nowIso());
+  return code;
+}
+
 // Link do servidor com o usuário e a senha do cliente (só username e password mudam).
 function buildServerUrl(username, password) {
   const tpl = String(appSettings().server_url || '').trim();
@@ -312,6 +325,17 @@ export const portalRoutes = {
       audit({ actorType: 'customer', actorId: l.id, actorName: l.username, action: 'portal.app_activate', line: l, ok: false, detail: e.message, ip: ctx.ip });
       fail(e.status || 502, e.message || 'Não foi possível solicitar a ativação agora.');
     }
+  },
+
+  // ---------- Indicação (indique e ganhe) ----------
+  'GET /me/referral': (ctx) => {
+    const l = me(ctx);
+    const code = ensureReferralCode(l.id);
+    const items = all('SELECT referred_label, status, reward_days, created_at FROM referrals WHERE referrer_line_id = ? ORDER BY id DESC', l.id)
+      .map((r) => ({ label: r.referred_label || 'Indicação', status: r.status, rewardDays: r.reward_days || 0, createdAt: r.created_at }));
+    const confirmed = items.filter((x) => x.status === 'confirmed').length;
+    const daysEarned = items.filter((x) => x.status === 'confirmed').reduce((s, x) => s + (x.rewardDays || 0), 0);
+    return { code, createUrl: pubSettings().createUrl || '', items, confirmed, daysEarned };
   },
 
   'GET /tickets': (ctx) => ({ items: all('SELECT id, subject, status, created_at, updated_at FROM tickets WHERE line_id = ? ORDER BY updated_at DESC', me(ctx).id) }),

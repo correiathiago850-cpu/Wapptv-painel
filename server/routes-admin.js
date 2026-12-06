@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import * as CAT from './catalog.js';
 import { api, apiConfig, apiConfigured, listFrom, resetAuth } from './supplier.js';
 import {
-  syncLines, cachedLines, cachedLine, patchCachedLine, removeCachedLine, absorbLine, normalizeLine, lastSyncAt, fetchLineWithPassword,
+  syncLines, cachedLines, cachedLine, cachedLineByUsername, patchCachedLine, removeCachedLine, absorbLine, normalizeLine, lastSyncAt, fetchLineWithPassword,
 } from './lines.js';
 import { db, one, all, run, audit, appSettings, setSetting, getSetting } from './db.js';
 import {
@@ -334,6 +334,41 @@ export const adminRoutes = {
     return { coupon: couponView(one('SELECT * FROM coupons WHERE id = ?', id)) };
   },
   'DELETE /coupons/:id': (ctx) => { run('DELETE FROM coupons WHERE id = ?', Number(ctx.params.id)); return { ok: true }; },
+
+  // ---------- Indicações (indique e ganhe) ----------
+  'GET /referrals': () => {
+    const rows = all('SELECT * FROM referrals ORDER BY id DESC');
+    const items = rows.map((r) => {
+      const l = cachedLine(r.referrer_line_id);
+      return {
+        id: r.id, code: r.code, referrerName: l ? (profileOf(l.id).name || l.username) : `#${r.referrer_line_id}`,
+        referrerId: r.referrer_line_id, referredLabel: r.referred_label || '', status: r.status,
+        rewardDays: r.reward_days || 0, createdAt: r.created_at, confirmedAt: r.confirmed_at,
+      };
+    });
+    // Ranking simples: quem mais indicou (confirmadas)
+    const byRef = {};
+    for (const r of rows) if (r.status === 'confirmed') byRef[r.referrer_line_id] = (byRef[r.referrer_line_id] || 0) + 1;
+    return { items, totalConfirmed: rows.filter((r) => r.status === 'confirmed').length };
+  },
+  // Registra uma indicação. Aceita o código do indicador OU o usuário dele.
+  'POST /referrals': (ctx) => {
+    const b = ctx.body || {};
+    let code = str(b.code, 20, 'Código')?.toUpperCase();
+    let refLine = null;
+    if (code) { const rc = one('SELECT line_id FROM referral_codes WHERE code = ?', code); if (rc) refLine = rc.line_id; }
+    if (!refLine && b.referrerUsername) {
+      const l = cachedLineByUsername(String(b.referrerUsername).trim());
+      if (l) { refLine = l.id; const rc = one('SELECT code FROM referral_codes WHERE line_id = ?', l.id); code = rc ? rc.code : ('WAPP' + Math.random().toString(36).slice(2, 7).toUpperCase()); if (!rc) run('INSERT INTO referral_codes(line_id, code, created_at) VALUES(?,?,?)', l.id, code, nowIso()); }
+    }
+    if (!refLine) fail(400, 'Indicador não encontrado. Informe o código de indicação ou o usuário do cliente que indicou.');
+    const label = str(b.referred_label, 80, 'Indicado') || '';
+    const days = intIn(b.reward_days ?? 0, 0, 3650, 'Dias de bônus');
+    const r = run('INSERT INTO referrals(referrer_line_id, code, referred_label, status, reward_days, created_at, confirmed_at) VALUES(?,?,?,?,?,?,?)',
+      refLine, code, label, 'confirmed', days, nowIso(), nowIso());
+    return { referral: one('SELECT * FROM referrals WHERE id = ?', r.lastInsertRowid) };
+  },
+  'DELETE /referrals/:id': (ctx) => { run('DELETE FROM referrals WHERE id = ?', Number(ctx.params.id)); return { ok: true }; },
 
   // ---------- Mensagens automáticas ----------
   'GET /automessages': () => autoConfig(),
