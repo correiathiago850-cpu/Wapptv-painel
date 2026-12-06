@@ -270,15 +270,23 @@ async function pageContent() {
 
 async function pagePayments() {
   const r = await get('/payments');
+  const renewUrl = state.me?.settings?.createUrl || '/checkout/';
+  const renewExternal = renewUrl.startsWith('http');
+  const payBtn = h('a', { class: 'btn btn-primary', href: renewUrl, target: renewExternal ? '_blank' : null, rel: 'noopener noreferrer' }, icon('refresh', 18), 'Renovar / pagar assinatura');
   return h('div', { class: 'form-grid' },
     h('h1', {}, 'Pagamentos'),
+    h('section', { class: 'panel panel-pad form-grid' },
+      h('h2', {}, 'Renovar assinatura'),
+      h('p', { class: 'muted' }, 'Renove ou pague sua assinatura Wapp TV com segurança.'),
+      h('div', { class: 'btn-row' }, payBtn, waButton('Falar no WhatsApp', 'Quero renovar/pagar minha assinatura.'))),
     h('section', { class: 'panel' },
+      h('div', { class: 'panel-head panel-pad' }, h('h2', {}, 'Meus pagamentos')),
       r.items.length
         ? h('div', { class: 'rows' }, r.items.map((p) => h('div', { class: 'row' },
           h('div', { class: 'who' }, h('strong', { class: 'num' }, fmtMoney(p.amountCents)),
             h('span', { class: 'num' }, [fmtDate(p.paidAt), METHODS[p.method] || p.method, p.periodMonths ? `${p.periodMonths} mês(es)` : null, p.periodDays ? `${p.periodDays} dia(s)` : null].filter(Boolean).join(' · '))),
           h('span', { class: 'pill active' }, 'Confirmado'))))
-        : empty('Nenhum pagamento registrado ainda. Os pagamentos aparecem aqui depois de confirmados pelo suporte.')));
+        : empty('Você ainda não tem pagamentos registrados. Depois de pagar, seu histórico aparece aqui.')));
 }
 
 const TSTATUS = { open: ['Aguardando resposta', 'expiring'], answered: ['Respondido', 'active'], closed: ['Encerrado', ''] };
