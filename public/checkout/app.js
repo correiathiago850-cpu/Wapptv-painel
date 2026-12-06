@@ -98,8 +98,34 @@ function renderCheckout(plan) {
   }
   setMethod('pix');
 
+  // Cupom de desconto
+  let finalCents = plan.priceCents;
+  const priceEl = el('div', { class: 's-price' }, money(plan.priceCents));
+  const couponInput = el('input', { class: 'input', placeholder: 'Tem um cupom?' });
+  const couponMsg = el('div', { class: 'coupon-msg' });
+  const applyCoupon = async () => {
+    const code = couponInput.value.trim();
+    if (!code) return;
+    couponMsg.className = 'coupon-msg'; couponMsg.textContent = 'Validando…';
+    try {
+      const r = await fetch(`/api/portal/validate-coupon?code=${encodeURIComponent(code)}&priceCents=${plan.priceCents}`).then((x) => x.json());
+      if (r.valid) {
+        finalCents = r.finalCents;
+        couponMsg.className = 'coupon-msg ok'; couponMsg.textContent = `✓ ${r.label} aplicado`;
+        priceEl.replaceChildren(el('span', { class: 'old-price' }, money(plan.priceCents)), el('span', {}, money(finalCents)));
+      } else {
+        finalCents = plan.priceCents;
+        couponMsg.className = 'coupon-msg err'; couponMsg.textContent = r.message || 'Cupom inválido.';
+        priceEl.replaceChildren(document.createTextNode(money(plan.priceCents)));
+      }
+    } catch { couponMsg.className = 'coupon-msg err'; couponMsg.textContent = 'Erro ao validar o cupom.'; }
+  };
+  const couponPanel = el('div', { class: 'panel' },
+    el('h4', {}, 'Cupom de desconto'),
+    el('div', { class: 'coupon-row' }, couponInput, el('button', { class: 'btn btn-dark', onclick: applyCoupon }, 'Aplicar')),
+    couponMsg);
+
   const finalize = el('button', { class: 'btn btn-green btn-block', onclick: () => {
-    methodBox.scrollIntoView({ behavior: 'smooth' });
     alert('Esboço: aqui o pagamento será processado pelo Mercado Pago e o acesso liberado automaticamente.');
   } }, 'Finalizar pagamento');
 
@@ -107,12 +133,13 @@ function renderCheckout(plan) {
     el('button', { class: 'back', onclick: loadPlans }, '‹ Trocar plano'),
     el('div', { class: 'summary' },
       el('div', {}, el('div', { class: 's-name' }, plan.name), el('div', { class: 's-sub' }, `${plan.days} dias de acesso · ${plan.screens} ${plan.screens > 1 ? 'telas' : 'tela'}`)),
-      el('div', { class: 's-price' }, money(plan.priceCents))),
+      priceEl),
     el('div', { class: 'panel' },
       el('h4', {}, 'Seus dados'),
       el('div', { class: 'field' }, el('label', {}, 'Nome'), name),
       el('div', { class: 'field' }, el('label', {}, 'E-mail'), email),
       el('div', { class: 'field' }, el('label', {}, 'WhatsApp'), phone)),
+    couponPanel,
     el('div', { class: 'panel' },
       el('h4', {}, 'Forma de pagamento'),
       el('div', { class: 'pays' }, payPix, payCard),

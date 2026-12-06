@@ -145,6 +145,23 @@ function planInput(b) {
   };
 }
 
+// ---------- Cupons de desconto ----------
+function couponView(r) {
+  return { id: r.id, code: r.code, type: r.type, value: r.value, active: !!r.active, maxUses: r.max_uses, usedCount: r.used_count, expiresAt: r.expires_at || null };
+}
+function couponInput(b) {
+  const code = (str(b.code, 40, 'Código') || '').toUpperCase().replace(/\s+/g, '');
+  if (!code) fail(400, 'Informe o código do cupom.');
+  const type = b.type === 'amount' ? 'amount' : 'percent';
+  const value = type === 'percent' ? intIn(b.value, 1, 100, 'Percentual') : intIn(b.value, 1, 100000000, 'Valor');
+  return {
+    code, type, value,
+    active: b.active === false ? 0 : 1,
+    max_uses: intIn(b.maxUses ?? 0, 0, 1000000, 'Limite de usos'),
+    expires_at: b.expiresAt ? String(b.expiresAt).slice(0, 10) : null,
+  };
+}
+
 // ---------- Mensagens automáticas (régua de cobrança/renovação) ----------
 const AUTO_STAGES = [
   { key: 'before7', label: '7 dias antes de vencer', offset: -7 },
@@ -283,6 +300,27 @@ export const adminRoutes = {
     });
     return { view, total: items.length, withWhatsapp: items.filter((x) => x.whatsapp).length, withEmail: items.filter((x) => x.email).length, items };
   },
+
+  // ---------- Cupons de desconto ----------
+  'GET /coupons': () => ({ items: all('SELECT * FROM coupons ORDER BY id DESC').map(couponView) }),
+  'POST /coupons': (ctx) => {
+    const c = couponInput(ctx.body);
+    if (one('SELECT id FROM coupons WHERE UPPER(code) = ?', c.code)) fail(400, 'Já existe um cupom com esse código.');
+    const r = run('INSERT INTO coupons(code, type, value, active, max_uses, used_count, expires_at, created_at) VALUES(?,?,?,?,?,0,?,?)',
+      c.code, c.type, c.value, c.active, c.max_uses, c.expires_at, nowIso());
+    return { coupon: couponView(one('SELECT * FROM coupons WHERE id = ?', r.lastInsertRowid)) };
+  },
+  'PUT /coupons/:id': (ctx) => {
+    const id = Number(ctx.params.id);
+    if (!one('SELECT id FROM coupons WHERE id = ?', id)) fail(404, 'Cupom não encontrado.');
+    const c = couponInput(ctx.body);
+    const clash = one('SELECT id FROM coupons WHERE UPPER(code) = ? AND id <> ?', c.code, id);
+    if (clash) fail(400, 'Já existe um cupom com esse código.');
+    run('UPDATE coupons SET code=?, type=?, value=?, active=?, max_uses=?, expires_at=? WHERE id=?',
+      c.code, c.type, c.value, c.active, c.max_uses, c.expires_at, id);
+    return { coupon: couponView(one('SELECT * FROM coupons WHERE id = ?', id)) };
+  },
+  'DELETE /coupons/:id': (ctx) => { run('DELETE FROM coupons WHERE id = ?', Number(ctx.params.id)); return { ok: true }; },
 
   // ---------- Mensagens automáticas ----------
   'GET /automessages': () => autoConfig(),

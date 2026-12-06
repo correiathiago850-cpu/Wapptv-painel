@@ -52,6 +52,11 @@ CREATE TABLE IF NOT EXISTS sale_plans (
   is_test INTEGER NOT NULL DEFAULT 0, badge TEXT, features TEXT NOT NULL DEFAULT '[]',
   supplier_plan_id INTEGER, package_key TEXT, active INTEGER NOT NULL DEFAULT 1,
   sort INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS coupons (
+  id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, type TEXT NOT NULL DEFAULT 'percent',
+  value INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1,
+  max_uses INTEGER NOT NULL DEFAULT 0, used_count INTEGER NOT NULL DEFAULT 0,
+  expires_at TEXT, created_at TEXT NOT NULL);
 `);
 
 // Bancos criados antes desta versão: acrescenta colunas novas.

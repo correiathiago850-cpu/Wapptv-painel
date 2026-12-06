@@ -220,6 +220,22 @@ export const portalRoutes = {
     }),
   }),
 
+  // Valida um cupom no checkout público (sem login). Não consome o uso aqui;
+  // o uso é contado quando o pagamento for confirmado (fase do Mercado Pago).
+  'GET /validate-coupon': (ctx) => {
+    const code = String(ctx.query.code || '').trim().toUpperCase();
+    const price = Math.max(0, Number(ctx.query.priceCents) || 0);
+    if (!code) return { valid: false, message: 'Informe o cupom.' };
+    const c = one('SELECT * FROM coupons WHERE UPPER(code) = ? AND active = 1', code);
+    if (!c) return { valid: false, message: 'Cupom inválido.' };
+    if (c.expires_at && Date.parse(`${c.expires_at}T23:59:59`) < Date.now()) return { valid: false, message: 'Cupom expirado.' };
+    if (c.max_uses > 0 && c.used_count >= c.max_uses) return { valid: false, message: 'Cupom esgotado.' };
+    const discount = c.type === 'percent' ? Math.round((price * c.value) / 100) : Math.min(c.value, price);
+    const finalCents = Math.max(0, price - discount);
+    const label = c.type === 'percent' ? `${c.value}% de desconto` : `R$ ${(c.value / 100).toFixed(2).replace('.', ',')} de desconto`;
+    return { valid: true, code: c.code, discountCents: discount, finalCents, label };
+  },
+
   // Conteúdos recém-adicionados (lidos do catálogo do servidor do cliente).
   // As imagens passam pelo proxy /api/portal/content/img (o cliente não vê o servidor).
   'GET /content': async (ctx) => {
