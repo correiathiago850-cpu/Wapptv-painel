@@ -274,12 +274,14 @@ async function pagePayments() {
   const renewUrl = state.me?.settings?.createUrl || '/checkout/';
   const renewExternal = renewUrl.startsWith('http');
   const payBtn = h('a', { class: 'btn btn-primary', href: renewUrl, target: renewExternal ? '_blank' : null, rel: 'noopener noreferrer' }, icon('refresh', 18), 'Renovar / pagar assinatura');
+  const autoBtn = h('a', { class: 'btn', href: renewUrl, target: renewExternal ? '_blank' : null, rel: 'noopener noreferrer' }, icon('zap', 18), 'Ativar renovação automática');
   return h('div', { class: 'form-grid' },
     h('h1', {}, 'Pagamentos'),
     h('section', { class: 'panel panel-pad form-grid' },
       h('h2', {}, 'Renovar assinatura'),
       h('p', { class: 'muted' }, 'Renove ou pague sua assinatura Wapp TV com segurança.'),
-      h('div', { class: 'btn-row' }, payBtn, waButton('Falar no WhatsApp', 'Quero renovar/pagar minha assinatura.'))),
+      h('div', { class: 'btn-row' }, payBtn, autoBtn),
+      h('div', { class: 'btn-row' }, waButton('Falar no WhatsApp', 'Quero renovar/pagar minha assinatura.'))),
     h('section', { class: 'panel' },
       h('div', { class: 'panel-head panel-pad' }, h('h2', {}, 'Meus pagamentos')),
       r.items.length
