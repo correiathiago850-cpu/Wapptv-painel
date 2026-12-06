@@ -9,7 +9,8 @@ const state = { me: null, pub: null };
 
 const NAV = [
   ['#/', 'Início', 'dashboard', /^\/$/],
-  ['#/conteudos', 'Conteúdos', 'tv', /^\/conteudos/],
+  // Aba 'Conteúdos' desativada por enquanto (o servidor bloqueia o painel na nuvem).
+  // Para reativar, basta voltar esta linha: ['#/conteudos', 'Conteúdos', 'tv', /^\/conteudos/],
   ['#/pagamentos', 'Pagamentos', 'wallet', /^\/pagamentos/],
   ['#/suporte', 'Suporte', 'chat', /^\/suporte/],
   ['#/conta', 'Conta', 'settings', /^\/conta/],
@@ -430,7 +431,7 @@ async function route() {
     let view;
     let m;
     if (path === '/') view = await pageHome();
-    else if (path === '/conteudos') view = await pageContent();
+    else if (path === '/conteudos') { location.hash = '#/'; return; } // aba desativada por enquanto
     else if (path === '/pagamentos') view = await pagePayments();
     else if ((m = path.match(/^\/suporte\/(\d+)$/))) view = await pageTicket(m[1]);
     else if (path === '/suporte') view = await pageSupport();
