@@ -31,6 +31,31 @@ export async function renderSettings() {
   };
   (s.faq || []).forEach((x) => addFaq(x.q, x.a));
 
+  // Diagnóstico do login no servidor (testa a partir do Render)
+  const diagUser = h('input', { class: 'input', placeholder: 'usuário de um cliente', autocomplete: 'off' });
+  const diagPass = h('input', { class: 'input', placeholder: 'senha desse cliente', autocomplete: 'off' });
+  const diagResult = h('div', {});
+  const diagBtn = h('button', { class: 'btn', type: 'button' }, icon('signal', 18), 'Testar login no servidor');
+  diagBtn.onclick = async () => {
+    diagResult.replaceChildren(h('p', { class: 'muted' }, 'Testando a partir do servidor…'));
+    try {
+      const r = await post('/diagnose-server', { server_url: server.value.trim(), username: diagUser.value.trim(), password: diagPass.value });
+      let msg, kind;
+      if (r.ok) { msg = '✅ O servidor aceitou o login (auth = 1). O login do cliente deve funcionar com este endereço.'; kind = 'ok'; }
+      else if (r.network) { msg = `❌ O servidor não respondeu ao painel. Detalhe: ${r.error}. Isso costuma ser bloqueio ao endereço do Render.`; kind = 'err'; }
+      else if (r.isJson && (r.auth === 0 || r.auth === '0')) { msg = '⚠️ O servidor respondeu, mas recusou este usuário/senha (auth = 0). Confira as credenciais do cliente.'; kind = 'err'; }
+      else { msg = `⚠️ O servidor respondeu algo que não é o login padrão (status ${r.status}). Trecho recebido: "${(r.snippet || '').slice(0, 160)}". Isso costuma ser uma página de bloqueio ao Render.`; kind = 'err'; }
+      diagResult.replaceChildren(h('div', { class: kind === 'ok' ? 'note-box' : 'error-box' }, msg));
+    } catch (ex) { diagResult.replaceChildren(h('div', { class: 'error-box' }, ex.message)); }
+  };
+  const diagBox = h('div', { class: 'panel panel-pad form-grid', style: 'margin-top:12px' },
+    h('p', { class: 'muted' }, 'Problema no login do cliente? Teste aqui, com usuário e senha de um cliente real, se o seu servidor aceita o login a partir deste painel.'),
+    h('div', { class: 'form-grid two' },
+      h('div', { class: 'field' }, h('label', {}, 'Usuário (teste)'), diagUser),
+      h('div', { class: 'field' }, h('label', {}, 'Senha (teste)'), diagPass)),
+    h('div', {}, diagBtn),
+    diagResult);
+
   const save = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Salvar configurações');
   const form = h('form', { class: 'panel' },
     h('div', { class: 'form-section' }, h('h3', {}, 'Empresa e atendimento'),
@@ -40,7 +65,8 @@ export async function renderSettings() {
         f('s-hours', 'Horário de atendimento', hours),
         h('div', { class: 'full' }, f('s-msg', 'Mensagem inicial no WhatsApp', msg)))),
     h('div', { class: 'form-section' }, h('h3', {}, 'Servidor de acesso'),
-      f('s-server', 'Endereço do servidor', server, 'Pode ser o endereço base (ex.: https://ojmc546.top) ou o link completo do get.php. O app Wapp TV usa automaticamente só o endereço base deste campo. Se o servidor cair, troque aqui e todos os apps passam a usar o novo — sem reinstalar. Vazio = o app usa o servidor de reserva embutido.')),
+      f('s-server', 'Endereço do servidor', server, 'Pode ser o endereço base (ex.: https://ojmc546.top) ou o link completo do get.php. O app Wapp TV usa automaticamente só o endereço base deste campo. Se o servidor cair, troque aqui e todos os apps passam a usar o novo — sem reinstalar. Vazio = o app usa o servidor de reserva embutido.'),
+      diagBox),
     h('div', { class: 'form-section' }, h('h3', {}, 'Aplicativo do cliente'),
       h('p', { class: 'muted' }, 'Estes valores são lidos pelo app ao abrir, pelo endereço ', h('code', {}, cfgUrl), '. Trocar aqui atualiza todos os apps na hora, sem republicar na loja. O nome "Wapp TV" é fixo no app.'),
       h('div', { class: 'form-grid two' },

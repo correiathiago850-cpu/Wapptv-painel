@@ -675,6 +675,38 @@ export const adminRoutes = {
       api: { base_url: c.baseUrl, auth_mode: c.authMode, api_key_masked: mask(c.apiKey), has_api_key: Boolean(c.apiKey), username: c.username, has_password: Boolean(c.password), configured: apiConfigured() },
     };
   },
+
+  // Diagnóstico: testa, a partir DO SERVIDOR (Render), se o servidor de streaming
+  // aceita o login (player_api.php). Mostra exatamente o que o servidor devolve,
+  // para distinguir "senha errada" de "servidor bloqueou o acesso da nuvem".
+  'POST /diagnose-server': async (ctx) => {
+    const raw = String(ctx.body.server_url || appSettings().server_url || '').trim();
+    const username = String(ctx.body.username || '').trim();
+    const password = String(ctx.body.password || '');
+    if (!raw) fail(400, 'Preencha o endereço do servidor para testar.');
+    if (!username || !password) fail(400, 'Informe um usuário e senha de um cliente para o teste.');
+    let origin;
+    try { origin = new URL(raw).origin; } catch { fail(400, 'Endereço do servidor inválido.'); }
+    const check = new URL('/player_api.php', origin);
+    check.searchParams.set('username', username);
+    check.searchParams.set('password', password);
+    const out = { origin };
+    try {
+      const r = await fetch(check, { signal: AbortSignal.timeout(12_000), headers: { Accept: 'application/json', 'User-Agent': 'Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36' } });
+      out.status = r.status;
+      const text = await r.text();
+      out.length = text.length;
+      let j = null; try { j = JSON.parse(text); } catch {}
+      out.isJson = Boolean(j);
+      out.auth = j?.user_info?.auth ?? null;
+      out.snippet = text.slice(0, 300);
+      out.ok = out.auth === 1 || out.auth === '1';
+    } catch (e) {
+      out.error = e.name === 'TimeoutError' ? 'O servidor não respondeu a tempo (possível bloqueio ao Render).' : e.message;
+      out.network = true;
+    }
+    return out;
+  },
   'PUT /settings': (ctx) => {
     const b = ctx.body;
     const cur = appSettings();
