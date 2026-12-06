@@ -43,7 +43,16 @@ function clientIp(req) {
   }
   return req.socket.remoteAddress || '';
 }
-const isSecure = (req) => (config.trustProxy ? req.headers['x-forwarded-proto'] === 'https' : Boolean(req.socket.encrypted));
+// Detecta HTTPS. Atrás de um proxy (Render, Nginx, Caddy) a conexão até o Node é
+// HTTP, mas o cabeçalho x-forwarded-proto indica o protocolo original. Confiar
+// nele só decide o flag "Secure" do cookie (forjá-lo não traz risco), então
+// usamos sempre que presente — assim o cookie funciona no Render sem depender
+// de variável de ambiente.
+const isSecure = (req) => {
+  const xfp = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+  if (xfp) return xfp === 'https';
+  return Boolean(req.socket.encrypted);
+};
 
 async function readJson(req) {
   if (req.method === 'GET' || req.method === 'HEAD') return {};

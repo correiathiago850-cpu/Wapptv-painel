@@ -155,7 +155,7 @@ export const portalRoutes = {
     // SEGURANÇA: o portal NUNCA recebe o link/endereço do servidor (lista m3u8).
     // O link pronto continua guardado criptografado na sessão (ctx.session.extra)
     // só para uso interno do servidor; não é mais exposto ao cliente.
-    const packages = s.allow_client_package_change ? CAT.COMBINED_PACKAGES.map((c) => ({ key: c.key, name: c.name, group: c.group })) : [];
+    const packages = appSettings().allow_client_package_change ? CAT.COMBINED_PACKAGES.map((c) => ({ key: c.key, name: c.name, group: c.group })) : [];
     return { account: customerView(l), lastPayment: lp ? pubPay(lp) : null, settings: pubSettings(), access: null, packages };
   },
 

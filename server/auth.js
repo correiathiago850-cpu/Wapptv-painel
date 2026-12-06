@@ -59,7 +59,10 @@ export const destroySessionsOf = (kind, subject) => run('DELETE FROM sessions WH
 export function sessionCookie(kind, id, secure) {
   const maxAge = id ? config.sessionHours * 3600 : 0;
   const path = kind === 'admin' ? '/api/admin' : '/api/portal';
-  return `${COOKIE[kind]}=${id || ''}; Path=${path}; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
+  // SameSite=Lax: envia o cookie em requisições do próprio site (inclui o fetch
+  // do portal) e evita casos em que o Strict não era devolvido após o login.
+  // A proteção contra CSRF continua pelo cabeçalho x-requested-with exigido nas escritas.
+  return `${COOKIE[kind]}=${id || ''}; Path=${path}; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
 }
 function parseCookies(h = '') {
   const out = {};
