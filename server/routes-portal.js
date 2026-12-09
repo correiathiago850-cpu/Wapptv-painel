@@ -287,6 +287,9 @@ export const portalRoutes = {
 
   'GET /payments': (ctx) => ({ items: all("SELECT * FROM payments WHERE line_id = ? AND status = 'valid' ORDER BY paid_at DESC", me(ctx).id).map(pubPay) }),
 
+  // Apps recomendados (editados pelo lojista no painel ADM).
+  'GET /portal-apps': (ctx) => { me(ctx); return { items: appSettings().portal_apps || [] }; },
+
   // ---------- Aplicativos (ativação pelo cliente) ----------
   // Lista os aplicativos que o fornecedor oferece (vem da API, acessível pela nuvem).
   'GET /apps-list': async (ctx) => {

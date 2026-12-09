@@ -17,24 +17,6 @@ const NAV = [
   ['#/conta', 'Conta', 'settings', /^\/conta/],
 ];
 
-// Esboço: aplicativos que o cliente pode ativar e tutoriais por TV.
-// Os textos são provisórios — o lojista (você) ajusta depois.
-const TV_APPS = [
-  { name: 'IBO Player Pro', note: 'Smart TVs Samsung e LG' },
-  { name: 'IPTV Smarters Pro', note: 'Android, TV Box e celular' },
-  { name: 'Duplex Play', note: 'Smart TVs e TV Box' },
-  { name: 'Smart STB', note: 'Smart TVs Samsung e LG' },
-  { name: 'XCIPTV', note: 'Android TV e celular' },
-  { name: 'Flix IPTV', note: 'Smart TVs Samsung e LG' },
-];
-const TV_GUIDES = [
-  { tv: 'Samsung (Tizen)', steps: ['Abra a loja de apps da TV', 'Baixe o aplicativo indicado', 'Anote o código/MAC que aparece', 'Ative pelo portal ou envie o código pro suporte'] },
-  { tv: 'LG (webOS)', steps: ['Abra a Content Store', 'Baixe o aplicativo indicado', 'Anote o código/MAC do app', 'Ative pelo portal ou envie pro suporte'] },
-  { tv: 'Android TV / Google TV', steps: ['Abra a Play Store da TV', 'Instale o IPTV Smarters ou XCIPTV', 'Faça login com seus dados', 'Pronto para assistir'] },
-  { tv: 'Fire TV Stick', steps: ['Baixe o Downloader', 'Instale o app indicado', 'Entre com seus dados', 'Pronto'] },
-  { tv: 'TV Box / Android', steps: ['Abra a Play Store', 'Instale o app indicado', 'Faça login', 'Pronto'] },
-];
-
 // ---------- WhatsApp ----------
 function waUrl(extra) {
   const s = state.me?.settings || state.pub;
@@ -327,13 +309,20 @@ async function pageApps() {
         h('button', { class: 'btn btn-sm btn-primary', onclick: () => activate(a) }, 'Ativar'))))
     : empty('A lista de aplicativos não pôde ser carregada agora. Tente de novo em instantes ou fale com o suporte.');
 
-  const guides = h('div', { class: 'form-grid' }, TV_GUIDES.map((g) => {
-    const body = h('ol', { class: 'guide-steps', hidden: true }, g.steps.map((s) => h('li', {}, s)));
-    const head = h('button', { class: 'guide-head', type: 'button' },
-      icon('tv', 18), h('span', { class: 'grow' }, g.tv), icon('chevron', 16));
-    head.onclick = () => { body.hidden = !body.hidden; head.classList.toggle('open', !body.hidden); };
-    return h('div', { class: 'guide-item' }, head, body);
-  }));
+  // Aplicativos recomendados (editados pelo lojista). Cada item abre/fecha.
+  let recommended = [];
+  try { recommended = (await get('/portal-apps')).items || []; } catch { recommended = []; }
+  const guides = recommended.length
+    ? h('div', { class: 'form-grid' }, recommended.map((g) => {
+      const body = h('div', { class: 'guide-steps', hidden: true },
+        g.description ? h('p', { style: 'margin:0;white-space:pre-wrap' }, g.description) : null,
+        g.tvs ? h('p', { class: 'guide-tvs' }, h('strong', {}, 'Funciona em: '), g.tvs) : null);
+      const head = h('button', { class: 'guide-head', type: 'button' },
+        icon('tv', 18), h('span', { class: 'grow' }, g.name), icon('chevron', 16));
+      head.onclick = () => { body.hidden = !body.hidden; head.classList.toggle('open', !body.hidden); };
+      return h('div', { class: 'guide-item' }, head, body);
+    }))
+    : h('p', { class: 'muted' }, 'Em breve: recomendações de aplicativos.');
 
   return h('div', { class: 'form-grid' },
     h('h1', {}, 'Aplicativos e TVs'),
@@ -342,8 +331,8 @@ async function pageApps() {
       h('p', { class: 'muted' }, 'Escolha o aplicativo da sua TV e solicite a ativação.'),
       appsGrid),
     h('section', { class: 'panel panel-pad form-grid' },
-      h('h2', {}, 'Tutoriais por TV'),
-      h('p', { class: 'muted' }, 'Passo a passo para instalar e ativar em cada tipo de aparelho.'),
+      h('h2', {}, 'Aplicativos recomendados'),
+      h('p', { class: 'muted' }, 'Toque em cada aplicativo para ver a explicação e as TVs que funcionam.'),
       guides));
 }
 

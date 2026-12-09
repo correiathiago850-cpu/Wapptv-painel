@@ -370,6 +370,20 @@ export const adminRoutes = {
   },
   'DELETE /referrals/:id': (ctx) => { run('DELETE FROM referrals WHERE id = ?', Number(ctx.params.id)); return { ok: true }; },
 
+  // ---------- Apps recomendados do portal ----------
+  'GET /portal-apps': () => ({ items: appSettings().portal_apps || [] }),
+  'PUT /portal-apps': (ctx) => {
+    const list = Array.isArray(ctx.body?.items) ? ctx.body.items : [];
+    const items = list.slice(0, 40).map((x) => ({
+      name: str(x.name, 80, 'Nome') || '',
+      description: str(x.description, 2000, 'Explicação') || '',
+      tvs: str(x.tvs, 200, 'TVs') || '',
+    })).filter((x) => x.name);
+    const next = { ...appSettings(), portal_apps: items };
+    setSetting('app', next);
+    return { items };
+  },
+
   // ---------- Mensagens automáticas ----------
   'GET /automessages': () => autoConfig(),
   'PUT /automessages': (ctx) => {

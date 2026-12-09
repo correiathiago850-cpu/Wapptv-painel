@@ -422,6 +422,8 @@ button.row { width: 100%; border: 0; border-top: 1px solid var(--line); backgrou
 .guide-head svg:last-child { transition: transform .18s; color: var(--muted); }
 .guide-head.open svg:last-child { transform: rotate(90deg); }
 .guide-steps { margin: 0; padding: 0 16px 14px 36px; display: flex; flex-direction: column; gap: 8px; color: var(--muted); font-size: .92rem; }
+.guide-tvs { margin: 0; color: var(--text); }
+.guide-tvs strong { color: var(--accent); }
 .boot-load { min-height: 60vh; display: grid; place-items: center; }
 .boot-load .spinner { width: 34px; height: 34px; border-width: 3px; }
 .ref-code { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px dashed var(--accent); border-radius: var(--r-md); background: rgba(34, 197, 94, .08); }
