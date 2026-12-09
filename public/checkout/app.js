@@ -125,6 +125,34 @@ function renderCheckout(plan) {
     el('div', { class: 'coupon-row' }, couponInput, el('button', { class: 'btn btn-dark', onclick: applyCoupon }, 'Aplicar')),
     couponMsg);
 
+  // Código de indicação (desconto para quem foi indicado). Preenche sozinho pelo link ?ref=.
+  const refParam = (new URLSearchParams(location.search).get('ref') || '').toUpperCase();
+  const refInput = el('input', { class: 'input', placeholder: 'Código de indicação' });
+  if (refParam) refInput.value = refParam;
+  const refMsg = el('div', { class: 'coupon-msg' });
+  const applyRef = async () => {
+    const code = refInput.value.trim();
+    if (!code) return;
+    refMsg.className = 'coupon-msg'; refMsg.textContent = 'Validando…';
+    try {
+      const r = await fetch(`/api/portal/validate-referral?code=${encodeURIComponent(code)}&priceCents=${plan.priceCents}&days=${plan.days}`).then((x) => x.json());
+      if (r.valid) {
+        finalCents = r.finalCents;
+        refMsg.className = 'coupon-msg ok'; refMsg.textContent = `✓ ${r.label} aplicado`;
+        priceEl.replaceChildren(el('span', { class: 'old-price' }, money(plan.priceCents)), el('span', {}, money(finalCents)));
+      } else {
+        finalCents = plan.priceCents;
+        refMsg.className = 'coupon-msg err'; refMsg.textContent = r.reason || 'Código de indicação inválido.';
+        priceEl.replaceChildren(document.createTextNode(money(plan.priceCents)));
+      }
+    } catch { refMsg.className = 'coupon-msg err'; refMsg.textContent = 'Erro ao validar o código.'; }
+  };
+  const refPanel = el('div', { class: 'panel' },
+    el('h4', {}, 'Código de indicação'),
+    el('div', { class: 'coupon-row' }, refInput, el('button', { class: 'btn btn-dark', onclick: applyRef }, 'Aplicar')),
+    refMsg);
+  if (refParam) applyRef();
+
   const finalize = el('button', { class: 'btn btn-green btn-block', onclick: () => {
     alert('Esboço: aqui o pagamento será processado pelo Mercado Pago e o acesso liberado automaticamente.');
   } }, 'Finalizar pagamento');
@@ -140,6 +168,7 @@ function renderCheckout(plan) {
       el('div', { class: 'field' }, el('label', {}, 'E-mail'), email),
       el('div', { class: 'field' }, el('label', {}, 'WhatsApp'), phone)),
     couponPanel,
+    refPanel,
     el('div', { class: 'panel' },
       el('h4', {}, 'Forma de pagamento'),
       el('div', { class: 'pays' }, payPix, payCard),

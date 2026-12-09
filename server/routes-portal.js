@@ -327,6 +327,21 @@ export const portalRoutes = {
     }
   },
 
+  // Valida um código de indicação no checkout e calcula o desconto (público).
+  'GET /validate-referral': (ctx) => {
+    const code = String(ctx.query.code || '').trim().toUpperCase();
+    const priceCents = Math.max(0, Math.round(Number(ctx.query.priceCents) || 0));
+    const days = Math.max(0, Math.round(Number(ctx.query.days) || 0));
+    if (!code) return { valid: false };
+    const rc = one('SELECT line_id FROM referral_codes WHERE code = ?', code);
+    if (!rc) return { valid: false, reason: 'Código de indicação inválido.' };
+    // Regra: o desconto da indicação só vale para planos de 1 mês (30 dias) ou mais.
+    if (days && days < 30) return { valid: false, reason: 'O desconto por indicação vale só para planos de 1 mês ou mais.' };
+    const percent = Math.max(0, Math.min(100, Number(appSettings().referral_discount_percent) || 0));
+    const discountCents = Math.round(priceCents * percent / 100);
+    return { valid: true, code, percent, discountCents, finalCents: Math.max(0, priceCents - discountCents), label: `${percent}% de desconto por indicação` };
+  },
+
   // ---------- Indicação (indique e ganhe) ----------
   'GET /me/referral': (ctx) => {
     const l = me(ctx);

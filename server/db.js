@@ -91,6 +91,8 @@ export const DEFAULT_SETTINGS = {
   allow_client_password_change: false,
   allow_client_package_change: false,
   server_url: '',
+  // Desconto (%) que o código de indicação dá para quem usa (novo assinante).
+  referral_discount_percent: 10,
   faq: [],
   // Configuração lida pelo APP do cliente (rota pública /app-config.json).
   // Pode trocar aqui a qualquer momento, sem atualizar o app na loja.
