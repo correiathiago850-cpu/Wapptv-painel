@@ -295,12 +295,14 @@ async function pageApps() {
   const activate = (app) => {
     const appField = h('input', { class: 'input', value: app.name, readonly: true });
     const mac = h('input', { class: 'input', placeholder: 'Ex.: 00:1A:2B:3C:4D:5E', autocomplete: 'off' });
+    const device = h('input', { class: 'input', placeholder: 'Device key / código do dispositivo', autocomplete: 'off' });
     const pl = h('input', { class: 'input', value: 'Wapp TV', autocomplete: 'off' });
     const err = h('div', { class: 'hidden' });
     const btn = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Solicitar ativação');
     const form = h('form', { class: 'form-grid' },
       h('div', { class: 'field' }, h('label', {}, 'Aplicativo'), appField),
-      h('div', { class: 'field' }, h('label', {}, 'MAC ou código do aparelho'), mac, h('span', { class: 'hint' }, 'Aparece na tela do aplicativo na sua TV.')),
+      h('div', { class: 'field' }, h('label', {}, 'MAC do aparelho'), mac, h('span', { class: 'hint' }, 'Aparece na tela do aplicativo na sua TV.')),
+      h('div', { class: 'field' }, h('label', {}, 'Device key'), device, h('span', { class: 'hint' }, 'Também aparece na tela do aplicativo, junto do MAC (alguns apps pedem).')),
       h('div', { class: 'field' }, h('label', {}, 'Nome da lista'), pl),
       err, btn);
     const m = modal(`Ativar ${app.name}`, form);
@@ -308,7 +310,7 @@ async function pageApps() {
       e.preventDefault();
       btn.disabled = true; err.className = 'hidden';
       try {
-        await post('/me/apps', { nameApp: app.code, mac: mac.value.trim(), namePlaylist: pl.value.trim() });
+        await post('/me/apps', { nameApp: app.code, mac: mac.value.trim(), deviceKey: device.value.trim() || undefined, namePlaylist: pl.value.trim() });
         m.close();
         toast('Pedido de ativação enviado! Acompanhe na sua TV em alguns instantes.');
       } catch (ex) { err.className = 'error-box'; err.textContent = ex.message; btn.disabled = false; }
