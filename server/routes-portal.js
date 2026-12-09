@@ -297,8 +297,9 @@ export const portalRoutes = {
     try {
       const r = await api('GET', '/app-activations/apps');
       const raw = listFrom(r.data).length ? listFrom(r.data) : (Array.isArray(r.data) ? r.data : []);
+      const logos = appSettings().app_logos || {};
       const items = raw
-        .map((a) => ({ code: String(a.code ?? a.nameApp ?? a.id ?? ''), name: String(a.name ?? a.title ?? a.code ?? a.id ?? '') }))
+        .map((a) => { const code = String(a.code ?? a.nameApp ?? a.id ?? ''); return { code, name: String(a.name ?? a.title ?? a.code ?? a.id ?? ''), logo: logos[code] || '' }; })
         .filter((a) => a.code && a.name);
       return { items };
     } catch (e) { return { items: [], error: e.message }; }

@@ -370,6 +370,20 @@ export const adminRoutes = {
   },
   'DELETE /referrals/:id': (ctx) => { run('DELETE FROM referrals WHERE id = ?', Number(ctx.params.id)); return { ok: true }; },
 
+  // ---------- Logos dos apps de ativação (indexadas pelo código do app) ----------
+  'GET /app-logos': () => ({ logos: appSettings().app_logos || {} }),
+  'PUT /app-logos': (ctx) => {
+    const okLogo = (s) => { const v = String(s || ''); return /^data:image\/(png|jpeg|jpg|webp|gif);base64,/.test(v) && v.length < 200000 ? v : ''; };
+    const inMap = ctx.body?.logos && typeof ctx.body.logos === 'object' ? ctx.body.logos : {};
+    const logos = {};
+    for (const [code, val] of Object.entries(inMap).slice(0, 100)) {
+      const c = str(code, 60, 'Código'); const v = okLogo(val);
+      if (c && v) logos[c] = v;
+    }
+    setSetting('app', { ...appSettings(), app_logos: logos });
+    return { logos };
+  },
+
   // ---------- Apps recomendados do portal ----------
   'GET /portal-apps': () => ({ items: appSettings().portal_apps || [] }),
   'PUT /portal-apps': (ctx) => {

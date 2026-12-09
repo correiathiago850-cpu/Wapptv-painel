@@ -93,8 +93,10 @@ export const DEFAULT_SETTINGS = {
   server_url: '',
   // Desconto (%) que o código de indicação dá para quem usa (novo assinante).
   referral_discount_percent: 10,
+  // Logo (data URL) por aplicativo de ativação do fornecedor, indexada pelo código do app.
+  app_logos: {},
   // Aplicativos recomendados exibidos no portal (editáveis pelo painel ADM).
-  // Cada item: { name, description, tvs }.
+  // Cada item: { name, description, tvs, logo }.
   portal_apps: [
     { name: 'IBO Player Pro', description: 'Player estável para Smart TVs. Baixe na loja da TV, anote o MAC e a Device key que aparecem e faça a ativação aqui pelo portal.', tvs: 'Samsung (Tizen), LG (webOS)' },
     { name: 'IPTV Smarters Pro', description: 'Funciona bem em aparelhos Android. Instale pela Play Store e entre com seu usuário e senha.', tvs: 'Android TV, TV Box, Celular' },

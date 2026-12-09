@@ -304,7 +304,7 @@ async function pageApps() {
   const appsGrid = apps.length
     ? h('div', { class: 'apps-grid' }, apps.map((a) =>
       h('div', { class: 'app-card' },
-        h('div', { class: 'app-ico' }, icon('tv', 26)),
+        a.logo ? h('img', { class: 'app-ico-img', src: a.logo, alt: '' }) : h('div', { class: 'app-ico' }, icon('tv', 26)),
         h('div', { class: 'app-info' }, h('strong', {}, a.name)),
         h('button', { class: 'btn btn-sm btn-primary', onclick: () => activate(a) }, 'Ativar'))))
     : empty('A lista de aplicativos não pôde ser carregada agora. Tente de novo em instantes ou fale com o suporte.');

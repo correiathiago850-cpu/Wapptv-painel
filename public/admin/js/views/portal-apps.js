@@ -1,10 +1,61 @@
-import { h, icon, toast } from '../ui.js';
+import { h, icon, toast, empty } from '../ui.js';
 import { get, put } from '../api.js';
 
+// Reduz a imagem escolhida para no máx. 96px e devolve um data URL (callback).
+function pickLogo(onReady) {
+  const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', style: 'display:none' });
+  file.onchange = () => {
+    const f = file.files && file.files[0]; if (!f) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const max = 96; const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const w = Math.round(img.width * scale); const hh = Math.round(img.height * scale);
+        const cv = document.createElement('canvas'); cv.width = w; cv.height = hh;
+        cv.getContext('2d').drawImage(img, 0, 0, w, hh);
+        onReady(cv.toDataURL('image/png'));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(f);
+  };
+  return file;
+}
+
 export async function renderPortalApps() {
+  // ----- Logos dos apps de ativação (vêm do fornecedor) -----
+  let supplierApps = [];
+  try { supplierApps = (await get('/apps')).items || []; } catch { supplierApps = []; }
+  let logosMap = {};
+  try { logosMap = (await get('/app-logos')).logos || {}; } catch { logosMap = {}; }
+  const logosState = { ...logosMap };
+
+  const actList = h('div', { class: 'form-grid' });
+  if (supplierApps.length) {
+    for (const a of supplierApps) {
+      const code = String(a.code ?? a.nameApp ?? a.id ?? '');
+      const name = String(a.name ?? a.title ?? a.code ?? a.id ?? '');
+      if (!code) continue;
+      const prev = h('img', { class: 'app-logo-prev', alt: '', src: logosState[code] || '' });
+      prev.style.display = logosState[code] ? 'block' : 'none';
+      const file = pickLogo((dataUrl) => { logosState[code] = dataUrl; prev.src = dataUrl; prev.style.display = 'block'; });
+      const pick = h('button', { type: 'button', class: 'btn btn-sm', onclick: () => file.click() }, icon('plus', 16), 'Logo');
+      const clr = h('button', { type: 'button', class: 'btn btn-ghost btn-sm btn-danger', onclick: () => { delete logosState[code]; prev.style.display = 'none'; } }, 'Remover');
+      actList.append(h('div', { class: 'app-logo-item' },
+        h('div', { class: 'app-logo-row' }, prev, h('strong', {}, name)),
+        h('div', { class: 'btn-row' }, pick, clr), file));
+    }
+  }
+  const saveLogos = h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
+    saveLogos.disabled = true;
+    try { await put('/app-logos', { logos: logosState }); toast('Logos salvas.'); }
+    catch (e) { toast(e.message, 'err'); } finally { saveLogos.disabled = false; }
+  } }, icon('check', 18), 'Salvar logos');
+
+  // ----- Aplicativos recomendados (conteúdo editável) -----
   const data = await get('/portal-apps');
   const list = h('div', { class: 'form-grid' });
-
   const addRow = (item = {}) => {
     const name = h('input', { class: 'input', value: item.name || '', maxlength: 80, placeholder: 'Ex.: IBO Player Pro' });
     const desc = h('textarea', { class: 'input', maxlength: 2000, rows: '4', placeholder: 'Explicação: como baixar, onde achar o MAC/Device key, dicas…' }); desc.value = item.description || '';
@@ -12,31 +63,12 @@ export async function renderPortalApps() {
     let logo = item.logo || '';
     const preview = h('img', { class: 'app-logo-prev', alt: '', src: logo || '' });
     preview.style.display = logo ? 'block' : 'none';
-    const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', style: 'display:none' });
-    const pick = h('button', { type: 'button', class: 'btn btn-sm' }, icon('plus', 16), logo ? 'Trocar logo' : 'Enviar logo');
+    const file = pickLogo((dataUrl) => { logo = dataUrl; preview.src = dataUrl; preview.style.display = 'block'; pick.replaceChildren(icon('plus', 16), document.createTextNode('Trocar logo')); });
+    const pick = h('button', { type: 'button', class: 'btn btn-sm', onclick: () => file.click() }, icon('plus', 16), logo ? 'Trocar logo' : 'Enviar logo');
     const clear = h('button', { type: 'button', class: 'btn btn-ghost btn-sm btn-danger', onclick: () => { logo = ''; preview.style.display = 'none'; pick.replaceChildren(icon('plus', 16), document.createTextNode('Enviar logo')); } }, 'Remover logo');
-    pick.onclick = () => file.click();
-    file.onchange = () => {
-      const f = file.files && file.files[0]; if (!f) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        const img = new Image();
-        img.onload = () => {
-          const max = 96; const scale = Math.min(1, max / Math.max(img.width, img.height));
-          const w = Math.round(img.width * scale); const hh = Math.round(img.height * scale);
-          const cv = document.createElement('canvas'); cv.width = w; cv.height = hh;
-          cv.getContext('2d').drawImage(img, 0, 0, w, hh);
-          logo = cv.toDataURL('image/png');
-          preview.src = logo; preview.style.display = 'block';
-          pick.replaceChildren(icon('plus', 16), document.createTextNode('Trocar logo'));
-        };
-        img.src = reader.result;
-      };
-      reader.readAsDataURL(f);
-    };
     const card = h('div', { class: 'panel panel-pad form-grid' },
       h('div', { class: 'field' }, h('label', {}, 'Logo (opcional)'),
-        h('div', { class: 'app-logo-row' }, preview, pick, logo ? clear : clear), file,
+        h('div', { class: 'app-logo-row' }, preview, pick, clear), file,
         h('span', { class: 'hint' }, 'Imagem PNG/JPG quadrada. É reduzida automaticamente.')),
       h('div', { class: 'field' }, h('label', {}, 'Nome do aplicativo'), name),
       h('div', { class: 'field' }, h('label', {}, 'Explicação'), desc),
@@ -47,19 +79,24 @@ export async function renderPortalApps() {
   };
   (data.items || []).forEach(addRow);
   if (!(data.items || []).length) addRow();
-
-  const save = h('button', { class: 'btn btn-primary', type: 'button' }, icon('check', 18), 'Salvar aplicativos');
-  save.onclick = async () => {
+  const save = h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
     const items = [...list.children].map((c) => c._get()).filter((x) => x.name);
     save.disabled = true;
     try { await put('/portal-apps', { items }); toast('Aplicativos recomendados salvos.'); }
     catch (e) { toast(e.message, 'err'); } finally { save.disabled = false; }
-  };
+  } }, icon('check', 18), 'Salvar aplicativos');
 
   return h('div', {},
-    h('div', { class: 'page-head' }, h('h1', {}, 'Apps do portal'), h('div', { class: 'spacer' }),
-      h('button', { class: 'btn', type: 'button', onclick: () => addRow() }, icon('plus', 18), 'Adicionar app')),
-    h('p', { class: 'muted' }, 'Estes aplicativos aparecem no portal do cliente (aba "Apps & TV"), na seção "Aplicativos recomendados". Cada um abre mostrando a explicação e as TVs que funcionam.'),
-    list,
-    h('div', { class: 'form-actions' }, save));
+    h('div', { class: 'page-head' }, h('h1', {}, 'Apps do portal')),
+    h('section', { class: 'panel panel-pad form-grid' },
+      h('h2', {}, 'Logos dos apps de ativação'),
+      h('p', { class: 'muted' }, 'Estes são os aplicativos que o seu fornecedor oferece (os que aparecem para o cliente ativar). Envie a logo de cada um.'),
+      supplierApps.length ? h('div', {}, actList, h('div', { class: 'form-actions' }, saveLogos))
+        : empty('Nenhum aplicativo de ativação retornado pela API do fornecedor agora. Tente novamente mais tarde.')),
+    h('section', { class: 'panel panel-pad form-grid' },
+      h('div', { class: 'page-head' }, h('h2', {}, 'Aplicativos recomendados'), h('div', { class: 'spacer' }),
+        h('button', { class: 'btn', type: 'button', onclick: () => addRow() }, icon('plus', 18), 'Adicionar app')),
+      h('p', { class: 'muted' }, 'Lista editável que aparece no portal, na seção "Aplicativos recomendados". Cada um abre mostrando a explicação e as TVs.'),
+      list,
+      h('div', { class: 'form-actions' }, save)));
 }
