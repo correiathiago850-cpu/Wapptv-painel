@@ -104,8 +104,10 @@ export const DEFAULT_SETTINGS = {
   referral_discount_percent: 10,
   // Dias de bônus que o cliente que indicou ganha por cada indicação confirmada.
   referral_bonus_days: 15,
-  // Logo (data URL) por aplicativo de ativação do fornecedor, indexada pelo código do app.
+  // Logo (data URL) e TVs compatíveis por aplicativo de ativação do fornecedor,
+  // indexadas pelo código do app.
   app_logos: {},
+  app_tvs: {},
   // Aplicativos recomendados exibidos no portal (editáveis pelo painel ADM).
   // Cada item: { name, description, tvs, logo }.
   portal_apps: [

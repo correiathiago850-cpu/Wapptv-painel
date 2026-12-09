@@ -302,11 +302,21 @@ async function pageApps() {
   let apps = [];
   try { apps = (await get('/apps-list')).items || []; } catch { apps = []; }
   const appsGrid = apps.length
-    ? h('div', { class: 'apps-grid' }, apps.map((a) =>
-      h('div', { class: 'app-card' },
-        a.logo ? h('img', { class: 'app-ico-img', src: a.logo, alt: '' }) : h('div', { class: 'app-ico' }, icon('tv', 26)),
-        h('div', { class: 'app-info' }, h('strong', {}, a.name)),
-        h('button', { class: 'btn btn-sm btn-primary', onclick: () => activate(a) }, 'Ativar'))))
+    ? h('div', { class: 'apps-grid' }, apps.map((a) => {
+      const tvsBox = a.tvs ? h('div', { class: 'app-tvs', hidden: true }, h('strong', {}, 'Funciona em: '), a.tvs) : null;
+      let chev = null;
+      if (a.tvs) {
+        chev = h('button', { class: 'btn btn-ghost btn-sm app-chev', type: 'button', 'aria-label': 'Ver TVs compatíveis' }, icon('chevron', 16));
+        chev.onclick = () => { tvsBox.hidden = !tvsBox.hidden; chev.classList.toggle('open', !tvsBox.hidden); };
+      }
+      return h('div', { class: 'app-card-wrap' },
+        h('div', { class: 'app-card' },
+          a.logo ? h('img', { class: 'app-ico-img', src: a.logo, alt: '' }) : h('div', { class: 'app-ico' }, icon('tv', 26)),
+          h('div', { class: 'app-info' }, h('strong', {}, a.name)),
+          chev,
+          h('button', { class: 'btn btn-sm btn-primary', onclick: () => activate(a) }, 'Ativar')),
+        tvsBox);
+    }))
     : empty('A lista de aplicativos não pôde ser carregada agora. Tente de novo em instantes ou fale com o suporte.');
 
   // Aplicativos recomendados (editados pelo lojista). Cada item abre/fecha.

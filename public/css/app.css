@@ -440,6 +440,13 @@ button.row { width: 100%; border: 0; border-top: 1px solid var(--line); backgrou
 .app-info { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .app-info strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .app-info .muted { font-size: .82rem; }
+.app-card-wrap { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); overflow: hidden; }
+.app-card-wrap .app-card { border: 0; border-radius: 0; background: transparent; }
+.app-chev { flex: none; padding: 6px; line-height: 0; }
+.app-chev svg { transition: transform .18s; color: var(--muted); }
+.app-chev.open svg { transform: rotate(90deg); }
+.app-tvs { padding: 2px 14px 12px 14px; color: var(--text); font-size: .92rem; }
+.app-tvs strong { color: var(--accent); }
 .guide-item { border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; background: var(--bg); }
 .guide-head { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; background: transparent; border: 0; color: var(--text); font: inherit; font-weight: 600; padding: 14px; cursor: pointer; }
 .guide-head .grow { flex: 1; }

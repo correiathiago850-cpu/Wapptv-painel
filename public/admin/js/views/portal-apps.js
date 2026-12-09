@@ -27,9 +27,10 @@ export async function renderPortalApps() {
   // ----- Logos dos apps de ativação (vêm do fornecedor) -----
   let supplierApps = [];
   try { supplierApps = (await get('/apps')).items || []; } catch { supplierApps = []; }
-  let logosMap = {};
-  try { logosMap = (await get('/app-logos')).logos || {}; } catch { logosMap = {}; }
+  let logosMap = {}; let tvsMap = {};
+  try { const r = await get('/app-logos'); logosMap = r.logos || {}; tvsMap = r.tvs || {}; } catch {}
   const logosState = { ...logosMap };
+  const tvsState = { ...tvsMap };
 
   const actList = h('div', { class: 'form-grid' });
   if (supplierApps.length) {
@@ -42,16 +43,19 @@ export async function renderPortalApps() {
       const file = pickLogo((dataUrl) => { logosState[code] = dataUrl; prev.src = dataUrl; prev.style.display = 'block'; });
       const pick = h('button', { type: 'button', class: 'btn btn-sm', onclick: () => file.click() }, icon('plus', 16), 'Logo');
       const clr = h('button', { type: 'button', class: 'btn btn-ghost btn-sm btn-danger', onclick: () => { delete logosState[code]; prev.style.display = 'none'; } }, 'Remover');
+      const tvsIn = h('input', { class: 'input', value: tvsState[code] || '', maxlength: 200, placeholder: 'Ex.: Samsung, LG, Android TV' });
+      tvsIn.oninput = () => { tvsState[code] = tvsIn.value; };
       actList.append(h('div', { class: 'app-logo-item' },
         h('div', { class: 'app-logo-row' }, prev, h('strong', {}, name)),
+        h('div', { class: 'field', style: 'flex:1 1 260px;min-width:220px' }, h('label', {}, 'TVs que funcionam'), tvsIn),
         h('div', { class: 'btn-row' }, pick, clr), file));
     }
   }
   const saveLogos = h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
     saveLogos.disabled = true;
-    try { await put('/app-logos', { logos: logosState }); toast('Logos salvas.'); }
+    try { await put('/app-logos', { logos: logosState, tvs: tvsState }); toast('Apps de ativação salvos.'); }
     catch (e) { toast(e.message, 'err'); } finally { saveLogos.disabled = false; }
-  } }, icon('check', 18), 'Salvar logos');
+  } }, icon('check', 18), 'Salvar');
 
   // ----- Aplicativos recomendados (conteúdo editável) -----
   const data = await get('/portal-apps');
