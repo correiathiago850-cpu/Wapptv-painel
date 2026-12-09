@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS referrals (
 
 // Bancos criados antes desta versão: acrescenta colunas novas.
 try { db.exec('ALTER TABLE sessions ADD COLUMN extra TEXT'); } catch { /* já existe */ }
+try { db.exec('ALTER TABLE referrals ADD COLUMN bonus_applied INTEGER NOT NULL DEFAULT 0'); } catch { /* já existe */ }
 
 export const one = (sql, ...a) => db.prepare(sql).get(...a) ?? null;
 export const all = (sql, ...a) => db.prepare(sql).all(...a);
@@ -93,6 +94,8 @@ export const DEFAULT_SETTINGS = {
   server_url: '',
   // Desconto (%) que o código de indicação dá para quem usa (novo assinante).
   referral_discount_percent: 10,
+  // Dias de bônus que o cliente que indicou ganha por cada indicação confirmada.
+  referral_bonus_days: 15,
   // Logo (data URL) por aplicativo de ativação do fornecedor, indexada pelo código do app.
   app_logos: {},
   // Aplicativos recomendados exibidos no portal (editáveis pelo painel ADM).

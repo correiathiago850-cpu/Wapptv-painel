@@ -199,6 +199,26 @@ function autoConfig() {
   };
 }
 
+// Aplica o bônus de indicação ao cliente QUE INDICOU (estende a linha dele).
+// Idempotente: não aplica duas vezes. É este o ponto que o Mercado Pago vai
+// chamar automaticamente quando o indicado pagar (hoje também dá pra chamar
+// manualmente pela aba Indicações).
+export async function applyReferralBonus(referralId, actorType = 'system', actorName = 'indicação') {
+  const ref = one('SELECT * FROM referrals WHERE id = ?', Number(referralId));
+  if (!ref) fail(404, 'Indicação não encontrada.');
+  if (ref.bonus_applied) return { already: true };
+  const days = intIn(appSettings().referral_bonus_days ?? 15, 0, 3650, 'Dias de bônus');
+  if (!days) { run('UPDATE referrals SET bonus_applied = 1 WHERE id = ?', ref.id); return { skipped: true }; }
+  let line = cachedLine(ref.referrer_line_id);
+  if (!line) { await syncLines({ force: true }); line = cachedLine(ref.referrer_line_id); }
+  if (!line || line.trash) fail(404, 'O cliente que indicou não foi encontrado na lista da API.');
+  const r = await api('PATCH', `/lines/v2/extend/${line.id}`, { body: { days } });
+  const nl = absorbLine(r.data) || (await syncLines({ force: true }), cachedLine(line.id)) || line;
+  run('UPDATE referrals SET bonus_applied = 1, reward_days = ? WHERE id = ?', days, ref.id);
+  audit({ actorType, actorName, action: 'referral.bonus', line: nl, ok: true, detail: `+${days} dia(s) por indicação (#${ref.id})`, ip: '' });
+  return { ok: true, days, newExpDate: nl.expDate };
+}
+
 // =============================================================================
 export const adminRoutes = {
   // ---------- Autenticação do painel ----------
@@ -356,7 +376,7 @@ export const adminRoutes = {
       return {
         id: r.id, code: r.code, referrerName: l ? (profileOf(l.id).name || l.username) : `#${r.referrer_line_id}`,
         referrerId: r.referrer_line_id, referredLabel: r.referred_label || '', status: r.status,
-        rewardDays: r.reward_days || 0, createdAt: r.created_at, confirmedAt: r.confirmed_at,
+        rewardDays: r.reward_days || 0, bonusApplied: Boolean(r.bonus_applied), createdAt: r.created_at, confirmedAt: r.confirmed_at,
       };
     });
     // Ranking simples: quem mais indicou (confirmadas)
@@ -380,6 +400,13 @@ export const adminRoutes = {
     const r = run('INSERT INTO referrals(referrer_line_id, code, referred_label, status, reward_days, created_at, confirmed_at) VALUES(?,?,?,?,?,?,?)',
       refLine, code, label, 'confirmed', days, nowIso(), nowIso());
     return { referral: one('SELECT * FROM referrals WHERE id = ?', r.lastInsertRowid) };
+  },
+  // Aplica (ou reaplica) o bônus de dias ao cliente que indicou. Idempotente.
+  'POST /referrals/:id/bonus': async (ctx) => {
+    const r = await applyReferralBonus(ctx.params.id, 'admin', ctx.adminName || 'admin');
+    if (r.already) fail(400, 'O bônus desta indicação já foi aplicado.');
+    const ref = one('SELECT * FROM referrals WHERE id = ?', Number(ctx.params.id));
+    return { ok: true, result: r, referral: ref };
   },
   'DELETE /referrals/:id': (ctx) => { run('DELETE FROM referrals WHERE id = ?', Number(ctx.params.id)); return { ok: true }; },
 
@@ -803,6 +830,7 @@ export const adminRoutes = {
     if (b.allow_client_password_change !== undefined) next.allow_client_password_change = Boolean(b.allow_client_password_change);
     if (b.allow_client_package_change !== undefined) next.allow_client_package_change = Boolean(b.allow_client_package_change);
     if (b.referral_discount_percent !== undefined) next.referral_discount_percent = intIn(b.referral_discount_percent, 0, 100, 'Desconto da indicação');
+    if (b.referral_bonus_days !== undefined) next.referral_bonus_days = intIn(b.referral_bonus_days, 0, 3650, 'Dias de bônus da indicação');
     if (b.server_url !== undefined) {
       const v = String(b.server_url || '').trim();
       if (v) { try { const u = new URL(v); if (!/^https?:$/.test(u.protocol)) throw 0; } catch { fail(400, 'Link do servidor inválido. Use um endereço começando com http:// ou https://'); } }
