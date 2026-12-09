@@ -92,6 +92,14 @@ export const DEFAULT_SETTINGS = {
   allow_client_password_change: false,
   allow_client_package_change: false,
   server_url: '',
+  server_url_backup: '',   // servidor reserva (não vai pro app; vira principal ao "trocar")
+  // Checkout: gateway de pagamento ativo e reserva (a integração entra quando houver conta).
+  payment_gateway: 'none', // none | mercadopago | asaas | outro
+  payment_gateway_backup: 'none',
+  // Mensagem de boas-vindas (ao assinar) — pronta para disparar quando e-mail/WhatsApp ligarem.
+  welcome_enabled: false,
+  welcome_channels: ['whatsapp'],
+  welcome_message: 'Olá {nome}! Seja bem-vindo(a) à Wapp TV. 🎉\n\nSeu acesso:\nUsuário: {usuario}\nSenha: {senha}\n\nBaixe o app e entre com esses dados. Qualquer dúvida, é só chamar!\nÁrea do cliente: {portal}',
   // Desconto (%) que o código de indicação dá para quem usa (novo assinante).
   referral_discount_percent: 10,
   // Dias de bônus que o cliente que indicou ganha por cada indicação confirmada.

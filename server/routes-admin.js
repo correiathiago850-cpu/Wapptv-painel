@@ -831,11 +831,21 @@ export const adminRoutes = {
     if (b.allow_client_package_change !== undefined) next.allow_client_package_change = Boolean(b.allow_client_package_change);
     if (b.referral_discount_percent !== undefined) next.referral_discount_percent = intIn(b.referral_discount_percent, 0, 100, 'Desconto da indicação');
     if (b.referral_bonus_days !== undefined) next.referral_bonus_days = intIn(b.referral_bonus_days, 0, 3650, 'Dias de bônus da indicação');
-    if (b.server_url !== undefined) {
-      const v = String(b.server_url || '').trim();
-      if (v) { try { const u = new URL(v); if (!/^https?:$/.test(u.protocol)) throw 0; } catch { fail(400, 'Link do servidor inválido. Use um endereço começando com http:// ou https://'); } }
-      next.server_url = v;
+    for (const key of ['server_url', 'server_url_backup']) {
+      if (b[key] !== undefined) {
+        const v = String(b[key] || '').trim();
+        if (v) { try { const u = new URL(v); if (!/^https?:$/.test(u.protocol)) throw 0; } catch { fail(400, 'Endereço de servidor inválido. Use http:// ou https://'); } }
+        next[key] = v;
+      }
     }
+    // Checkout: gateway ativo e reserva (apenas seleção; integração entra depois).
+    const GW = ['none', 'mercadopago', 'asaas', 'outro'];
+    if (b.payment_gateway !== undefined) next.payment_gateway = GW.includes(b.payment_gateway) ? b.payment_gateway : 'none';
+    if (b.payment_gateway_backup !== undefined) next.payment_gateway_backup = GW.includes(b.payment_gateway_backup) ? b.payment_gateway_backup : 'none';
+    // Mensagem de boas-vindas
+    if (b.welcome_enabled !== undefined) next.welcome_enabled = Boolean(b.welcome_enabled);
+    if (b.welcome_message !== undefined) next.welcome_message = str(b.welcome_message, 1000, 'Mensagem de boas-vindas') || '';
+    if (Array.isArray(b.welcome_channels)) next.welcome_channels = b.welcome_channels.filter((c) => c === 'email' || c === 'whatsapp');
     if (Array.isArray(b.faq)) next.faq = b.faq.slice(0, 30).map((x) => ({ q: str(x.q, 200, 'Pergunta'), a: str(x.a, 2000, 'Resposta') })).filter((x) => x.q && x.a);
     // Campos lidos pelo app do cliente (rota pública /app-config.json)
     if (b.app_name !== undefined) next.app_name = str(b.app_name, 60, 'Nome do app') || cur.app_name;

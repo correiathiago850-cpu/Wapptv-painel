@@ -50,6 +50,12 @@ export async function renderPortalConfig() {
   const allowPwd = h('input', { type: 'checkbox', id: 'allow-pwd' }); allowPwd.checked = Boolean(s.allow_client_password_change);
   const allowPkg = h('input', { type: 'checkbox', id: 'allow-pkg' }); allowPkg.checked = Boolean(s.allow_client_package_change);
 
+  // Mensagem de boas-vindas (ao assinar) — pronta para quando o envio ligar.
+  const wcOn = h('input', { type: 'checkbox', id: 'wc-on' }); wcOn.checked = Boolean(s.welcome_enabled);
+  const wcWa = h('input', { type: 'checkbox', id: 'wc-wa' }); wcWa.checked = (s.welcome_channels || []).includes('whatsapp');
+  const wcMail = h('input', { type: 'checkbox', id: 'wc-mail' }); wcMail.checked = (s.welcome_channels || []).includes('email');
+  const wcMsg = h('textarea', { class: 'input', maxlength: 1000, rows: '7' }); wcMsg.value = s.welcome_message || '';
+
   const faqList = h('div', { class: 'form-grid' });
   const addFaq = (q = '', a = '') => {
     const qi = h('input', { class: 'input', value: q, maxlength: 200, placeholder: 'Pergunta', 'aria-label': 'Pergunta' });
@@ -74,6 +80,13 @@ export async function renderPortalConfig() {
       h('p', { class: 'muted' }, 'É a mesma senha usada nos aplicativos. O cliente sempre pode alterar nome, e-mail e WhatsApp.'),
       h('label', { class: 'check', for: 'allow-pkg' }, allowPkg, 'Permitir que o cliente troque o próprio pacote'),
       h('p', { class: 'muted' }, 'O cliente escolhe o pacote pelo nome e o sistema muda IPTV e P2P de uma vez. Use com cuidado: a troca vale na hora.')),
+    h('div', { class: 'form-section' }, h('h3', {}, 'Mensagem de boas-vindas (ao assinar)'),
+      h('label', { class: 'check', for: 'wc-on' }, wcOn, 'Enviar uma mensagem de boas-vindas quando o cliente assinar'),
+      h('p', { class: 'muted' }, 'O envio automático entra quando você ligar o e-mail e/ou o WhatsApp. Variáveis: {nome} {usuario} {senha} {portal}.'),
+      field('wc-msg', 'Mensagem', wcMsg),
+      h('div', { class: 'btn-row' },
+        h('label', { class: 'check', for: 'wc-wa' }, wcWa, 'Enviar por WhatsApp'),
+        h('label', { class: 'check', for: 'wc-mail' }, wcMail, 'Enviar por e-mail'))),
     h('div', { class: 'form-section' }, h('h3', {}, 'Perguntas frequentes'), faqList,
       h('button', { type: 'button', class: 'btn btn-sm', onclick: () => addFaq() }, icon('plus', 16), 'Adicionar pergunta')),
     h('div', { class: 'form-actions' }, save));
@@ -83,6 +96,8 @@ export async function renderPortalConfig() {
       await put('/settings', {
         company_name: company.value.trim(), support_whatsapp: wa.value.trim(), support_hours: hours.value.trim(),
         whatsapp_message: msg.value.trim(), allow_client_password_change: allowPwd.checked, allow_client_package_change: allowPkg.checked,
+        welcome_enabled: wcOn.checked, welcome_message: wcMsg.value.trim(),
+        welcome_channels: [wcWa.checked ? 'whatsapp' : null, wcMail.checked ? 'email' : null].filter(Boolean),
         faq: [...faqList.children].map((x) => x._get()).filter((x) => x.q && x.a),
       });
       toast('Portal do cliente salvo.');
@@ -99,6 +114,16 @@ export async function renderPortalConfig() {
 export async function renderAppConfig() {
   const { settings: s } = await get('/settings');
   const server = h('input', { class: 'input', type: 'url', value: s.server_url || '', maxlength: 500, placeholder: 'http://seu-servidor:8080/get.php?username=USUARIO&password=SENHA&type=m3u_plus' });
+  const serverBackup = h('input', { class: 'input', type: 'url', value: s.server_url_backup || '', maxlength: 500, placeholder: 'http://servidor-reserva:8080' });
+  const swapBtn = h('button', { class: 'btn', type: 'button', onclick: async () => {
+    if (!server.value.trim() && !serverBackup.value.trim()) return toast('Preencha os dois endereços antes de trocar.', 'err');
+    swapBtn.disabled = true;
+    try {
+      await put('/settings', { server_url: serverBackup.value.trim(), server_url_backup: server.value.trim() });
+      const a = server.value; server.value = serverBackup.value; serverBackup.value = a;
+      toast('Pronto! O reserva virou o principal. Todos os apps já usam o novo.');
+    } catch (ex) { toast(ex.message, 'err'); } finally { swapBtn.disabled = false; }
+  } }, icon('refresh', 18), 'Trocar: usar o reserva como principal');
   const createUrl = h('input', { class: 'input', type: 'url', value: s.renew_url || '', maxlength: 500, placeholder: 'https://seusite.com.br/pagamento' });
   const renewUrl2 = h('input', { class: 'input', type: 'url', value: s.site_url || '', maxlength: 500, placeholder: 'https://seupainel.com.br' });
   const siteApp = h('input', { class: 'input', type: 'url', value: s.app_site_url || '', maxlength: 500, placeholder: 'https://seusite.com.br' });
@@ -107,7 +132,9 @@ export async function renderAppConfig() {
   const save = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Salvar');
   const form = h('form', { class: 'panel' },
     h('div', { class: 'form-section' }, h('h3', {}, 'Servidor de acesso'),
-      field('s-server', 'Endereço do servidor', server, 'Pode ser o endereço base (ex.: https://ojmc546.top) ou o link completo do get.php. O app usa automaticamente só o endereço base. Se o servidor cair, troque aqui e todos os apps passam a usar o novo — sem reinstalar.'),
+      field('s-server', 'Endereço do servidor (principal)', server, 'O app usa este endereço. Trocar aqui atualiza todos os apps na hora, sem reinstalar.'),
+      field('s-server-bk', 'Servidor reserva (backup)', serverBackup, 'Guarde aqui um servidor de reserva. Se o principal cair, clique no botão abaixo e o reserva vira o principal na hora.'),
+      h('div', { class: 'btn-row' }, swapBtn),
       buildDiag(server)),
     h('div', { class: 'form-section' }, h('h3', {}, 'Botões e links do app'),
       h('p', { class: 'muted' }, 'Lidos pelo app ao abrir, pelo endereço ', h('code', {}, cfgUrl), '. Trocar aqui atualiza todos os apps na hora, sem republicar na loja. O nome "Wapp TV" é fixo no app.'),
@@ -121,7 +148,8 @@ export async function renderAppConfig() {
     e.preventDefault(); save.disabled = true;
     try {
       await put('/settings', {
-        server_url: server.value.trim(), renew_url: createUrl.value.trim(), site_url: renewUrl2.value.trim(), app_site_url: siteApp.value.trim(),
+        server_url: server.value.trim(), server_url_backup: serverBackup.value.trim(),
+        renew_url: createUrl.value.trim(), site_url: renewUrl2.value.trim(), app_site_url: siteApp.value.trim(),
       });
       toast('Aplicativo Wapp TV salvo.');
     } catch (ex) { toast(ex.message, 'err'); } finally { save.disabled = false; }
