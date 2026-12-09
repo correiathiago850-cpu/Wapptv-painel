@@ -74,6 +74,20 @@ p { margin: 0; }
 .nav-foot { margin-top: auto; border-top: 1px solid var(--line); padding-top: 10px; }
 .nav-section { font-size: .68rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: 14px 12px 4px; }
 .nav-section:first-child { padding-top: 2px; }
+
+/* ---------- Financeiro ---------- */
+.fin-presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.fin-range { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.fin-range .field { flex: 1 1 160px; }
+.fin-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
+@media (min-width: 720px) { .fin-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.fin-stat { display: flex; flex-direction: column; gap: 2px; padding: 16px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+.fin-stat.accent { border-color: var(--accent); background: linear-gradient(135deg, rgba(34,197,94,.14), rgba(34,197,94,.04)); }
+.fin-stat-label { font-size: .82rem; color: var(--muted); }
+.fin-stat strong { font-size: 1.7rem; font-weight: 680; letter-spacing: -0.01em; }
+.fin-stat.accent strong { color: var(--accent); }
+.fin-stat-hint { font-size: .78rem; color: var(--muted); }
+.fin-chart { width: 100%; height: auto; display: block; }
 .main { padding: 18px 16px 80px; max-width: 1180px; margin: 0 auto; }
 .page-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 4px; }
 #main > div { display: flex; flex-direction: column; gap: 14px; }

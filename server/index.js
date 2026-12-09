@@ -12,6 +12,7 @@ import { portalRoutes } from './routes-portal.js';
 import { HttpError, log } from './util.js';
 import { apiConfigured } from './supplier.js';
 import { syncLines } from './lines.js';
+import { financeStats, financePdf, dayStartIso, dayEndIso } from './finance.js';
 
 const PUBLIC = resolve(ROOT, 'public');
 const TYPES = {
@@ -157,11 +158,37 @@ async function serveContentImage(req, res, url) {
   } catch { blank(); }
 }
 
+// Relatório financeiro em PDF (download). Exige sessão de admin.
+function financeDates(q) {
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+  const firstOfMonth = `${today.slice(0, 8)}01`;
+  const ok = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || '');
+  return { fromDate: ok(q.from) ? q.from : firstOfMonth, toDate: ok(q.to) ? q.to : today };
+}
+async function serveFinancePdf(req, res, url) {
+  try {
+    const session = readSession(req, 'admin');
+    const admin = session && one('SELECT id FROM admins WHERE id = ?', Number(session.subject));
+    if (!admin) { res.writeHead(401, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Não autorizado.'); }
+    const q = Object.fromEntries(url.searchParams);
+    const { fromDate, toDate } = financeDates(q);
+    const stats = financeStats(dayStartIso(fromDate), dayEndIso(toDate));
+    const pdf = financePdf(stats, { company: appSettings().company_name || 'Wapp TV', fromDate, toDate });
+    res.writeHead(200, {
+      ...SECURITY_HEADERS, 'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="relatorio-financeiro-${fromDate}_a_${toDate}.pdf"`,
+      'Cache-Control': 'no-store',
+    });
+    res.end(pdf);
+  } catch (e) { log('Erro no PDF financeiro:', e?.stack || e); res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Erro ao gerar o relatório.'); }
+}
+
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   // Proxy de imagem do catálogo (pôsteres). O cliente NUNCA vê o endereço do
   // servidor: a imagem é buscada aqui no backend e devolvida pelo próprio portal.
   if (url.pathname === '/api/portal/content/img' && req.method === 'GET') return serveContentImage(req, res, url);
+  if (url.pathname === '/api/admin/finance/report.pdf' && req.method === 'GET') return serveFinancePdf(req, res, url);
   const m = url.pathname.match(/^\/api\/(admin|portal)(\/.*)?$/);
   if (m) return handleApi(req, res, m[1], m[2] || '/', Object.fromEntries(url.searchParams));
   if (url.pathname === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }

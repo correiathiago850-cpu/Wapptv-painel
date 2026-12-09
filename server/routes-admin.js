@@ -11,6 +11,7 @@ import {
   verifyPassword, hashPassword, createSession, destroySession, destroySessionsOf, sessionCookie, loginAllowed, loginFailed, loginOk,
 } from './auth.js';
 import { fail, period, money, wa, str, situation, daysLeft, page, DAY, nowIso, log } from './util.js';
+import { financeStats, dayStartIso, dayEndIso } from './finance.js';
 
 // ---------- Visões ----------
 const profileOf = (id) => one('SELECT name, email, phone, internal_notes FROM profiles WHERE line_id = ?', id) || {};
@@ -243,6 +244,18 @@ export const adminRoutes = {
   },
 
   // ---------- Visão geral ----------
+  // ---------- Financeiro ----------
+  'GET /finance': async (ctx) => {
+    try { await syncLines(); } catch { /* usa cache */ }
+    const q = ctx.query || {};
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+    const firstOfMonth = `${today.slice(0, 8)}01`;
+    const ok = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || '');
+    const fromDate = ok(q.from) ? q.from : firstOfMonth;
+    const toDate = ok(q.to) ? q.to : today;
+    return { fromDate, toDate, ...financeStats(dayStartIso(fromDate), dayEndIso(toDate)) };
+  },
+
   'GET /dashboard': async (ctx) => {
     let syncError = null;
     try { await syncLines(); } catch (e) { syncError = e.message; }

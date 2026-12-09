@@ -17,6 +17,7 @@ import { renderAutoMessages } from './views/auto-messages.js';
 import { renderCoupons } from './views/coupons.js';
 import { renderReferrals } from './views/referrals.js';
 import { renderPortalApps } from './views/portal-apps.js';
+import { renderFinance } from './views/finance.js';
 import { renderSettings, renderPortalConfig, renderAppConfig } from './views/settings.js';
 import { renderResellers } from './views/resellers.js';
 import { renderMigrations } from './views/migrations.js';
@@ -44,6 +45,7 @@ const NAV = [
   { href: '#/suporte', label: 'Suporte', icon: 'chat', match: /^\/suporte/, badge: 'tickets' },
   { href: '#/historico', label: 'Histórico', icon: 'history', match: /^\/historico/ },
   { section: 'Checkout e vendas' },
+  { href: '#/financeiro', label: 'Financeiro', icon: 'wallet', match: /^\/financeiro/ },
   { href: '#/planos-venda', label: 'Planos de venda', icon: 'tag', match: /^\/planos-venda/ },
   { href: '#/cupons', label: 'Cupons', icon: 'ticket', match: /^\/cupons/ },
   { href: '#/indicacoes', label: 'Indicações', icon: 'userPlus', match: /^\/indicacoes/ },
@@ -75,6 +77,7 @@ const ROUTES = [
   [/^\/planos-venda$/, renderSalePlans],
   [/^\/cupons$/, renderCoupons],
   [/^\/indicacoes$/, renderReferrals],
+  [/^\/financeiro$/, renderFinance],
   [/^\/apps-portal$/, renderPortalApps],
   [/^\/portal$/, renderPortalConfig],
   [/^\/app-wapptv$/, renderAppConfig],
