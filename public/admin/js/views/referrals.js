@@ -1,8 +1,21 @@
 import { h, icon, fmtDate, empty, formModal, confirmModal, toast } from '../ui.js';
-import { get, post, del } from '../api.js';
+import { get, post, put, del } from '../api.js';
 
 export async function renderReferrals({ navigate }) {
-  const data = await get('/referrals');
+  const [data, cfg] = await Promise.all([get('/referrals'), get('/settings')]);
+
+  // Configuração do desconto da indicação
+  const pct = h('input', { class: 'input', type: 'number', min: 0, max: 100, value: cfg.settings.referral_discount_percent ?? 10, style: 'max-width:120px' });
+  const pctSave = h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
+    pctSave.disabled = true;
+    try { await put('/settings', { referral_discount_percent: Number(pct.value) || 0 }); toast('Desconto salvo.'); }
+    catch (e) { toast(e.message, 'err'); } finally { pctSave.disabled = false; }
+  } }, 'Salvar');
+  const pctPanel = h('section', { class: 'panel panel-pad form-grid' },
+    h('h3', {}, 'Desconto da indicação'),
+    h('p', { class: 'muted' }, 'Desconto que o código de um cliente dá para quem usa (novo assinante) no checkout. Vale só para planos de 1 mês (30 dias) ou mais.'),
+    h('div', { class: 'btn-row', style: 'align-items:flex-end' },
+      h('div', { class: 'field' }, h('label', {}, 'Desconto (%)'), pct), pctSave));
 
   const register = () => formModal('Registrar indicação', [
     { name: 'code', label: 'Código de indicação (de quem indicou)', max: 20, placeholder: 'Ex.: WAPP3F9K2', hint: 'O cliente vê o código dele na aba "Conta" do portal.' },
@@ -44,5 +57,6 @@ export async function renderReferrals({ navigate }) {
       h('div', { class: 'spacer' }),
       h('button', { class: 'btn btn-primary', onclick: register }, icon('plus', 18), 'Registrar indicação')),
     h('p', { class: 'muted' }, 'Cada cliente tem um código de indicação na aba "Conta" do portal. Quando alguém assinar por indicação, registre aqui e, se quiser, dê o bônus na ficha do cliente que indicou.'),
+    pctPanel,
     h('section', { class: 'panel panel-plain' }, list));
 }

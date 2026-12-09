@@ -72,6 +72,8 @@ p { margin: 0; }
 .nav a.active { color: var(--text); background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
 .nav .badge { margin-left: auto; }
 .nav-foot { margin-top: auto; border-top: 1px solid var(--line); padding-top: 10px; }
+.nav-section { font-size: .68rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); padding: 14px 12px 4px; }
+.nav-section:first-child { padding-top: 2px; }
 .main { padding: 18px 16px 80px; max-width: 1180px; margin: 0 auto; }
 .page-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 4px; }
 #main > div { display: flex; flex-direction: column; gap: 14px; }
@@ -160,8 +162,15 @@ textarea.input { min-height: 96px; resize: vertical; }
 
 /* ---------- Dashboard ---------- */
 .status-band { padding: 18px 16px; }
-.status-band .total { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; }
-.status-band .total strong { font-size: 2.2rem; font-weight: 680; letter-spacing: -0.02em; }
+.status-band .total { display: flex; align-items: baseline; gap: 10px; margin-bottom: 14px; font-size: .9rem; }
+.active-hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; text-decoration: none; color: var(--text); padding: 16px 18px; margin-bottom: 12px; border-radius: var(--r-lg); border: 1px solid var(--accent); background: linear-gradient(135deg, rgba(34,197,94,.16), rgba(34,197,94,.05)); }
+.active-hero:hover { background: linear-gradient(135deg, rgba(34,197,94,.22), rgba(34,197,94,.08)); }
+.active-hero-main { display: flex; align-items: baseline; gap: 12px; }
+.active-hero-main strong { font-size: 2.6rem; font-weight: 720; letter-spacing: -0.02em; color: var(--accent); line-height: 1; }
+.active-hero-main span { font-weight: 700; letter-spacing: .04em; font-size: .95rem; }
+.active-hero-link { display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font-weight: 600; font-size: .9rem; }
+.active-hero-link svg { transform: rotate(180deg); }
+.legend a.leg-active { border: 1px solid var(--accent); background: rgba(34,197,94,.08); }
 .stack-bar { display: flex; height: 14px; border-radius: 999px; overflow: hidden; background: var(--surface-2); gap: 2px; }
 .stack-bar span { display: block; min-width: 3px; }
 .legend { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin-top: 16px; }

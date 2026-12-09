@@ -28,12 +28,18 @@ export async function renderDashboard() {
     d.syncError ? h('div', { class: 'error-box', role: 'alert' }, `Não foi possível ler os clientes na API: ${d.syncError}`) : null,
 
     h('section', { class: 'panel status-band', 'aria-labelledby': 'base-title' },
-      h('div', { class: 'total' }, h('strong', { class: 'num' }, fmtInt(c.total)), h('span', { class: 'muted', id: 'base-title' }, 'clientes na base (sem testes)')),
+      // Prioridade: clientes ATIVOS em destaque.
+      h('a', { class: 'active-hero', href: '#/clientes?view=active' },
+        h('div', { class: 'active-hero-main' },
+          h('strong', { class: 'num' }, fmtInt(c.active)),
+          h('span', {}, 'clientes ATIVOS')),
+        h('span', { class: 'active-hero-link' }, 'Ver ativos', icon('back', 16))),
+      h('div', { class: 'total', id: 'base-title' }, h('span', { class: 'muted' }, `${fmtInt(c.total)} clientes na base (sem testes)`)),
       bar,
       h('div', { class: 'legend' }, segments.map((s) => {
         const sw = h('i');
         sw.style.background = s.color;
-        return h('a', { href: `#/clientes?view=${s.view}` }, h('span', { class: 'lbl' }, sw, s.label), h('strong', { class: 'num' }, fmtInt(s.value)));
+        return h('a', { href: `#/clientes?view=${s.view}`, class: s.key === 'active' ? 'leg-active' : '' }, h('span', { class: 'lbl' }, sw, s.label), h('strong', { class: 'num' }, fmtInt(s.value)));
       })),
       h('div', { class: 'alerts' },
         h('a', { class: `alert-chip ${c.expiring48 ? 'hot' : ''}`, href: '#/clientes?view=expiring48' }, icon('clock', 18), h('span', { class: 'num' }, `${fmtInt(c.expiring48)} vencem em 48 h`)),

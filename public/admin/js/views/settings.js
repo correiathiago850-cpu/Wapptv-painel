@@ -1,38 +1,13 @@
-// Configurações exibidas na área do cliente + troca de senha do admin.
+// Configurações divididas em 3 telas: Portal do cliente, Aplicativo Wapp TV e
+// Sistema (API + senha do painel). Cada tela salva só os seus campos (o backend
+// atualiza apenas o que recebe).
 import { h, icon, toast } from '../ui.js';
 import { get, put, post } from '../api.js';
 
-export async function renderSettings() {
-  const { settings: s, api: apiCfg } = await get('/settings');
-  const f = (id, label, el, hint) => { el.id = id; return h('div', { class: 'field' }, h('label', { for: id }, label), el, hint ? h('span', { class: 'hint' }, hint) : null); };
+const field = (id, label, el, hint) => { el.id = id; return h('div', { class: 'field' }, h('label', { for: id }, label), el, hint ? h('span', { class: 'hint' }, hint) : null); };
 
-  const company = h('input', { class: 'input', value: s.company_name, maxlength: 80, required: true });
-  const wa = h('input', { class: 'input', value: s.support_whatsapp, inputmode: 'tel', placeholder: '+5585999999999' });
-  const hours = h('input', { class: 'input', value: s.support_hours, maxlength: 120 });
-  const msg = h('textarea', { class: 'input', maxlength: 300 }); msg.value = s.whatsapp_message;
-  const server = h('input', { class: 'input', type: 'url', value: s.server_url || '', maxlength: 500, placeholder: 'http://seu-servidor:8080/get.php?username=USUARIO&password=SENHA&type=m3u_plus' });
-  const allowPwd = h('input', { type: 'checkbox', id: 'allow-pwd' }); allowPwd.checked = Boolean(s.allow_client_password_change);
-  const allowPkg = h('input', { type: 'checkbox', id: 'allow-pkg' }); allowPkg.checked = Boolean(s.allow_client_package_change);
-  const refPct = h('input', { class: 'input', type: 'number', min: 0, max: 100, value: s.referral_discount_percent ?? 10 });
-
-  // App do cliente (rota pública /app-config.json) — só os 3 botões editáveis
-  const createUrl = h('input', { class: 'input', type: 'url', value: s.renew_url || '', maxlength: 500, placeholder: 'https://seusite.com.br/pagamento' });
-  const renewUrl2 = h('input', { class: 'input', type: 'url', value: s.site_url || '', maxlength: 500, placeholder: 'https://seupainel.com.br' });
-  const siteApp = h('input', { class: 'input', type: 'url', value: s.app_site_url || '', maxlength: 500, placeholder: 'https://seusite.com.br' });
-  const cfgUrl = `${location.origin}/app-config.json`;
-
-  const faqList = h('div', { class: 'form-grid' });
-  const addFaq = (q = '', a = '') => {
-    const qi = h('input', { class: 'input', value: q, maxlength: 200, placeholder: 'Pergunta', 'aria-label': 'Pergunta' });
-    const ai = h('textarea', { class: 'input', maxlength: 2000, placeholder: 'Resposta', 'aria-label': 'Resposta' }); ai.value = a;
-    const item = h('div', { class: 'panel panel-pad form-grid' }, qi, ai,
-      h('div', {}, h('button', { type: 'button', class: 'btn btn-ghost btn-sm btn-danger', onclick: () => item.remove() }, icon('trash', 16), 'Remover')));
-    item._get = () => ({ q: qi.value.trim(), a: ai.value.trim() });
-    faqList.append(item);
-  };
-  (s.faq || []).forEach((x) => addFaq(x.q, x.a));
-
-  // Diagnóstico do login no servidor (testa a partir do Render)
+// Caixa de diagnóstico do login no servidor (usa o valor atual do campo "server").
+function buildDiag(server) {
   const diagUser = h('input', { class: 'input', placeholder: 'usuário de um cliente', autocomplete: 'off' });
   const diagPass = h('input', { class: 'input', placeholder: 'senha desse cliente', autocomplete: 'off' });
   const diagResult = h('div', {});
@@ -46,68 +21,121 @@ export async function renderSettings() {
       else if (r.network) { msg = `❌ O servidor de streaming não respondeu ao painel. Detalhe: ${r.error}. Isso costuma ser bloqueio ao endereço do Render.`; kind = 'err'; }
       else if (r.isJson && (r.auth === 0 || r.auth === '0')) { msg = '⚠️ O servidor respondeu, mas recusou este usuário/senha (auth = 0). Confira as credenciais do cliente.'; kind = 'err'; }
       else { msg = `⚠️ O servidor respondeu algo que não é o login padrão (status ${r.status}). Trecho recebido: "${(r.snippet || '').slice(0, 160)}". Isso costuma ser uma página de bloqueio ao Render.`; kind = 'err'; }
-      // Resultado do caminho pela API do fornecedor
       let apiMsg = null;
       if (r.api) {
-        if (r.api.matches) apiMsg = h('div', { class: 'note-box', style: 'margin-top:8px' }, '✅ Pela API do fornecedor o login TAMBÉM funciona (a API entrega a senha e ela confere). Dá para validar o login sem depender do servidor de streaming.');
+        if (r.api.matches) apiMsg = h('div', { class: 'note-box', style: 'margin-top:8px' }, '✅ Pela API do fornecedor o login TAMBÉM funciona (a API entrega a senha e ela confere).');
         else if (!r.api.found) apiMsg = h('div', { class: 'error-box', style: 'margin-top:8px' }, '⚠️ Pela API: este usuário não foi encontrado na lista do fornecedor.');
-        else if (!r.api.hasPassword) apiMsg = h('div', { class: 'error-box', style: 'margin-top:8px' }, '⚠️ Pela API: o usuário existe, mas o fornecedor NÃO entrega a senha. Não dá para validar o login por aqui.');
+        else if (!r.api.hasPassword) apiMsg = h('div', { class: 'error-box', style: 'margin-top:8px' }, '⚠️ Pela API: o usuário existe, mas o fornecedor NÃO entrega a senha.');
         else apiMsg = h('div', { class: 'error-box', style: 'margin-top:8px' }, '⚠️ Pela API: o usuário existe e tem senha, mas ela NÃO confere com a digitada no teste.');
       }
       diagResult.replaceChildren(h('div', { class: kind === 'ok' ? 'note-box' : 'error-box' }, msg), apiMsg);
     } catch (ex) { diagResult.replaceChildren(h('div', { class: 'error-box' }, ex.message)); }
   };
-  const diagBox = h('div', { class: 'panel panel-pad form-grid', style: 'margin-top:12px' },
+  return h('div', { class: 'panel panel-pad form-grid', style: 'margin-top:12px' },
     h('p', { class: 'muted' }, 'Problema no login do cliente? Teste aqui, com usuário e senha de um cliente real, se o seu servidor aceita o login a partir deste painel.'),
     h('div', { class: 'form-grid two' },
       h('div', { class: 'field' }, h('label', {}, 'Usuário (teste)'), diagUser),
       h('div', { class: 'field' }, h('label', {}, 'Senha (teste)'), diagPass)),
     h('div', {}, diagBtn),
     diagResult);
+}
 
-  const save = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Salvar configurações');
+// ---------- Portal do cliente ----------
+export async function renderPortalConfig() {
+  const { settings: s } = await get('/settings');
+  const company = h('input', { class: 'input', value: s.company_name, maxlength: 80, required: true });
+  const wa = h('input', { class: 'input', value: s.support_whatsapp, inputmode: 'tel', placeholder: '+5585999999999' });
+  const hours = h('input', { class: 'input', value: s.support_hours, maxlength: 120 });
+  const msg = h('textarea', { class: 'input', maxlength: 300 }); msg.value = s.whatsapp_message;
+  const allowPwd = h('input', { type: 'checkbox', id: 'allow-pwd' }); allowPwd.checked = Boolean(s.allow_client_password_change);
+  const allowPkg = h('input', { type: 'checkbox', id: 'allow-pkg' }); allowPkg.checked = Boolean(s.allow_client_package_change);
+
+  const faqList = h('div', { class: 'form-grid' });
+  const addFaq = (q = '', a = '') => {
+    const qi = h('input', { class: 'input', value: q, maxlength: 200, placeholder: 'Pergunta', 'aria-label': 'Pergunta' });
+    const ai = h('textarea', { class: 'input', maxlength: 2000, placeholder: 'Resposta', 'aria-label': 'Resposta' }); ai.value = a;
+    const item = h('div', { class: 'panel panel-pad form-grid' }, qi, ai,
+      h('div', {}, h('button', { type: 'button', class: 'btn btn-ghost btn-sm btn-danger', onclick: () => item.remove() }, icon('trash', 16), 'Remover')));
+    item._get = () => ({ q: qi.value.trim(), a: ai.value.trim() });
+    faqList.append(item);
+  };
+  (s.faq || []).forEach((x) => addFaq(x.q, x.a));
+
+  const save = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Salvar');
   const form = h('form', { class: 'panel' },
     h('div', { class: 'form-section' }, h('h3', {}, 'Empresa e atendimento'),
       h('div', { class: 'form-grid two' },
-        f('s-company', 'Nome da empresa', company, 'Aparece no topo da área do cliente.'),
-        f('s-wa', 'WhatsApp do suporte (com DDI)', wa, 'Usado no botão de WhatsApp da área do cliente.'),
-        f('s-hours', 'Horário de atendimento', hours),
-        h('div', { class: 'full' }, f('s-msg', 'Mensagem inicial no WhatsApp', msg)))),
-    h('div', { class: 'form-section' }, h('h3', {}, 'Servidor de acesso'),
-      f('s-server', 'Endereço do servidor', server, 'Pode ser o endereço base (ex.: https://ojmc546.top) ou o link completo do get.php. O app Wapp TV usa automaticamente só o endereço base deste campo. Se o servidor cair, troque aqui e todos os apps passam a usar o novo — sem reinstalar. Vazio = o app usa o servidor de reserva embutido.'),
-      diagBox),
-    h('div', { class: 'form-section' }, h('h3', {}, 'Aplicativo do cliente'),
-      h('p', { class: 'muted' }, 'Estes valores são lidos pelo app ao abrir, pelo endereço ', h('code', {}, cfgUrl), '. Trocar aqui atualiza todos os apps na hora, sem republicar na loja. O nome "Wapp TV" é fixo no app.'),
-      h('div', { class: 'form-grid two' },
-        f('s-createurl', 'Botão "Criar conta" (link de pagamento)', createUrl, 'Abre quando o cliente toca em "Criar conta".'),
-        f('s-renewurl', 'Botão "Renovar conta" (área do cliente)', renewUrl2, 'Abre quando o cliente toca em "Renovar conta".'),
-        f('s-siteapp', 'Botão "Nosso site"', siteApp, 'Abre nas Configurações do app, em "Nosso site".')),
-      h('p', { class: 'muted' }, 'O botão "Ajuda" do app usa o WhatsApp do suporte configurado acima.')),
+        field('s-company', 'Nome da empresa', company, 'Aparece no topo da área do cliente.'),
+        field('s-wa', 'WhatsApp do suporte (com DDI)', wa, 'Usado nos botões de WhatsApp do portal e do app.'),
+        field('s-hours', 'Horário de atendimento', hours),
+        h('div', { class: 'full' }, field('s-msg', 'Mensagem inicial no WhatsApp', msg)))),
     h('div', { class: 'form-section' }, h('h3', {}, 'Permissões do cliente'),
       h('label', { class: 'check', for: 'allow-pwd' }, allowPwd, 'Permitir que o cliente troque a própria senha'),
       h('p', { class: 'muted' }, 'É a mesma senha usada nos aplicativos. O cliente sempre pode alterar nome, e-mail e WhatsApp.'),
       h('label', { class: 'check', for: 'allow-pkg' }, allowPkg, 'Permitir que o cliente troque o próprio pacote'),
-      h('p', { class: 'muted' }, 'O cliente escolhe o pacote pelo nome (ex.: "Brasil (+18)") e o sistema muda IPTV e P2P de uma vez. Use com cuidado: a troca vale na hora.')),
-    h('div', { class: 'form-section' }, h('h3', {}, 'Indicação (indique e ganhe)'),
-      f('s-refpct', 'Desconto do código de indicação (%)', refPct, 'Desconto que o código de um cliente dá para quem usa (novo assinante). Vale só para planos de 1 mês (30 dias) ou mais.')),
+      h('p', { class: 'muted' }, 'O cliente escolhe o pacote pelo nome e o sistema muda IPTV e P2P de uma vez. Use com cuidado: a troca vale na hora.')),
     h('div', { class: 'form-section' }, h('h3', {}, 'Perguntas frequentes'), faqList,
       h('button', { type: 'button', class: 'btn btn-sm', onclick: () => addFaq() }, icon('plus', 16), 'Adicionar pergunta')),
     h('div', { class: 'form-actions' }, save));
-
   form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    save.disabled = true;
+    e.preventDefault(); save.disabled = true;
     try {
       await put('/settings', {
         company_name: company.value.trim(), support_whatsapp: wa.value.trim(), support_hours: hours.value.trim(),
-        whatsapp_message: msg.value.trim(), server_url: server.value.trim(), allow_client_password_change: allowPwd.checked, allow_client_package_change: allowPkg.checked,
-        referral_discount_percent: Number(refPct.value) || 0,
-        renew_url: createUrl.value.trim(), site_url: renewUrl2.value.trim(), app_site_url: siteApp.value.trim(),
+        whatsapp_message: msg.value.trim(), allow_client_password_change: allowPwd.checked, allow_client_package_change: allowPkg.checked,
         faq: [...faqList.children].map((x) => x._get()).filter((x) => x.q && x.a),
       });
-      toast('Configurações salvas.');
+      toast('Portal do cliente salvo.');
     } catch (ex) { toast(ex.message, 'err'); } finally { save.disabled = false; }
   });
+
+  return h('div', {},
+    h('div', { class: 'page-head' }, h('h1', {}, 'Portal do cliente')),
+    h('p', { class: 'muted' }, 'Configura a área do cliente (login na web). Os aplicativos recomendados e as logos ficam em "Apps do portal".'),
+    form);
+}
+
+// ---------- Aplicativo Wapp TV (app do celular) ----------
+export async function renderAppConfig() {
+  const { settings: s } = await get('/settings');
+  const server = h('input', { class: 'input', type: 'url', value: s.server_url || '', maxlength: 500, placeholder: 'http://seu-servidor:8080/get.php?username=USUARIO&password=SENHA&type=m3u_plus' });
+  const createUrl = h('input', { class: 'input', type: 'url', value: s.renew_url || '', maxlength: 500, placeholder: 'https://seusite.com.br/pagamento' });
+  const renewUrl2 = h('input', { class: 'input', type: 'url', value: s.site_url || '', maxlength: 500, placeholder: 'https://seupainel.com.br' });
+  const siteApp = h('input', { class: 'input', type: 'url', value: s.app_site_url || '', maxlength: 500, placeholder: 'https://seusite.com.br' });
+  const cfgUrl = `${location.origin}/app-config.json`;
+
+  const save = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Salvar');
+  const form = h('form', { class: 'panel' },
+    h('div', { class: 'form-section' }, h('h3', {}, 'Servidor de acesso'),
+      field('s-server', 'Endereço do servidor', server, 'Pode ser o endereço base (ex.: https://ojmc546.top) ou o link completo do get.php. O app usa automaticamente só o endereço base. Se o servidor cair, troque aqui e todos os apps passam a usar o novo — sem reinstalar.'),
+      buildDiag(server)),
+    h('div', { class: 'form-section' }, h('h3', {}, 'Botões e links do app'),
+      h('p', { class: 'muted' }, 'Lidos pelo app ao abrir, pelo endereço ', h('code', {}, cfgUrl), '. Trocar aqui atualiza todos os apps na hora, sem republicar na loja. O nome "Wapp TV" é fixo no app.'),
+      h('div', { class: 'form-grid two' },
+        field('s-createurl', 'Botão "Criar conta" (link de pagamento)', createUrl, 'Abre quando o cliente toca em "Criar conta".'),
+        field('s-renewurl', 'Botão "Renovar conta"', renewUrl2, 'Abre quando o cliente toca em "Renovar conta".'),
+        field('s-siteapp', 'Botão "Nosso site"', siteApp, 'Abre nas Configurações do app, em "Nosso site".')),
+      h('p', { class: 'muted' }, 'O botão "Ajuda" do app usa o WhatsApp do suporte (configurado em "Portal do cliente").')),
+    h('div', { class: 'form-actions' }, save));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault(); save.disabled = true;
+    try {
+      await put('/settings', {
+        server_url: server.value.trim(), renew_url: createUrl.value.trim(), site_url: renewUrl2.value.trim(), app_site_url: siteApp.value.trim(),
+      });
+      toast('Aplicativo Wapp TV salvo.');
+    } catch (ex) { toast(ex.message, 'err'); } finally { save.disabled = false; }
+  });
+
+  return h('div', {},
+    h('div', { class: 'page-head' }, h('h1', {}, 'Aplicativo Wapp TV')),
+    h('p', { class: 'muted' }, 'Configurações lidas pelo aplicativo de celular/TV.'),
+    form);
+}
+
+// ---------- Sistema: conexão com a API + senha do painel ----------
+export async function renderSettings() {
+  const { api: apiCfg } = await get('/settings');
 
   const cur = h('input', { class: 'input', type: 'password', autocomplete: 'current-password', required: true });
   const next = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', minlength: 10, required: true });
@@ -115,27 +143,23 @@ export async function renderSettings() {
   const pwBtn = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Alterar senha');
   const pwForm = h('form', { class: 'panel' },
     h('div', { class: 'form-section' }, h('h3', {}, 'Senha do painel'),
-      h('div', { class: 'form-grid' }, f('p-cur', 'Senha atual', cur), f('p-new', 'Nova senha', next, 'Mínimo de 10 caracteres.'), f('p-conf', 'Repita a nova senha', conf))),
+      h('div', { class: 'form-grid' }, field('p-cur', 'Senha atual', cur), field('p-new', 'Nova senha', next, 'Mínimo de 10 caracteres.'), field('p-conf', 'Repita a nova senha', conf))),
     h('div', { class: 'form-actions' }, pwBtn));
   pwForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (next.value !== conf.value) return toast('As senhas novas não conferem.', 'err');
     pwBtn.disabled = true;
-    try {
-      await post('/auth/password', { current: cur.value, next: next.value });
-      pwForm.reset();
-      toast('Senha alterada.');
-    } catch (ex) { toast(ex.message, 'err'); } finally { pwBtn.disabled = false; }
+    try { await post('/auth/password', { current: cur.value, next: next.value }); pwForm.reset(); toast('Senha alterada.'); }
+    catch (ex) { toast(ex.message, 'err'); } finally { pwBtn.disabled = false; }
   });
 
   return h('div', {},
-    h('div', { class: 'page-head' }, h('h1', {}, 'Configurações')),
-    h('div', { class: 'grid grid-main' }, h('div', { class: 'grid' }, apiPanel(apiCfg, f), form), h('div', {}, pwForm)));
+    h('div', { class: 'page-head' }, h('h1', {}, 'Configurações do sistema')),
+    h('div', { class: 'grid grid-main' }, apiPanel(apiCfg), h('div', {}, pwForm)));
 }
 
-// Conexão com a API do fornecedor. A chave é gravada no servidor e nunca volta
-// para o navegador: depois de salva, aparece mascarada.
-function apiPanel(c, f) {
+// Conexão com a API do fornecedor.
+function apiPanel(c) {
   const base = h('input', { class: 'input', type: 'url', value: c.base_url || '', placeholder: 'https://mcapi.knewcms.com:2087', maxlength: 300 });
   const mode = h('select', { class: 'input' },
     h('option', { value: 'api_key_header' }, 'API Key no cabeçalho x-api-key (recomendada)'),
@@ -145,8 +169,8 @@ function apiPanel(c, f) {
   const key = h('input', { class: 'input', type: 'password', autocomplete: 'off', placeholder: c.has_api_key ? `Salva: ${c.api_key_masked} — digite só para trocar` : 'wz_...' });
   const user = h('input', { class: 'input', value: c.username || '', autocomplete: 'off', maxlength: 120 });
   const pass = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: c.has_password ? 'Salva — digite só para trocar' : '' });
-  const jwtBox = h('div', { class: 'form-grid two' }, f('a-user', 'Usuário da API', user), f('a-pass', 'Senha da API', pass));
-  const keyBox = h('div', {}, f('a-key', 'API Key', key, 'Gere uma chave nova no painel do fornecedor. Ela fica guardada só no servidor.'));
+  const jwtBox = h('div', { class: 'form-grid two' }, field('a-user', 'Usuário da API', user), field('a-pass', 'Senha da API', pass));
+  const keyBox = h('div', {}, field('a-key', 'API Key', key, 'Gere uma chave nova no painel do fornecedor. Ela fica guardada só no servidor.'));
   const sync = () => { jwtBox.hidden = mode.value !== 'jwt'; keyBox.hidden = mode.value === 'jwt'; };
   mode.addEventListener('change', sync); sync();
   const status = h('p', { class: c.configured ? 'muted' : 'note-box' }, c.configured ? 'Conexão configurada.' : 'A conexão com a API ainda não está configurada.');
@@ -156,14 +180,13 @@ function apiPanel(c, f) {
   const form = h('form', { class: 'panel' },
     h('div', { class: 'form-section' }, h('h3', {}, 'Conexão com a API do fornecedor'), status,
       h('div', { class: 'form-grid' },
-        f('a-base', 'URL base da API', base),
-        f('a-mode', 'Forma de autenticação', mode, 'A documentação confirma: a chave no cabeçalho x-api-key funciona em todos os endpoints. Deixe nesta opção; só troque se o teste de conexão pedir.'),
+        field('a-base', 'URL base da API', base),
+        field('a-mode', 'Forma de autenticação', mode, 'A chave no cabeçalho x-api-key funciona em todos os endpoints. Deixe nesta opção; só troque se o teste pedir.'),
         keyBox, jwtBox),
       result),
     h('div', { class: 'form-actions' }, test, save));
   form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    save.disabled = true;
+    e.preventDefault(); save.disabled = true;
     try {
       const body = { base_url: base.value.trim(), auth_mode: mode.value, username: user.value.trim() };
       if (key.value.trim()) body.api_key = key.value.trim();
@@ -177,8 +200,7 @@ function apiPanel(c, f) {
     } catch (ex) { toast(ex.message, 'err'); } finally { save.disabled = false; }
   });
   test.addEventListener('click', async () => {
-    test.disabled = true;
-    result.className = 'muted'; result.textContent = 'Testando…';
+    test.disabled = true; result.className = 'muted'; result.textContent = 'Testando…';
     try {
       const r = await post('/settings/api/test');
       result.className = r.ok ? 'note-box' : 'error-box';

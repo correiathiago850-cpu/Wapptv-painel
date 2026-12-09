@@ -17,7 +17,7 @@ import { renderAutoMessages } from './views/auto-messages.js';
 import { renderCoupons } from './views/coupons.js';
 import { renderReferrals } from './views/referrals.js';
 import { renderPortalApps } from './views/portal-apps.js';
-import { renderSettings } from './views/settings.js';
+import { renderSettings, renderPortalConfig, renderAppConfig } from './views/settings.js';
 import { renderResellers } from './views/resellers.js';
 import { renderMigrations } from './views/migrations.js';
 
@@ -33,22 +33,31 @@ function wappMark(px = 24) {
 }
 
 const NAV = [
+  { section: 'Geral' },
   { href: '#/', label: 'Visão geral', icon: 'dashboard', match: /^\/$/ },
+  { section: 'Clientes' },
   { href: '#/clientes', label: 'Clientes', icon: 'users', match: /^\/clientes(?!\/novo)/ },
   { href: '#/clientes/novo', label: 'Novo cliente', icon: 'userPlus', match: /^\/clientes\/novo/ },
   { href: '#/testes', label: 'Contas de teste', icon: 'flask', match: /^\/testes/ },
   { href: '#/clientes?view=expiring7', label: 'Vencimentos', icon: 'calendar', match: /^\/vencimentos/ },
   { href: '#/pagamentos', label: 'Pagamentos', icon: 'wallet', match: /^\/pagamentos/ },
   { href: '#/suporte', label: 'Suporte', icon: 'chat', match: /^\/suporte/, badge: 'tickets' },
-  { href: '#/promocoes', label: 'Promoções', icon: 'megaphone', match: /^\/promocoes/ },
-  { href: '#/mensagens-automaticas', label: 'Mensagens automáticas', icon: 'bell', match: /^\/mensagens-automaticas/ },
   { href: '#/historico', label: 'Histórico', icon: 'history', match: /^\/historico/ },
-  { href: '#/revendedores', label: 'Revendedores', icon: 'users', match: /^\/revendedores/ },
-  { href: '#/migracao', label: 'Migração em lote', icon: 'refresh', match: /^\/migracao/ },
+  { section: 'Checkout e vendas' },
   { href: '#/planos-venda', label: 'Planos de venda', icon: 'tag', match: /^\/planos-venda/ },
   { href: '#/cupons', label: 'Cupons', icon: 'ticket', match: /^\/cupons/ },
   { href: '#/indicacoes', label: 'Indicações', icon: 'userPlus', match: /^\/indicacoes/ },
+  { section: 'Portal do cliente' },
   { href: '#/apps-portal', label: 'Apps do portal', icon: 'tv', match: /^\/apps-portal/ },
+  { href: '#/portal', label: 'Ajustes do portal', icon: 'settings', match: /^\/portal$/ },
+  { section: 'Aplicativo Wapp TV' },
+  { href: '#/app-wapptv', label: 'Aplicativo Wapp TV', icon: 'tv', match: /^\/app-wapptv/ },
+  { section: 'Mensagens' },
+  { href: '#/promocoes', label: 'Promoções', icon: 'megaphone', match: /^\/promocoes/ },
+  { href: '#/mensagens-automaticas', label: 'Mensagens automáticas', icon: 'bell', match: /^\/mensagens-automaticas/ },
+  { section: 'Sistema' },
+  { href: '#/revendedores', label: 'Revendedores', icon: 'users', match: /^\/revendedores/ },
+  { href: '#/migracao', label: 'Migração em lote', icon: 'refresh', match: /^\/migracao/ },
   { href: '#/planos', label: 'Planos e pacotes', icon: 'layers', match: /^\/planos$/ },
   { href: '#/configuracoes', label: 'Configurações', icon: 'settings', match: /^\/configuracoes/ },
 ];
@@ -67,6 +76,8 @@ const ROUTES = [
   [/^\/cupons$/, renderCoupons],
   [/^\/indicacoes$/, renderReferrals],
   [/^\/apps-portal$/, renderPortalApps],
+  [/^\/portal$/, renderPortalConfig],
+  [/^\/app-wapptv$/, renderAppConfig],
   [/^\/promocoes$/, renderMessages],
   [/^\/mensagens-automaticas$/, renderAutoMessages],
   [/^\/planos$/, renderCatalog],
@@ -91,14 +102,16 @@ function buildShell() {
     scrim.classList.toggle('hidden', !open);
   };
   const nav = h('nav', { class: 'nav', 'aria-label': 'Menu principal' });
-  const links = NAV.map((n) => {
+  const links = [];
+  for (const n of NAV) {
+    if (n.section) { nav.append(h('div', { class: 'nav-section' }, n.section)); continue; }
     const badge = n.badge ? h('span', { class: 'badge hidden', id: `badge-${n.badge}` }) : null;
     const a = h('a', { href: n.href, onclick: () => toggleMenu(false) }, icon(n.icon), n.label, badge);
     a._match = n.match;
     a._href = n.href;
     nav.append(a);
-    return a;
-  });
+    links.push(a);
+  }
   sidebar.append(
     h('div', { class: 'brand' }, h('span', { class: 'brand-mark' }, wappMark(24)), h('span', { id: 'brand-name' }, state.company)),
     nav,
