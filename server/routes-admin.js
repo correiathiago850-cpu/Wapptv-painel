@@ -374,10 +374,12 @@ export const adminRoutes = {
   'GET /portal-apps': () => ({ items: appSettings().portal_apps || [] }),
   'PUT /portal-apps': (ctx) => {
     const list = Array.isArray(ctx.body?.items) ? ctx.body.items : [];
+    const okLogo = (s) => { const v = String(s || ''); return /^data:image\/(png|jpeg|jpg|webp|gif);base64,/.test(v) && v.length < 200000 ? v : ''; };
     const items = list.slice(0, 40).map((x) => ({
       name: str(x.name, 80, 'Nome') || '',
       description: str(x.description, 2000, 'Explicação') || '',
       tvs: str(x.tvs, 200, 'TVs') || '',
+      logo: okLogo(x.logo),
     })).filter((x) => x.name);
     const next = { ...appSettings(), portal_apps: items };
     setSetting('app', next);

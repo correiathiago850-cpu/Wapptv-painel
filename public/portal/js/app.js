@@ -318,7 +318,8 @@ async function pageApps() {
         g.description ? h('p', { style: 'margin:0;white-space:pre-wrap' }, g.description) : null,
         g.tvs ? h('p', { class: 'guide-tvs' }, h('strong', {}, 'Funciona em: '), g.tvs) : null);
       const head = h('button', { class: 'guide-head', type: 'button' },
-        icon('tv', 18), h('span', { class: 'grow' }, g.name), icon('chevron', 16));
+        g.logo ? h('img', { class: 'guide-logo', src: g.logo, alt: '' }) : icon('tv', 18),
+        h('span', { class: 'grow' }, g.name), icon('chevron', 16));
       head.onclick = () => { body.hidden = !body.hidden; head.classList.toggle('open', !body.hidden); };
       return h('div', { class: 'guide-item' }, head, body);
     }))
