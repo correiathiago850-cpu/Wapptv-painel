@@ -35,10 +35,17 @@ export async function mpFetch(path, { method = 'GET', body, token, idempotencyKe
   return j;
 }
 
-// Testa se a chave funciona: faz uma chamada leve e só de leitura.
+// Testa se a chave funciona e DESCOBRE se o token é de TESTE ou de PRODUÇÃO.
+// A diferença (live_mode) sai ao criar uma preferência descartável (não cobra nada).
 export async function testConnection(token) {
   const pm = await mpFetch('/v1/payment_methods', { token });
-  return { ok: Array.isArray(pm) && pm.length > 0, methods: Array.isArray(pm) ? pm.length : 0 };
+  let liveMode = null; let account = null;
+  try { const me = await mpFetch('/users/me', { token }); account = me.nickname || me.email || String(me.id || ''); } catch { /* opcional */ }
+  try {
+    const pref = await mpFetch('/checkout/preferences', { method: 'POST', token, body: { items: [{ title: 'teste de conexao', quantity: 1, unit_price: 1, currency_id: 'BRL' }] } });
+    if (typeof pref.live_mode === 'boolean') liveMode = pref.live_mode;
+  } catch { /* se não der, segue sem o modo */ }
+  return { ok: Array.isArray(pm) && pm.length > 0, methods: Array.isArray(pm) ? pm.length : 0, liveMode, account };
 }
 
 // Cria uma preferência de Checkout Pro (a tela hospedada do Mercado Pago, com

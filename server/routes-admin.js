@@ -904,9 +904,15 @@ export const adminRoutes = {
   },
   // Testa, a partir do servidor, se a chave do Mercado Pago salva funciona.
   'POST /settings/mp/test': async (ctx) => {
-    void ctx;
-    try { const r = await mpTestConnection(); return { ok: true, methods: r.methods }; }
-    catch (e) { return { ok: false, error: e.message, status: e.status || 0 }; }
+    const savedMode = (getSetting('mp', {}) || {}).mode || 'test';
+    try {
+      const r = await mpTestConnection();
+      // tokenMode: o que o Mercado Pago diz (live_mode true = produção). mismatch:
+      // o token não bate com o modo escolhido no painel (causa comum de erro).
+      const tokenMode = r.liveMode === true ? 'prod' : r.liveMode === false ? 'test' : null;
+      const mismatch = tokenMode && tokenMode !== savedMode;
+      return { ok: true, methods: r.methods, account: r.account, tokenMode, savedMode, mismatch };
+    } catch (e) { return { ok: false, error: e.message, status: e.status || 0 }; }
   },
   // Conexão com a API: grava no servidor; a chave nunca volta para o navegador.
   'PUT /settings/api': (ctx) => {

@@ -66,8 +66,17 @@ export async function renderCheckoutConfig() {
     mpTestResult.replaceChildren(h('p', { class: 'muted' }, 'Testando a conexão com o Mercado Pago…'));
     try {
       const r = await post('/settings/mp/test', {});
-      if (r.ok) mpTestResult.replaceChildren(h('div', { class: 'note-box' }, `✅ Conexão OK! O Mercado Pago aceitou a chave (${r.methods} formas de pagamento disponíveis). Já dá para seguir para a cobrança.`));
-      else mpTestResult.replaceChildren(h('div', { class: 'error-box' }, `❌ A chave não funcionou: ${r.error || 'erro desconhecido'}. Confira se colou o Access Token certo (e salvou) e se o modo (teste/produção) combina com a chave.`));
+      if (!r.ok) { mpTestResult.replaceChildren(h('div', { class: 'error-box' }, `❌ A chave não funcionou: ${r.error || 'erro desconhecido'}. Confira se colou o Access Token certo e salvou.`)); return; }
+      const tipo = r.tokenMode === 'prod' ? 'PRODUÇÃO (cobrança real)' : r.tokenMode === 'test' ? 'TESTE' : 'desconhecido';
+      const conta = r.account ? ` · conta: ${r.account}` : '';
+      if (r.mismatch) {
+        const certo = r.tokenMode === 'prod' ? 'Produção' : 'Teste';
+        mpTestResult.replaceChildren(h('div', { class: 'error-box' },
+          `⚠️ Atenção: o Access Token guardado é de ${tipo}, mas o Modo está em "${r.savedMode === 'prod' ? 'Produção' : 'Teste'}". É isso que causa o erro "Unauthorized use of live credentials". `,
+          h('strong', {}, `Solução: mude o Modo para "${certo}" OU cole o Access Token do ambiente certo (apague o campo e cole de novo).`)));
+      } else {
+        mpTestResult.replaceChildren(h('div', { class: 'note-box' }, `✅ Conexão OK! Token de ${tipo}${conta}. ${r.methods} formas de pagamento disponíveis. Tudo certo para seguir.`));
+      }
     } catch (e) { mpTestResult.replaceChildren(h('div', { class: 'error-box' }, e.message)); } finally { testMp.disabled = false; }
   } }, icon('signal', 18), 'Testar conexão');
 
