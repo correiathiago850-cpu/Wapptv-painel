@@ -82,7 +82,7 @@ export async function renderPortalConfig() {
       h('p', { class: 'muted' }, 'O cliente escolhe o pacote pelo nome e o sistema muda IPTV e P2P de uma vez. Use com cuidado: a troca vale na hora.')),
     h('div', { class: 'form-section' }, h('h3', {}, 'Mensagem de boas-vindas (ao assinar)'),
       h('label', { class: 'check', for: 'wc-on' }, wcOn, 'Enviar uma mensagem de boas-vindas quando o cliente assinar'),
-      h('p', { class: 'muted' }, 'O envio automático entra quando você ligar o e-mail e/ou o WhatsApp. Variáveis: {nome} {usuario} {senha} {portal}.'),
+      h('p', { class: 'muted' }, 'O envio automático entra quando você ligar o e-mail e/ou o WhatsApp. Variáveis: {nome} {usuario} {senha} {plano} {ativacao} {portal} {renovar}. (A {senha} só existe aqui, na mensagem de boas-vindas da compra.)'),
       field('wc-msg', 'Mensagem', wcMsg),
       h('div', { class: 'btn-row' },
         h('label', { class: 'check', for: 'wc-wa' }, wcWa, 'Enviar por WhatsApp'),

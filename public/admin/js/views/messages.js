@@ -14,15 +14,34 @@ const SEGMENTS = [
 const DEFAULT_MSG = 'Olá {nome}! Tudo bem? Sua assinatura Wapp TV está prestes a vencer. Renove agora e não fique sem seus canais e filmes. Qualquer dúvida, é só chamar! 📺';
 const onlyDigits = (s) => String(s || '').replace(/\D/g, '');
 const firstName = (n) => String(n || '').trim().split(' ')[0] || 'cliente';
-const fill = (tpl, c) => tpl
+// Tempo restante em formato amigável a partir dos dias (ex.: "1 mês e 3 dias").
+const restante = (days) => {
+  if (days == null) return '';
+  const d = Math.abs(days);
+  if (d >= 30) { const m = Math.floor(d / 30); const r = d % 30; return `${m} ${m > 1 ? 'meses' : 'mês'}${r ? ` e ${r} ${r > 1 ? 'dias' : 'dia'}` : ''}`; }
+  return `${d} ${d > 1 ? 'dias' : 'dia'}`;
+};
+const fill = (tpl, c, links = {}) => tpl
   .replace(/\{nome\}/g, firstName(c.name))
   .replace(/\{dias\}/g, c.daysLeft == null ? '' : String(Math.abs(c.daysLeft)))
-  .replace(/\{data\}/g, c.expDate ? fmtDate(c.expDate) : '')
+  .replace(/\{restante\}/g, restante(c.daysLeft))
+  .replace(/\{(data|vencimento|expiracao|expiração)\}/g, c.expDate ? fmtDate(c.expDate) : '')
+  .replace(/\{(ativacao|ativação)\}/g, c.createdAt ? fmtDate(c.createdAt) : '')
   .replace(/\{plano\}/g, c.planName || 'Pacote Wapp TV')
-  .replace(/\{usuario\}/g, c.username || '');
+  .replace(/\{usuario\}/g, c.username || '')
+  .replace(/\{(portal|area)\}/g, links.portal || '')
+  .replace(/\{(renovar|link)\}/g, links.renovar || links.portal || '');
 
 export async function renderMessages() {
   const wrap = h('div', { class: 'view' });
+
+  // Links usados nas variáveis {portal} (área do cliente) e {renovar} (pagamento).
+  const links = { portal: `${location.origin}/`, renovar: `${location.origin}/` };
+  try {
+    const s = (await get('/settings')).settings || {};
+    links.portal = s.site_url || `${location.origin}/`;
+    links.renovar = s.renew_url || s.site_url || `${location.origin}/`;
+  } catch { /* usa os padrões */ }
 
   const seg = h('select', { class: 'input' }, SEGMENTS.map(([v, l]) => h('option', { value: v }, l)));
   seg.value = 'expired';
@@ -57,7 +76,7 @@ export async function renderMessages() {
 
     const rows = data.items.map((c) => {
       const waNum = onlyDigits(c.whatsapp);
-      const waHref = waNum ? `https://wa.me/${waNum}?text=${encodeURIComponent(fill(msg.value, c))}` : null;
+      const waHref = waNum ? `https://wa.me/${waNum}?text=${encodeURIComponent(fill(msg.value, c, links))}` : null;
       return h('div', { class: 'msg-row' },
         h('div', { class: 'msg-who' },
           h('strong', {}, c.name), h('span', { class: 'muted' }, c.whatsapp || 'sem WhatsApp'),
@@ -82,7 +101,7 @@ export async function renderMessages() {
       h('div', { class: 'field' }, h('label', {}, 'Grupo de clientes'), seg),
       dateRow,
       h('div', { class: 'field' }, h('label', {}, 'Mensagem'), msg,
-        h('span', { class: 'hint' }, 'Variáveis: {nome} · {dias} (para vencer/vencidos) · {data} (vencimento) · {plano} · {usuario}.')),
+        h('span', { class: 'hint' }, 'Variáveis: {nome} · {dias} · {restante} (ex.: “1 mês e 3 dias”) · {data} (vencimento) · {ativacao} · {plano} · {usuario} · {portal} (área do cliente) · {renovar} (link de renovação).')),
       h('div', { class: 'btn-row' }, h('button', { class: 'btn btn-primary', onclick: load }, icon('megaphone', 18), 'Carregar clientes'))),
     result);
 

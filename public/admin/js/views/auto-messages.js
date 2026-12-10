@@ -58,7 +58,7 @@ export async function renderAutoMessages() {
   wrap.replaceChildren(h('div', { class: 'form-grid' },
     h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Mensagens automáticas'),
       h('p', { class: 'muted' }, 'Régua que avisa o cliente perto de vencer e depois de vencer. Edite os textos; o envio por e-mail/WhatsApp é ligado em seguida.'))),
-    h('div', { class: 'note-box' }, 'Variáveis: {nome} · {dias} (para vencer/vencidos) · {data} (vencimento) · {plano} · {usuario}. O envio automático por e-mail e WhatsApp entra depois (serviço de e-mail e número reserva) — aí as variáveis são preenchidas no envio.'),
+    h('div', { class: 'note-box' }, 'Variáveis: {nome} · {dias} · {restante} · {data} (vencimento) · {ativacao} · {plano} · {usuario} · {portal} · {renovar}. O envio automático por e-mail e WhatsApp entra depois (serviço de e-mail e número reserva) — aí as variáveis são preenchidas no envio.'),
     h('div', { class: 'panel panel-pad form-grid' },
       h('h3', {}, 'Envio'),
       h('div', { class: 'two-col' },
