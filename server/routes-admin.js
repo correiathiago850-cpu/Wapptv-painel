@@ -568,6 +568,32 @@ export const adminRoutes = {
   },
 
   // PATCH /lines/{id} {status:0|1} — documentado
+  // Ações em massa: aplica a mesma ação a vários clientes de uma vez.
+  'POST /customers/bulk': async (ctx) => {
+    const b = ctx.body || {};
+    const ids = Array.isArray(b.ids) ? [...new Set(b.ids.map(Number).filter(Boolean))] : [];
+    const action = String(b.action || '');
+    if (!ids.length) fail(400, 'Nenhum cliente selecionado.');
+    if (ids.length > 100) fail(400, 'Selecione no máximo 100 clientes por vez.');
+    if (!['extend', 'bonus48h', 'block', 'unblock'].includes(action)) fail(400, 'Ação inválida.');
+    const per = action === 'extend' ? period(b) : null;
+    const results = [];
+    for (const id of ids) {
+      try {
+        const l = cachedLine(id);
+        if (!l) { results.push({ id, ok: false, error: 'não encontrado' }); continue; }
+        if (action === 'block') { await call(ctx, { action: 'customer.block', line: l, method: 'PATCH', path: `/lines/${l.id}`, body: { status: 0 } }); patchCachedLine(l.id, { status: 0 }); }
+        else if (action === 'unblock') { await call(ctx, { action: 'customer.unblock', line: l, method: 'PATCH', path: `/lines/${l.id}`, body: { status: 1 } }); patchCachedLine(l.id, { status: 1 }); }
+        else if (action === 'bonus48h') { const r = await call(ctx, { action: 'customer.bonus48h', line: l, method: 'PATCH', path: `/lines/48-add/${l.id}` }); absorbLine(r.data); }
+        else if (action === 'extend') { const r = await call(ctx, { action: 'customer.extend', line: l, method: 'PATCH', path: `/lines/v2/extend/${l.id}`, body: per, detail: per.days ? `${per.days} dia(s)` : `${per.months} mês(es)` }); absorbLine(r.data); }
+        results.push({ id, ok: true });
+      } catch (e) { results.push({ id, ok: false, error: e.message }); }
+    }
+    if (['extend', 'bonus48h'].includes(action)) await syncLines({ force: true }).catch(() => {});
+    const ok = results.filter((r) => r.ok).length;
+    return { total: ids.length, ok, failed: ids.length - ok, results };
+  },
+
   'POST /customers/:id/block': async (ctx) => {
     const l = await lineOr404(ctx.params.id);
     await call(ctx, { action: 'customer.block', line: l, method: 'PATCH', path: `/lines/${l.id}`, body: { status: 0 } });

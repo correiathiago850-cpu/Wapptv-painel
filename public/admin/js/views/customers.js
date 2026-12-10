@@ -82,6 +82,41 @@ export async function renderCustomers({ query, navigate }) {
     c.whatsapp ? { label: 'Abrir WhatsApp', icon: 'whatsapp', onClick: () => waOpen(c) } : null,
   ], { label: `Ações de ${displayName(c)}` });
 
+  // ---------- Seleção e ações em massa ----------
+  const selected = new Set();
+  const checks = [];
+  const bar = h('div', { class: 'bulk-bar', hidden: true });
+  const clearSel = () => { selected.clear(); checks.forEach((x) => { x.cb.checked = false; }); if (selectAll) selectAll.checked = false; updateBar(); };
+  const bulkRun = async (action, extra = {}) => {
+    const ids = [...selected];
+    if (!ids.length) return;
+    try {
+      const r = await post('/customers/bulk', { ids, action, ...extra });
+      toast(`${r.ok} de ${r.total} aplicado(s)${r.failed ? ` · ${r.failed} falhou(aram)` : ''}.`, r.failed ? 'err' : undefined);
+      reload();
+    } catch (e) { toast(e.message, 'err'); }
+  };
+  const bulkRenew = () => formModal(`Renovar ${selected.size} cliente(s)`, periodFields(), {
+    submitLabel: 'Renovar todos', note: 'Estende o acesso de cada cliente selecionado. Usa créditos da sua conta no fornecedor (um por cliente).',
+    onSubmit: async (v, m) => { m.close(); await bulkRun('extend', periodFrom(v)); },
+  });
+  const bulkBonus = async () => { if (await confirmModal('+ 48 horas', `Adicionar 48 horas a ${selected.size} cliente(s)?`, { confirmLabel: 'Adicionar 48 horas' })) bulkRun('bonus48h'); };
+  const bulkBlock = async () => { if (await confirmModal('Bloquear', `Bloquear ${selected.size} cliente(s)? Eles perdem o acesso na hora (o vencimento não muda).`, { confirmLabel: 'Bloquear', danger: true })) bulkRun('block'); };
+  const bulkUnblock = async () => { if (await confirmModal('Desbloquear', `Desbloquear ${selected.size} cliente(s)?`, { confirmLabel: 'Desbloquear' })) bulkRun('unblock'); };
+  function updateBar() {
+    bar.hidden = selected.size === 0;
+    bar.replaceChildren(
+      h('strong', {}, `${selected.size} selecionado(s)`),
+      h('div', { class: 'spacer' }),
+      h('button', { class: 'btn btn-sm', type: 'button', onclick: bulkRenew }, icon('refresh', 16), 'Renovar'),
+      h('button', { class: 'btn btn-sm', type: 'button', onclick: bulkBonus }, '+ 48h'),
+      h('button', { class: 'btn btn-sm', type: 'button', onclick: bulkBlock }, 'Bloquear'),
+      h('button', { class: 'btn btn-sm', type: 'button', onclick: bulkUnblock }, 'Desbloquear'),
+      h('button', { class: 'btn btn-sm btn-ghost', type: 'button', onclick: clearSel }, 'Limpar'));
+  }
+  const selectAll = h('input', { type: 'checkbox', 'aria-label': 'Selecionar todos desta página' });
+  selectAll.onchange = () => { checks.forEach((x) => { x.cb.checked = selectAll.checked; if (selectAll.checked) selected.add(x.id); else selected.delete(x.id); }); updateBar(); };
+
   // ---------- Busca, filtros e ordenação ----------
   const search = h('input', { class: 'input', type: 'search', placeholder: 'Buscar por nome, usuário, WhatsApp ou ID', 'aria-label': 'Buscar clientes', value: query.q || '' });
   search.addEventListener('input', debounce(() => go({ q: search.value.trim() }), 500));
@@ -101,8 +136,12 @@ export async function renderCustomers({ query, navigate }) {
   const title = view.startsWith('expiring') ? 'Vencimentos' : 'Clientes';
   const list = data.items.length
     ? h('div', { class: 'rows cards' },
-      data.items.map((c) =>
-        h('div', { class: 'row customer card-row' },
+      data.items.map((c) => {
+        const cb = h('input', { type: 'checkbox', class: 'row-check', 'aria-label': `Selecionar ${displayName(c)}` });
+        cb.onchange = () => { if (cb.checked) selected.add(c.id); else selected.delete(c.id); selectAll.checked = selected.size === checks.length && checks.length > 0; updateBar(); };
+        checks.push({ cb, id: c.id });
+        return h('div', { class: 'row customer card-row' },
+          cb,
           h('a', { class: 'row-main', href: `#/clientes/${c.id}` },
             h('div', { class: 'who' },
               h('strong', {}, displayName(c)),
@@ -110,7 +149,8 @@ export async function renderCustomers({ query, navigate }) {
             h('span', { class: 'plan' }, c.planName || '—'),
             meter(c),
             h('span', { class: 'sit' }, pill(c.situation))),
-          menuFor(c))))
+          menuFor(c));
+      }))
     : empty(query.q ? `Nenhum cliente encontrado para "${query.q}".` : 'Nenhum cliente nesta lista.',
       view === 'all' && !query.q ? h('a', { class: 'btn btn-primary', href: '#/clientes/novo' }, icon('plus'), 'Cadastrar cliente') : null);
 
@@ -124,6 +164,8 @@ export async function renderCustomers({ query, navigate }) {
       h('div', { class: 'search' }, icon('search', 18), search),
       filterBtn, plan, order),
     query.q ? h('p', { class: 'muted' }, 'A busca procura usuário, WhatsApp, observações e ID (dados lidos da API) e nome e e-mail (base própria).') : null,
+    bar,
+    data.items.length ? h('label', { class: 'select-all' }, selectAll, 'Selecionar todos desta página') : null,
     h('section', { class: 'panel panel-plain' }, list,
       data.pages > 1
         ? h('div', { class: 'pager' },
