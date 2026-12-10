@@ -13,6 +13,7 @@ import {
 import { fail, period, money, wa, str, situation, daysLeft, page, DAY, nowIso, log } from './util.js';
 import { financeStats, dayStartIso, dayEndIso } from './finance.js';
 import { seal } from './crypto-box.js';
+import { testConnection as mpTestConnection } from './mercadopago.js';
 
 // ---------- Visões ----------
 const profileOf = (id) => one('SELECT name, email, phone, internal_notes FROM profiles WHERE line_id = ?', id) || {};
@@ -899,6 +900,12 @@ export const adminRoutes = {
     }
     audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'settings.mp_update', ok: true, detail: next.mode || 'test', ip: ctx.ip });
     return adminRoutes['GET /settings'](ctx);
+  },
+  // Testa, a partir do servidor, se a chave do Mercado Pago salva funciona.
+  'POST /settings/mp/test': async (ctx) => {
+    void ctx;
+    try { const r = await mpTestConnection(); return { ok: true, methods: r.methods }; }
+    catch (e) { return { ok: false, error: e.message, status: e.status || 0 }; }
   },
   // Conexão com a API: grava no servidor; a chave nunca volta para o navegador.
   'PUT /settings/api': (ctx) => {

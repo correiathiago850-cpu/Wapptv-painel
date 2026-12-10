@@ -46,6 +46,7 @@ export async function renderCheckoutConfig() {
   const mpTok = h('input', { class: 'input', type: 'password', value: '', maxlength: 500, autocomplete: 'off', spellcheck: 'false',
     placeholder: mp.has_access_token ? '•••• já configurado (deixe em branco para manter)' : 'APP_USR-... ou TEST-... (secreto)' });
   const mpStatus = h('span', { class: `pill ${mp.has_access_token ? 'active' : ''}` }, mp.has_access_token ? 'Access Token configurado' : 'Access Token pendente');
+  const mpTestResult = h('div', {});
   const saveMp = h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
     saveMp.disabled = true;
     try {
@@ -60,6 +61,15 @@ export async function renderCheckoutConfig() {
       toast('Mercado Pago salvo com segurança.');
     } catch (e) { toast(e.message, 'err'); } finally { saveMp.disabled = false; }
   } }, icon('check', 18), 'Salvar chaves');
+  const testMp = h('button', { class: 'btn', type: 'button', onclick: async () => {
+    testMp.disabled = true;
+    mpTestResult.replaceChildren(h('p', { class: 'muted' }, 'Testando a conexão com o Mercado Pago…'));
+    try {
+      const r = await post('/settings/mp/test', {});
+      if (r.ok) mpTestResult.replaceChildren(h('div', { class: 'note-box' }, `✅ Conexão OK! O Mercado Pago aceitou a chave (${r.methods} formas de pagamento disponíveis). Já dá para seguir para a cobrança.`));
+      else mpTestResult.replaceChildren(h('div', { class: 'error-box' }, `❌ A chave não funcionou: ${r.error || 'erro desconhecido'}. Confira se colou o Access Token certo (e salvou) e se o modo (teste/produção) combina com a chave.`));
+    } catch (e) { mpTestResult.replaceChildren(h('div', { class: 'error-box' }, e.message)); } finally { testMp.disabled = false; }
+  } }, icon('signal', 18), 'Testar conexão');
 
   return h('div', {},
     h('div', { class: 'page-head' }, h('h1', {}, 'Checkout')),
@@ -73,7 +83,8 @@ export async function renderCheckoutConfig() {
         h('div', { class: 'field' }, h('label', {}, 'Modo'), mpMode, h('span', { class: 'hint' }, 'Use as credenciais de TESTE com o modo Teste; as de PRODUÇÃO com o modo Produção.')),
         h('div', { class: 'field' }, h('label', {}, 'Public Key'), mpPub, h('span', { class: 'hint' }, 'Pública — usada na telinha do cartão.'))),
       h('div', { class: 'field' }, h('label', {}, 'Access Token (secreto)'), mpTok, h('span', { class: 'hint' }, 'Depois de salvo não aparece mais. Para trocar, cole um novo; para manter, deixe em branco.')),
-      h('div', {}, saveMp)),
+      h('div', { class: 'btn-row' }, saveMp, testMp),
+      mpTestResult),
     h('section', { class: 'panel panel-pad form-grid' },
       h('h3', {}, 'Gateway de pagamento'),
       h('div', { class: 'form-grid two' },
