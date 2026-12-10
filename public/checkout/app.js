@@ -84,17 +84,12 @@ function renderCheckout(plan) {
     method = m;
     payPix.classList.toggle('sel', m === 'pix');
     payCard.classList.toggle('sel', m === 'card');
-    if (m === 'pix') {
-      methodBox.replaceChildren(el('div', {}, 'Ao confirmar, o QR Code do PIX aparece aqui para você pagar na hora.'));
-    } else {
-      methodBox.replaceChildren(
-        el('div', { class: 'field' }, el('label', {}, 'Número do cartão'), el('input', { class: 'input', placeholder: '0000 0000 0000 0000' })),
-        el('div', { class: 'card-row' },
-          el('div', { class: 'field', style: 'flex:1' }, el('label', {}, 'Validade'), el('input', { class: 'input', placeholder: 'MM/AA' })),
-          el('div', { class: 'field', style: 'flex:1' }, el('label', {}, 'CVV'), el('input', { class: 'input', placeholder: '123' }))),
-        el('label', { class: 'trust', style: 'justify-content:flex-start;gap:8px;margin-top:4px' },
-          el('input', { type: 'checkbox', checked: 'checked' }), 'Ativar renovação automática todo mês'));
-    }
+    // Com o Checkout Pro, o pagamento é finalizado no ambiente seguro do Mercado Pago
+    // (PIX, cartão ou boleto). Não pedimos dados de cartão aqui.
+    const txt = m === 'pix'
+      ? 'Ao finalizar, você vai para o ambiente seguro do Mercado Pago e paga com PIX na hora (aprovação imediata).'
+      : 'Ao finalizar, você vai para o ambiente seguro do Mercado Pago e paga com cartão (pode parcelar).';
+    methodBox.replaceChildren(el('div', {}, txt));
   }
   setMethod('pix');
 
@@ -153,9 +148,20 @@ function renderCheckout(plan) {
     refMsg);
   if (refParam) applyRef();
 
-  const finalize = el('button', { class: 'btn btn-green btn-block', onclick: () => {
-    alert('Esboço: aqui o pagamento será processado pelo Mercado Pago e o acesso liberado automaticamente.');
-  } }, 'Finalizar pagamento');
+  const finalize = el('button', { class: 'btn btn-green btn-block' }, 'Finalizar pagamento');
+  finalize.addEventListener('click', async () => {
+    if (!name.value.trim() || !email.value.trim()) { alert('Preencha seu nome e e-mail para continuar.'); return; }
+    finalize.disabled = true; finalize.textContent = 'Abrindo o pagamento…';
+    try {
+      const r = await fetch('/api/portal/checkout/create', {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-requested-with': 'fetch' },
+        body: JSON.stringify({ planId: plan.id, name: name.value.trim(), email: email.value.trim(), whatsapp: phone.value.trim() || undefined, coupon: couponInput.value.trim() || undefined, ref: refInput.value.trim() || undefined }),
+      }).then((x) => x.json());
+      if (r.initPoint) { location.href = r.initPoint; return; }
+      alert(r.error || 'Não foi possível iniciar o pagamento agora. Tente de novo em instantes.');
+    } catch { alert('Erro ao iniciar o pagamento. Verifique sua conexão e tente de novo.'); }
+    finalize.disabled = false; finalize.textContent = 'Finalizar pagamento';
+  });
 
   view.replaceChildren(el('div', { class: 'co' },
     el('button', { class: 'back', onclick: loadPlans }, '‹ Trocar plano'),

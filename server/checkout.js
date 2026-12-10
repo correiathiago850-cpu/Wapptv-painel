@@ -1,0 +1,174 @@
+// Checkout: cria pedidos, calcula preço (cupom/indicação) e, quando o pagamento é
+// confirmado, LIBERA o acesso automaticamente.
+//
+// SEGURANÇA DE CRÉDITOS: o fornecedor não tem "modo teste". Então, quando o
+// Mercado Pago está em modo TESTE, a liberação é SIMULADA (não cria linha de
+// verdade, não gasta crédito). Só no modo PRODUÇÃO a conta é criada na API.
+import { one, run, appSettings } from './db.js';
+import { api } from './supplier.js';
+import { normalizeLine, syncLines, cachedLines } from './lines.js';
+import { combinedByKey } from './catalog.js';
+import { seal, open } from './crypto-box.js';
+import { mpConfig } from './mercadopago.js';
+import { wa, log, nowIso } from './util.js';
+import { randomBytes } from 'node:crypto';
+
+const newRef = () => 'WT' + Date.now().toString(36).toUpperCase() + randomBytes(3).toString('hex').toUpperCase();
+
+// Preço final de um plano com cupom e/ou indicação aplicados (validação central).
+export function priceFor(plan, { coupon, ref } = {}) {
+  let price = plan.price_cents;
+  let couponCode = null; let refCode = null;
+  if (coupon) {
+    const c = one('SELECT * FROM coupons WHERE UPPER(code)=? AND active=1', String(coupon).toUpperCase());
+    if (c && !(c.expires_at && Date.parse(`${c.expires_at}T23:59:59`) < Date.now()) && !(c.max_uses > 0 && c.used_count >= c.max_uses)) {
+      const disc = c.type === 'percent' ? Math.round((price * c.value) / 100) : Math.min(c.value, price);
+      price = Math.max(0, price - disc); couponCode = c.code;
+    }
+  }
+  if (ref && plan.days >= 30) {
+    const rc = one('SELECT line_id FROM referral_codes WHERE code=?', String(ref).toUpperCase());
+    if (rc) {
+      const pct = Math.max(0, Math.min(100, Number(appSettings().referral_discount_percent) || 0));
+      price = Math.max(0, price - Math.round((price * pct) / 100)); refCode = String(ref).toUpperCase();
+    }
+  }
+  return { amountCents: price, couponCode, refCode };
+}
+
+// Cria o pedido (fica "pending" até o pagamento confirmar).
+export function createOrder({ type = 'new', lineId = null, plan, payer = {}, coupon, ref }) {
+  const { amountCents, couponCode, refCode } = priceFor(plan, { coupon, ref });
+  const refToken = newRef();
+  const r = run(
+    `INSERT INTO checkout_orders(ref, type, line_id, plan_id, plan_name, amount_cents, days, screens,
+      payer_name, payer_email, payer_whatsapp, coupon_code, ref_code, status, mode, created_at, updated_at)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending', ?, ?, ?)`,
+    refToken, type, lineId, plan.id, plan.name, amountCents, plan.days, plan.screens || 1,
+    (payer.name || '').slice(0, 120) || null, (payer.email || '').slice(0, 160) || null, (payer.whatsapp || '').slice(0, 40) || null,
+    couponCode, refCode, mpConfig().mode || 'test', nowIso(), nowIso());
+  return one('SELECT * FROM checkout_orders WHERE id=?', Number(r.lastInsertRowid));
+}
+
+export const orderByRef = (ref) => one('SELECT * FROM checkout_orders WHERE ref=?', String(ref));
+
+function setOrder(id, fields) {
+  const keys = Object.keys(fields);
+  run(`UPDATE checkout_orders SET ${keys.map((k) => `${k}=?`).join(', ')}, updated_at=? WHERE id=?`, ...keys.map((k) => fields[k]), nowIso(), id);
+}
+
+// Dá o bônus de indicação ao cliente que indicou (idempotente por pedido).
+async function applyReferral(order, newLabel) {
+  if (!order.ref_code) return;
+  const rc = one('SELECT line_id FROM referral_codes WHERE code=?', order.ref_code);
+  if (!rc) return;
+  const bonus = Math.max(0, Number(appSettings().referral_bonus_days) || 0);
+  const rr = run(
+    `INSERT INTO referrals(referrer_line_id, code, referred_label, status, reward_days, created_at, confirmed_at, bonus_applied)
+     VALUES(?,?,?, 'confirmed', ?, ?, ?, 0)`,
+    rc.line_id, order.ref_code, newLabel || 'Indicação', bonus, nowIso(), nowIso());
+  if (bonus > 0 && (appSettings().payment_gateway === 'mercadopago')) {
+    try {
+      await api('PATCH', `/lines/v2/extend/${rc.line_id}`, { body: { days: bonus } });
+      run('UPDATE referrals SET bonus_applied=1 WHERE id=?', Number(rr.lastInsertRowid));
+    } catch (e) { log('Bônus de indicação não aplicado agora (webhook):', e.message); }
+  }
+}
+
+// Libera o acesso para um pagamento aprovado. Idempotente: se já liberou, não repete.
+// `payment` é o objeto do pagamento vindo da API do Mercado Pago (fonte da verdade).
+export async function fulfillOrder(order, payment) {
+  if (['fulfilled', 'test_fulfilled', 'manual'].includes(order.status)) return order; // já tratado
+  const paidCents = Math.round((Number(payment.transaction_amount) || 0) * 100);
+  // Confere valor (tolerância de 1 centavo por arredondamento).
+  if (Math.abs(paidCents - order.amount_cents) > 1) {
+    setOrder(order.id, { status: 'mismatch', mp_payment_id: String(payment.id), mp_status: payment.status });
+    log('Checkout: valor pago diferente do pedido', order.ref, paidCents, order.amount_cents);
+    return orderByRef(order.ref);
+  }
+  const plan = one('SELECT * FROM sale_plans WHERE id=?', order.plan_id);
+  const testMode = (order.mode || mpConfig().mode) === 'test';
+
+  // Renovação de cliente existente.
+  if (order.type === 'renew' && order.line_id) {
+    if (!testMode) {
+      try { await api('PATCH', `/lines/v2/extend/${order.line_id}`, { body: { days: plan.days } }); }
+      catch (e) { setOrder(order.id, { status: 'error', result: `Falha ao estender: ${e.message}` }); return orderByRef(order.ref); }
+      await syncLines({ force: true }).catch(() => {});
+    }
+    recordPayment(order, order.line_id, payment, testMode);
+    setOrder(order.id, { status: testMode ? 'test_fulfilled' : 'fulfilled', mp_payment_id: String(payment.id), mp_status: payment.status });
+    return orderByRef(order.ref);
+  }
+
+  // Cliente novo: cria a conta (só em produção; em teste é simulado).
+  const combo = plan && plan.package_key ? combinedByKey(plan.package_key) : null;
+  if (testMode) {
+    const fake = { username: `teste_${order.ref.toLowerCase()}`, password: '(simulado — modo teste)' };
+    setOrder(order.id, { status: 'test_fulfilled', mp_payment_id: String(payment.id), mp_status: payment.status, result: seal(JSON.stringify(fake)) });
+    await applyReferral(order, fake.username).catch(() => {});
+    return orderByRef(order.ref);
+  }
+  if (!plan || !plan.supplier_plan_id || !combo) {
+    // Sem mapeamento para o fornecedor: não dá para criar sozinho. Marca para você liberar.
+    setOrder(order.id, { status: 'manual', mp_payment_id: String(payment.id), mp_status: payment.status,
+      result: seal(JSON.stringify({ note: 'Pagamento aprovado. Configure o plano de venda com o plano/pacote do fornecedor para liberar automático; por enquanto, crie a conta manualmente.' })) });
+    return orderByRef(order.ref);
+  }
+  try {
+    const body = {
+      isTrial: 0, planId: Number(plan.supplier_plan_id), package_iptv: combo.iptv, package_p2p: combo.p2p,
+      access_iptv: Math.max(1, Number(plan.screens) || 1), access_nexus: 0, country: 'Brasil', days: plan.days,
+      ...(order.payer_whatsapp ? { whatsapp: wa(order.payer_whatsapp) } : {}),
+    };
+    const r = await api('POST', '/lines/v2', { body });
+    const line = normalizeLine(r.data?.line || r.data?.data || r.data || {});
+    const cred = { username: line.username || '(ver no painel)', password: line.password || '(ver no painel)' };
+    await syncLines({ force: true }).catch(() => {});
+    if (line.id) {
+      run(`INSERT INTO profiles(line_id, name, email, phone, updated_at) VALUES(?,?,?,?,?)
+           ON CONFLICT(line_id) DO UPDATE SET name=excluded.name, email=excluded.email, phone=excluded.phone, updated_at=excluded.updated_at`,
+        line.id, order.payer_name || null, order.payer_email || null, order.payer_whatsapp || null, nowIso());
+      recordPayment(order, line.id, payment, false);
+    }
+    setOrder(order.id, { status: 'fulfilled', line_id: line.id || null, mp_payment_id: String(payment.id), mp_status: payment.status, result: seal(JSON.stringify(cred)) });
+    await applyReferral(order, cred.username).catch(() => {});
+    return orderByRef(order.ref);
+  } catch (e) {
+    setOrder(order.id, { status: 'error', mp_payment_id: String(payment.id), mp_status: payment.status, result: seal(JSON.stringify({ note: `Pagamento aprovado, mas a criação da conta falhou: ${e.message}. Crie manualmente.` })) });
+    log('Checkout: falha ao criar linha após pagamento', order.ref, e.message);
+    return orderByRef(order.ref);
+  }
+}
+
+function recordPayment(order, lineId, payment, testMode) {
+  const method = mpMethod(payment);
+  const line = cachedLines().find((l) => l.id === Number(lineId));
+  run(`INSERT INTO payments(line_id, username, amount_cents, method, paid_at, period_days, reference, notes, status, created_by, created_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+    lineId, line?.username || order.payer_name || '', order.amount_cents, method, nowIso(), order.days || null,
+    `MP ${payment.id}`, testMode ? 'Pagamento de teste (Mercado Pago)' : 'Mercado Pago', 'valid', 'checkout', nowIso());
+}
+
+function mpMethod(payment) {
+  const t = payment.payment_type_id || payment.payment_method_id || '';
+  if (/pix/i.test(t)) return 'pix';
+  if (/card|credit|debit/i.test(t)) return 'cartao';
+  if (/ticket|boleto|bolbradesco/i.test(t)) return 'boleto';
+  return 'outro';
+}
+
+// Dados que o cliente vê na tela de retorno. Mostra o login recém-criado (é a conta
+// do próprio cliente, logo após a compra). O "ref" é um token difícil de adivinhar.
+export function orderPublic(order) {
+  const paid = ['fulfilled', 'test_fulfilled'].includes(order.status);
+  let credentials = null; let note = null;
+  if (order.result) {
+    try { const r = JSON.parse(open(order.result) || '{}'); if (r.username) credentials = { username: r.username, password: r.password }; if (r.note) note = r.note; }
+    catch { /* ignora */ }
+  }
+  return {
+    ref: order.ref, status: order.status, planName: order.plan_name, amountCents: order.amount_cents,
+    paid, type: order.type, test: (order.mode === 'test'), credentials, note,
+  };
+}

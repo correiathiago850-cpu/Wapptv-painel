@@ -40,3 +40,28 @@ export async function testConnection(token) {
   const pm = await mpFetch('/v1/payment_methods', { token });
   return { ok: Array.isArray(pm) && pm.length > 0, methods: Array.isArray(pm) ? pm.length : 0 };
 }
+
+// Cria uma preferência de Checkout Pro (a tela hospedada do Mercado Pago, com
+// PIX, cartão e boleto). Devolve o link (init_point) para redirecionar o cliente.
+// `order` traz: ref, planName, amountCents, payer {name,email}. baseUrl = origem do site.
+export async function createPreference(order, baseUrl) {
+  const unit = Math.max(0.5, Math.round(order.amountCents) / 100); // MP usa reais (float)
+  const back = (p) => `${baseUrl}/checkout/retorno.html?ref=${encodeURIComponent(order.ref)}&st=${p}`;
+  const body = {
+    items: [{ id: String(order.planId || 'plano'), title: String(order.planName || 'Assinatura Wapp TV').slice(0, 250), quantity: 1, currency_id: 'BRL', unit_price: unit }],
+    external_reference: order.ref,
+    payer: { name: (order.payerName || '').slice(0, 100) || undefined, email: order.payerEmail || undefined },
+    back_urls: { success: back('ok'), pending: back('pendente'), failure: back('erro') },
+    auto_return: 'approved',
+    notification_url: `${baseUrl}/api/portal/mp/webhook`,
+    statement_descriptor: 'WAPPTV',
+    metadata: { ref: order.ref, type: order.type || 'new' },
+  };
+  const r = await mpFetch('/checkout/preferences', { method: 'POST', body, idempotencyKey: order.ref });
+  return { id: r.id, initPoint: r.init_point || r.sandbox_init_point, sandboxInitPoint: r.sandbox_init_point };
+}
+
+// Consulta um pagamento pelo ID (fonte da verdade — não confiamos no corpo do webhook).
+export async function getPayment(id) {
+  return mpFetch(`/v1/payments/${encodeURIComponent(id)}`);
+}

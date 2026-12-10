@@ -83,7 +83,10 @@ async function handleApi(req, res, area, path, query) {
   try {
     // Proteção CSRF: toda escrita precisa do cabeçalho enviado pelo fetch das telas
     // (formulários de outros sites não conseguem enviá-lo). Cookies são SameSite=Strict.
-    if (req.method !== 'GET' && req.headers['x-requested-with'] !== 'fetch') throw new HttpError(403, 'Requisição recusada.');
+    // Exceção: o webhook do Mercado Pago é chamado pelos servidores do MP (sem esse
+    // cabeçalho). Ele é seguro porque não confia no corpo — busca o pagamento na API.
+    const isWebhook = area === 'portal' && path === '/mp/webhook';
+    if (!isWebhook && req.method !== 'GET' && req.headers['x-requested-with'] !== 'fetch') throw new HttpError(403, 'Requisição recusada.');
     const route = ROUTES[area].find((r) => r.method === req.method && r.re.test(path));
     if (!route) throw new HttpError(404, 'Rota não encontrada.');
     const m = route.re.exec(path);

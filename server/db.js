@@ -63,6 +63,14 @@ CREATE TABLE IF NOT EXISTS referrals (
   id INTEGER PRIMARY KEY, referrer_line_id INTEGER NOT NULL, code TEXT NOT NULL,
   referred_label TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending',
   reward_days INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, confirmed_at TEXT);
+CREATE TABLE IF NOT EXISTS checkout_orders (
+  id INTEGER PRIMARY KEY, ref TEXT NOT NULL UNIQUE, type TEXT NOT NULL DEFAULT 'new',
+  line_id INTEGER, plan_id INTEGER, plan_name TEXT, amount_cents INTEGER NOT NULL DEFAULT 0,
+  days INTEGER, screens INTEGER DEFAULT 1, payer_name TEXT, payer_email TEXT, payer_whatsapp TEXT,
+  coupon_code TEXT, ref_code TEXT, status TEXT NOT NULL DEFAULT 'pending',
+  mp_preference_id TEXT, mp_payment_id TEXT, mp_status TEXT, mode TEXT DEFAULT 'test',
+  result TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS checkout_orders_ref ON checkout_orders(ref);
 `);
 
 // Bancos criados antes desta versão: acrescenta colunas novas.

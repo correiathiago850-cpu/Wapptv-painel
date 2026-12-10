@@ -11,6 +11,8 @@ import { one, all, run, audit, appSettings } from './db.js';
 import { createSession, destroySession, destroySessionsOf, sessionCookie, loginAllowed, loginFailed, loginOk, safeEqual } from './auth.js';
 import { seal, open } from './crypto-box.js';
 import { fail, situation, daysLeft, str, wa, nowIso, log } from './util.js';
+import { mpConfig, createPreference, getPayment } from './mercadopago.js';
+import { createOrder, fulfillOrder, orderByRef, orderPublic } from './checkout.js';
 
 const pubSettings = () => {
   const s = appSettings();
@@ -259,6 +261,69 @@ export const portalRoutes = {
     const finalCents = Math.max(0, price - discount);
     const label = c.type === 'percent' ? `${c.value}% de desconto` : `R$ ${(c.value / 100).toFixed(2).replace('.', ',')} de desconto`;
     return { valid: true, code: c.code, discountCents: discount, finalCents, label };
+  },
+
+  // ---------- Checkout com Mercado Pago (Checkout Pro) ----------
+  // Base pública do site (para back_urls e webhook do Mercado Pago).
+  // Cria o pedido + a preferência e devolve o link de pagamento do Mercado Pago.
+  'POST /checkout/create': async (ctx) => {
+    const b = ctx.body || {};
+    if (!mpConfig().configured) fail(503, 'O pagamento ainda não está disponível. Fale com o suporte.');
+    const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(b.planId));
+    if (!plan) fail(400, 'Plano indisponível.');
+    const order = createOrder({ type: 'new', plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp }, coupon: b.coupon, ref: b.ref });
+    const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
+    try {
+      const pref = await createPreference({ ref: order.ref, planId: plan.id, planName: plan.name, amountCents: order.amount_cents, payerName: order.payer_name, payerEmail: order.payer_email, type: 'new' }, baseUrl);
+      run('UPDATE checkout_orders SET mp_preference_id = ?, updated_at = ? WHERE id = ?', pref.id, nowIso(), order.id);
+      return { ref: order.ref, initPoint: pref.initPoint };
+    } catch (e) { fail(502, `Não foi possível iniciar o pagamento: ${e.message}`); }
+  },
+
+  // Renovação por quem já é cliente (logado). Estende a própria linha ao pagar.
+  'POST /me/checkout': async (ctx) => {
+    const l = me(ctx);
+    if (!mpConfig().configured) fail(503, 'O pagamento ainda não está disponível. Fale com o suporte.');
+    const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(ctx.body.planId));
+    if (!plan) fail(400, 'Plano indisponível.');
+    const p = profileOf(l.id);
+    const order = createOrder({ type: 'renew', lineId: l.id, plan, payer: { name: p.name, email: p.email, whatsapp: l.whatsapp } });
+    const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
+    try {
+      const pref = await createPreference({ ref: order.ref, planId: plan.id, planName: `Renovação ${plan.name}`, amountCents: order.amount_cents, payerName: p.name, payerEmail: p.email, type: 'renew' }, baseUrl);
+      run('UPDATE checkout_orders SET mp_preference_id = ?, updated_at = ? WHERE id = ?', pref.id, nowIso(), order.id);
+      return { ref: order.ref, initPoint: pref.initPoint };
+    } catch (e) { fail(502, `Não foi possível iniciar o pagamento: ${e.message}`); }
+  },
+
+  // Webhook do Mercado Pago (chamado pelos servidores do MP; sem cookie/sessão).
+  // Não confiamos no corpo: usamos o ID só para BUSCAR o pagamento real na API.
+  'POST /mp/webhook': async (ctx) => {
+    try {
+      const b = ctx.body || {}; const q = ctx.query || {};
+      const topic = String(b.type || b.topic || q.type || q.topic || '');
+      const id = b.data?.id || q['data.id'] || q.id;
+      if ((topic && !/payment/i.test(topic)) || !id) return { ok: true };
+      const payment = await getPayment(id);
+      const ref = payment.external_reference || payment.metadata?.ref;
+      const order = ref ? orderByRef(ref) : null;
+      if (!order) return { ok: true };
+      if (payment.status === 'approved') await fulfillOrder(order, payment);
+      else run('UPDATE checkout_orders SET mp_payment_id = ?, mp_status = ?, updated_at = ? WHERE id = ?', String(payment.id), payment.status, nowIso(), order.id);
+      return { ok: true };
+    } catch (e) { log('Webhook Mercado Pago falhou:', e.message); return { ok: true }; }
+  },
+
+  // Situação do pedido (a tela de retorno consulta aqui). Se vier o payment_id do
+  // Mercado Pago e o pedido ainda não liberou, confirma na hora (reforço ao webhook).
+  'GET /checkout/order/:ref': async (ctx) => {
+    let order = orderByRef(ctx.params.ref) || fail(404, 'Pedido não encontrado.');
+    const pid = ctx.query.payment_id || ctx.query.collection_id;
+    if (pid && !['fulfilled', 'test_fulfilled', 'manual'].includes(order.status)) {
+      try { const payment = await getPayment(pid); if (payment.external_reference === order.ref && payment.status === 'approved') order = await fulfillOrder(order, payment); }
+      catch (e) { log('Confirmação na tela de retorno falhou:', e.message); }
+    }
+    return orderPublic(order);
   },
 
   // Conteúdos recém-adicionados (lidos do catálogo do servidor do cliente).

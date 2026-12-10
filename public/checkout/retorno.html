@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pagamento — Wapp TV</title>
+<style>
+  :root{ --bg:#f5f7f6; --card:#ffffff; --ink:#0c1512; --muted:#5c6b64; --line:#e4e9e6; --green:#16a34a; --green-ink:#0a3d20; --red:#b42318; --amber:#7a5b00; --radius:16px; }
+  *{margin:0;padding:0;box-sizing:border-box;font-family:'Segoe UI',Roboto,-apple-system,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+  body{background:var(--bg);color:var(--ink);line-height:1.5;min-height:100vh;
+    padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(24px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+  .wrap{max-width:520px;margin:0 auto;padding-top:28px}
+  .brand{display:flex;align-items:center;justify-content:center;gap:10px;font-weight:800;font-size:1.4rem;margin-bottom:18px}
+  .brand b{color:var(--green)}
+  .card{background:var(--card);border:1.5px solid var(--line);border-radius:var(--radius);padding:26px 22px;box-shadow:0 8px 26px rgba(12,21,18,.06);text-align:center}
+  .ico{width:66px;height:66px;border-radius:50%;display:grid;place-items:center;margin:0 auto 14px}
+  .ico.ok{background:rgba(22,163,74,.12);color:var(--green)}
+  .ico.wait{background:rgba(122,91,0,.12);color:var(--amber)}
+  .ico.err{background:rgba(180,35,24,.1);color:var(--red)}
+  h1{font-size:1.35rem;margin-bottom:6px}
+  p{color:var(--muted)}
+  .creds{background:#f0f7f3;border:1px solid #cfe7da;border-radius:12px;padding:16px;margin:18px 0;text-align:left}
+  .creds .row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0}
+  .creds .row + .row{border-top:1px dashed #cfe7da}
+  .creds .lbl{color:var(--muted);font-size:.85rem}
+  .creds .val{font-weight:800;font-size:1.05rem;letter-spacing:.3px;word-break:break-all}
+  .copy{background:none;border:1px solid var(--line);border-radius:8px;padding:4px 10px;font-size:.8rem;cursor:pointer;color:var(--ink)}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:8px;
+    background:var(--green);color:#fff;border:none;border-radius:12px;padding:14px;font-size:1rem;font-weight:800;cursor:pointer;text-decoration:none}
+  .btn.ghost{background:#fff;color:var(--ink);border:1.5px solid var(--line)}
+  .note{font-size:.86rem;border-radius:10px;padding:10px 12px;margin-top:14px}
+  .note.test{background:#fff8e1;border:1px solid #f0d98a;color:var(--amber)}
+  .note.info{background:#eef4ff;border:1px solid #cdddff;color:#214a9a}
+  .spin{width:40px;height:40px;border:4px solid #e4e9e6;border-top-color:var(--green);border-radius:50%;animation:sp 1s linear infinite;margin:6px auto 2px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="brand">Wapp <b>TV</b></div>
+    <div class="card" id="card">
+      <div class="spin"></div>
+      <h1>Confirmando seu pagamento…</h1>
+      <p>Só um instante. Não feche esta tela.</p>
+    </div>
+  </div>
+<script>
+  const qs = new URLSearchParams(location.search);
+  const ref = qs.get('ref');
+  const st = qs.get('st'); // ok | pendente | erro (das back_urls)
+  const paymentId = qs.get('payment_id') || qs.get('collection_id') || '';
+  const card = document.getElementById('card');
+  const money = (c) => 'R$ ' + ((c||0)/100).toFixed(2).replace('.', ',');
+
+  function render(html){ card.innerHTML = html; }
+  function ico(kind, path){ return `<div class="ico ${kind}"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${path}</svg></div>`; }
+  const CHECK = '<path d="M20 6 9 17l-5-5"/>', CLOCK = '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', X = '<path d="M18 6 6 18M6 6l12 12"/>';
+
+  function showPaid(d){
+    const isNew = d.type === 'new';
+    let creds = '';
+    if (d.credentials && d.credentials.username){
+      creds = `<div class="creds">
+        <div class="row"><span class="lbl">Usuário</span><span class="val" id="u">${d.credentials.username}</span><button class="copy" onclick="cp('u')">copiar</button></div>
+        <div class="row"><span class="lbl">Senha</span><span class="val" id="p">${d.credentials.password||''}</span><button class="copy" onclick="cp('p')">copiar</button></div>
+      </div>`;
+    }
+    const testNote = d.test ? '<div class="note test">Pagamento de teste: nenhuma cobrança real e a conta é simulada (modo teste do Mercado Pago).</div>' : '';
+    render(`${ico('ok', CHECK)}
+      <h1>${isNew ? 'Assinatura confirmada! 🎉' : 'Renovação confirmada! 🎉'}</h1>
+      <p>${isNew ? 'Sua conta está pronta. Guarde seus dados de acesso:' : 'Seu acesso foi renovado com sucesso.'}</p>
+      ${creds}
+      ${isNew && d.credentials ? '<p style="font-size:.86rem">Use esse usuário e senha no app e no portal.</p>' : ''}
+      <a class="btn" href="/">Entrar no portal</a>
+      ${testNote}`);
+  }
+  function showPending(){
+    render(`${ico('wait', CLOCK)}
+      <h1>Pagamento em processamento</h1>
+      <p>Assim que o Mercado Pago confirmar, seu acesso é liberado automaticamente. Se pagou por PIX, costuma ser em segundos; por boleto, pode levar mais tempo.</p>
+      <a class="btn ghost" href="/">Ir para o portal</a>
+      <div class="note info">Você pode fechar esta tela. Quando o pagamento cair, é só entrar no portal com seus dados.</div>`);
+  }
+  function showManual(d){
+    render(`${ico('ok', CHECK)}
+      <h1>Pagamento aprovado!</h1>
+      <p>Recebemos seu pagamento. Sua conta será liberada em instantes${d.note ? '' : ''}. Se precisar, fale com o suporte.</p>
+      <a class="btn ghost" href="/">Ir para o portal</a>`);
+  }
+  function showFail(){
+    render(`${ico('err', X)}
+      <h1>Pagamento não concluído</h1>
+      <p>O pagamento não foi aprovado ou foi cancelado. Você pode tentar de novo.</p>
+      <a class="btn" href="/checkout/">Tentar de novo</a>`);
+  }
+  window.cp = (id) => { const t = document.getElementById(id)?.textContent || ''; navigator.clipboard?.writeText(t).then(()=>{}, ()=>{}); };
+
+  if (!ref) { showFail(); }
+  else if (st === 'erro') { showFail(); }
+  else {
+    let tries = 0;
+    const poll = async () => {
+      tries++;
+      try {
+        const u = `/api/portal/checkout/order/${encodeURIComponent(ref)}` + (paymentId ? `?payment_id=${encodeURIComponent(paymentId)}` : '');
+        const d = await fetch(u).then((x) => x.json());
+        if (d.paid) { showPaid(d); return; }
+        if (d.status === 'manual' || d.status === 'error') { showManual(d); return; }
+      } catch {}
+      if (tries >= 20) { showPending(); return; } // ~40s
+      setTimeout(poll, 2000);
+    };
+    poll();
+  }
+</script>
+</body>
+</html>
