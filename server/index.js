@@ -26,6 +26,17 @@ const SECURITY_HEADERS = {
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
   'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
 };
+// CSP mais aberta SÓ na página de checkout: libera o SDK/componentes do Mercado Pago
+// (cartão transparente). Os outros lugares do site seguem com a CSP restrita acima.
+const CHECKOUT_CSP = [
+  "default-src 'self'",
+  "img-src 'self' data: https://http2.mlstatic.com https://*.mercadopago.com https://*.mlstatic.com",
+  "style-src 'self' 'unsafe-inline'",
+  "script-src 'self' https://sdk.mercadopago.com https://http2.mlstatic.com",
+  "connect-src 'self' https://api.mercadopago.com https://*.mercadopago.com https://*.mlstatic.com",
+  "frame-src https://*.mercadopago.com https://*.mercadolibre.com",
+  "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'",
+].join('; ');
 
 function compile(table) {
   return Object.entries(table).map(([key, fn]) => {
@@ -142,6 +153,8 @@ async function serveStatic(req, res, path) {
       ...SECURITY_HEADERS, 'Content-Type': TYPES[ext] || 'application/octet-stream',
       ETag: etag, 'Last-Modified': lastModified,
       'Cache-Control': isCode ? 'no-cache' : 'public, max-age=86400',
+      // Só a página do checkout pode carregar o SDK do Mercado Pago.
+      ...(path.startsWith('/checkout') ? { 'Content-Security-Policy': CHECKOUT_CSP } : {}),
     });
     res.end(req.method === 'HEAD' ? undefined : await readFile(file));
   } catch {

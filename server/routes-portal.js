@@ -11,7 +11,7 @@ import { one, all, run, audit, appSettings } from './db.js';
 import { createSession, destroySession, destroySessionsOf, sessionCookie, loginAllowed, loginFailed, loginOk, safeEqual } from './auth.js';
 import { seal, open } from './crypto-box.js';
 import { fail, situation, daysLeft, str, wa, nowIso, log } from './util.js';
-import { mpConfig, createPreference, createPixPayment, getPayment } from './mercadopago.js';
+import { mpConfig, createPreference, createPixPayment, createCardPayment, getPayment } from './mercadopago.js';
 import { createOrder, fulfillOrder, orderByRef, orderPublic } from './checkout.js';
 
 const pubSettings = () => {
@@ -278,6 +278,35 @@ export const portalRoutes = {
       run('UPDATE checkout_orders SET mp_preference_id = ?, updated_at = ? WHERE id = ?', pref.id, nowIso(), order.id);
       return { ref: order.ref, initPoint: pref.initPoint };
     } catch (e) { fail(502, `Não foi possível iniciar o pagamento: ${e.message}`); }
+  },
+
+  // Cria o pedido ANTES do cartão (para ter o valor autoritativo + a Public Key que o
+  // Card Brick precisa). A Public Key é pública por natureza (usada no navegador).
+  'POST /checkout/order-init': (ctx) => {
+    const b = ctx.body || {};
+    if (!mpConfig().configured) fail(503, 'O pagamento ainda não está disponível. Fale com o suporte.');
+    const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(b.planId));
+    if (!plan) fail(400, 'Plano indisponível.');
+    const lineId = ctx.session ? (cachedLine(ctx.session.subject)?.id ?? null) : null;
+    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp }, coupon: b.coupon, ref: b.ref });
+    return { ref: order.ref, amountCents: order.amount_cents, publicKey: mpConfig().publicKey };
+  },
+
+  // Cartão transparente: recebe o TOKEN do cartão (gerado no navegador pelo Card Brick)
+  // e cria o pagamento. Os dados do cartão nunca passam aqui — só o token.
+  'POST /checkout/card': async (ctx) => {
+    const b = ctx.body || {};
+    const order = orderByRef(b.ref) || fail(404, 'Pedido não encontrado.');
+    if (['fulfilled', 'test_fulfilled'].includes(order.status)) return { id: order.mp_payment_id, status: 'approved', status_detail: 'already' };
+    try {
+      const pay = await createCardPayment(
+        { amountCents: order.amount_cents, description: order.plan_name, ref: order.ref },
+        { token: b.token, installments: b.installments, payment_method_id: b.payment_method_id, issuer_id: b.issuer_id, payer: b.payer },
+      );
+      run('UPDATE checkout_orders SET mp_payment_id = ?, mp_status = ?, updated_at = ? WHERE id = ?', String(pay.id), pay.status, nowIso(), order.id);
+      if (pay.status === 'approved') await fulfillOrder(orderByRef(order.ref), pay.raw);
+      return { id: pay.id, status: pay.status, status_detail: pay.statusDetail };
+    } catch (e) { fail(502, e.message || 'Não foi possível processar o cartão.'); }
   },
 
   // PIX NA PRÓPRIA TELA (sem redirecionar): gera o QR Code e o copia-e-cola.

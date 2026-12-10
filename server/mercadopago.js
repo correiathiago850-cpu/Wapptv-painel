@@ -66,6 +66,27 @@ export async function getPayment(id) {
   return mpFetch(`/v1/payments/${encodeURIComponent(id)}`);
 }
 
+// Cartão transparente: cria o pagamento a partir do token gerado no navegador pelo
+// Card Brick (os dados do cartão NUNCA passam pelo nosso servidor — só o token).
+// `amountCents` é o valor AUTORITATIVO do pedido (não confiamos no valor do navegador).
+export async function createCardPayment({ amountCents, description, ref }, card) {
+  const body = {
+    transaction_amount: Math.max(0.5, Math.round(amountCents) / 100),
+    token: card.token,
+    description: String(description || 'Assinatura Wapp TV').slice(0, 250),
+    installments: Math.max(1, Number(card.installments) || 1),
+    payment_method_id: card.payment_method_id,
+    external_reference: ref,
+    ...(card.issuer_id ? { issuer_id: card.issuer_id } : {}),
+    payer: {
+      email: card.payer?.email || 'cliente@wapptv.app',
+      ...(card.payer?.identification?.number ? { identification: { type: card.payer.identification.type || 'CPF', number: String(card.payer.identification.number).replace(/\D/g, '') } } : {}),
+    },
+  };
+  const r = await mpFetch('/v1/payments', { method: 'POST', body, idempotencyKey: ref });
+  return { id: r.id, status: r.status, statusDetail: r.status_detail, raw: r };
+}
+
 // PIX transparente: cria o pagamento e devolve o QR Code (imagem) e o copia-e-cola
 // para mostrar NA PRÓPRIA tela do checkout (sem redirecionar para o Mercado Pago).
 export async function createPixPayment(order, payer, baseUrl) {

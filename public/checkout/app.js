@@ -89,7 +89,7 @@ function renderCheckout(plan) {
     // (PIX, cartão ou boleto). Não pedimos dados de cartão aqui.
     const txt = m === 'pix'
       ? 'O QR Code do PIX aparece aqui mesmo, nesta tela. Você paga pelo app do seu banco e a confirmação é automática — sem sair do site.'
-      : 'Pagamento com cartão de crédito ou débito (pode parcelar), concluído em uma etapa segura do Mercado Pago.';
+      : 'Você digita o cartão num formulário seguro do Mercado Pago, aqui mesmo na tela (sem sair do site). Crédito ou débito, pode parcelar.';
     methodBox.replaceChildren(el('div', {}, txt));
   }
   setMethod('pix');
@@ -167,13 +167,49 @@ function renderCheckout(plan) {
         if (r.qrCode || r.qrBase64) { showPix(r); return; }
         alert(r.error || 'Não foi possível gerar o PIX agora. Tente de novo em instantes.');
       } else {
-        const r = await apiPost('/api/portal/checkout/create', commonBody());
-        if (r.initPoint) { location.href = r.initPoint; return; }
-        alert(r.error || 'Não foi possível iniciar o pagamento agora. Tente de novo em instantes.');
+        // Cartão transparente: cria o pedido (valor + chave) e abre o formulário
+        // seguro do Mercado Pago NA PRÓPRIA TELA.
+        const init = await apiPost('/api/portal/checkout/order-init', commonBody());
+        if (init.ref && init.publicKey) { await showCard(init); return; }
+        alert(init.error || 'Não foi possível iniciar o pagamento agora. Tente de novo em instantes.');
       }
     } catch { alert('Erro ao iniciar o pagamento. Verifique sua conexão e tente de novo.'); }
     finalize.disabled = false; finalize.textContent = old;
   });
+
+  // Formulário de cartão seguro (Card Brick do Mercado Pago) dentro do site.
+  async function showCard(init) {
+    const msg = el('div', { class: 'coupon-msg' });
+    view.replaceChildren(el('div', { class: 'co' },
+      el('button', { class: 'back', onclick: () => renderCheckout(plan) }, '‹ Voltar'),
+      el('div', { class: 'panel' },
+        el('h4', {}, 'Pagar com cartão'),
+        el('div', { style: 'font-size:1.5rem;font-weight:800;margin:4px 0 14px' }, money(init.amountCents)),
+        el('div', { id: 'cardBrick_container' }),
+        msg)));
+    const MP = window.MercadoPago;
+    if (!MP) { msg.className = 'coupon-msg err'; msg.textContent = 'Não foi possível carregar o pagamento por cartão. Use o PIX ou tente de novo.'; return; }
+    try {
+      const mp = new MP(init.publicKey, { locale: 'pt-BR' });
+      const bricks = mp.bricks();
+      await bricks.create('cardPayment', 'cardBrick_container', {
+        initialization: { amount: Math.max(0.5, init.amountCents / 100) },
+        callbacks: {
+          onReady: () => {},
+          onSubmit: async (formData) => {
+            msg.className = 'coupon-msg'; msg.textContent = 'Processando o pagamento…';
+            try {
+              const r = await apiPost('/api/portal/checkout/card', { ref: init.ref, ...formData });
+              if (r.status === 'approved') { location.href = `/checkout/retorno.html?ref=${encodeURIComponent(init.ref)}&st=ok`; return; }
+              if (r.status === 'in_process' || r.status === 'pending') { location.href = `/checkout/retorno.html?ref=${encodeURIComponent(init.ref)}&st=pendente`; return; }
+              msg.className = 'coupon-msg err'; msg.textContent = 'Pagamento não aprovado. Confira os dados ou tente outro cartão.';
+            } catch { msg.className = 'coupon-msg err'; msg.textContent = 'Não foi possível concluir. Tente de novo.'; }
+          },
+          onError: (e) => { msg.className = 'coupon-msg err'; msg.textContent = 'Confira os dados do cartão e tente de novo.'; console.error(e); },
+        },
+      });
+    } catch (e) { msg.className = 'coupon-msg err'; msg.textContent = 'Erro ao abrir o formulário de cartão. Tente de novo.'; console.error(e); }
+  }
 
   // Mostra o PIX (QR + copia-e-cola) NA PRÓPRIA TELA e fica conferindo o pagamento.
   function showPix(r) {
