@@ -65,3 +65,25 @@ export async function createPreference(order, baseUrl) {
 export async function getPayment(id) {
   return mpFetch(`/v1/payments/${encodeURIComponent(id)}`);
 }
+
+// PIX transparente: cria o pagamento e devolve o QR Code (imagem) e o copia-e-cola
+// para mostrar NA PRÓPRIA tela do checkout (sem redirecionar para o Mercado Pago).
+export async function createPixPayment(order, payer, baseUrl) {
+  const name = String(payer.name || 'Cliente').trim();
+  const body = {
+    transaction_amount: Math.max(0.5, Math.round(order.amountCents) / 100),
+    description: String(order.planName || 'Assinatura Wapp TV').slice(0, 250),
+    payment_method_id: 'pix',
+    external_reference: order.ref,
+    notification_url: `${baseUrl}/api/portal/mp/webhook`,
+    payer: {
+      email: payer.email || 'cliente@wapptv.app',
+      first_name: name.split(' ')[0] || 'Cliente',
+      last_name: name.split(' ').slice(1).join(' ') || 'Wapp TV',
+      ...(payer.cpf ? { identification: { type: 'CPF', number: String(payer.cpf).replace(/\D/g, '') } } : {}),
+    },
+  };
+  const r = await mpFetch('/v1/payments', { method: 'POST', body, idempotencyKey: order.ref });
+  const tx = r.point_of_interaction?.transaction_data || {};
+  return { paymentId: r.id, status: r.status, qrBase64: tx.qr_code_base64 || '', qrCode: tx.qr_code || '', ticketUrl: tx.ticket_url || '' };
+}

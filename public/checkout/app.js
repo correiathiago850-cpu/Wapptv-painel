@@ -75,6 +75,7 @@ function renderCheckout(plan) {
   const name = el('input', { class: 'input', placeholder: 'Seu nome completo' });
   const email = el('input', { class: 'input', type: 'email', placeholder: 'voce@email.com' });
   const phone = el('input', { class: 'input', inputmode: 'tel', placeholder: '(85) 9 9999-9999' });
+  const cpf = el('input', { class: 'input', inputmode: 'numeric', placeholder: '000.000.000-00 (para o PIX)' });
 
   const methodBox = el('div', { class: 'method-box' });
   const payPix = el('div', { class: 'pay sel', onclick: () => setMethod('pix') }, el('span', { html: PIX }), 'PIX', el('small', {}, 'Aprovação na hora'));
@@ -87,8 +88,8 @@ function renderCheckout(plan) {
     // Com o Checkout Pro, o pagamento é finalizado no ambiente seguro do Mercado Pago
     // (PIX, cartão ou boleto). Não pedimos dados de cartão aqui.
     const txt = m === 'pix'
-      ? 'Ao finalizar, você vai para o ambiente seguro do Mercado Pago e paga com PIX na hora (aprovação imediata).'
-      : 'Ao finalizar, você vai para o ambiente seguro do Mercado Pago e paga com cartão (pode parcelar).';
+      ? 'O QR Code do PIX aparece aqui mesmo, nesta tela. Você paga pelo app do seu banco e a confirmação é automática — sem sair do site.'
+      : 'Pagamento com cartão de crédito ou débito (pode parcelar), concluído em uma etapa segura do Mercado Pago.';
     methodBox.replaceChildren(el('div', {}, txt));
   }
   setMethod('pix');
@@ -148,20 +149,65 @@ function renderCheckout(plan) {
     refMsg);
   if (refParam) applyRef();
 
+  const apiPost = (path, body) => fetch(path, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-requested-with': 'fetch' }, body: JSON.stringify(body),
+  }).then((x) => x.json());
+  const commonBody = () => ({ planId: plan.id, name: name.value.trim(), email: email.value.trim(), whatsapp: phone.value.trim() || undefined, coupon: couponInput.value.trim() || undefined, ref: refInput.value.trim() || undefined });
+
   const finalize = el('button', { class: 'btn btn-green btn-block' }, 'Finalizar pagamento');
   finalize.addEventListener('click', async () => {
     if (!name.value.trim() || !email.value.trim()) { alert('Preencha seu nome e e-mail para continuar.'); return; }
-    finalize.disabled = true; finalize.textContent = 'Abrindo o pagamento…';
+    finalize.disabled = true;
+    const old = finalize.textContent;
+    finalize.textContent = method === 'pix' ? 'Gerando PIX…' : 'Abrindo o pagamento…';
     try {
-      const r = await fetch('/api/portal/checkout/create', {
-        method: 'POST', headers: { 'content-type': 'application/json', 'x-requested-with': 'fetch' },
-        body: JSON.stringify({ planId: plan.id, name: name.value.trim(), email: email.value.trim(), whatsapp: phone.value.trim() || undefined, coupon: couponInput.value.trim() || undefined, ref: refInput.value.trim() || undefined }),
-      }).then((x) => x.json());
-      if (r.initPoint) { location.href = r.initPoint; return; }
-      alert(r.error || 'Não foi possível iniciar o pagamento agora. Tente de novo em instantes.');
+      if (method === 'pix') {
+        if (!cpf.value.trim()) { alert('Informe seu CPF para gerar o PIX.'); finalize.disabled = false; finalize.textContent = old; return; }
+        const r = await apiPost('/api/portal/checkout/pix', { ...commonBody(), cpf: cpf.value.trim() });
+        if (r.qrCode || r.qrBase64) { showPix(r); return; }
+        alert(r.error || 'Não foi possível gerar o PIX agora. Tente de novo em instantes.');
+      } else {
+        const r = await apiPost('/api/portal/checkout/create', commonBody());
+        if (r.initPoint) { location.href = r.initPoint; return; }
+        alert(r.error || 'Não foi possível iniciar o pagamento agora. Tente de novo em instantes.');
+      }
     } catch { alert('Erro ao iniciar o pagamento. Verifique sua conexão e tente de novo.'); }
-    finalize.disabled = false; finalize.textContent = 'Finalizar pagamento';
+    finalize.disabled = false; finalize.textContent = old;
   });
+
+  // Mostra o PIX (QR + copia-e-cola) NA PRÓPRIA TELA e fica conferindo o pagamento.
+  function showPix(r) {
+    const img = r.qrBase64
+      ? el('img', { src: `data:image/png;base64,${r.qrBase64}`, alt: 'QR Code do PIX', style: 'display:block;width:230px;max-width:72%;margin:14px auto;background:#fff;padding:10px;border-radius:14px;border:1px solid var(--line)' })
+      : null;
+    const code = el('textarea', { class: 'input', readonly: 'readonly', rows: '3', style: 'font-size:.78rem;word-break:break-all;margin-top:6px' });
+    code.value = r.qrCode || '';
+    const copy = el('button', { class: 'btn btn-dark btn-block', style: 'margin-top:8px' }, 'Copiar código PIX');
+    copy.addEventListener('click', () => { navigator.clipboard?.writeText(r.qrCode || '').then(() => { copy.textContent = 'Copiado! ✓'; setTimeout(() => { copy.textContent = 'Copiar código PIX'; }, 1600); }, () => {}); });
+    const status = el('div', { style: 'display:flex;align-items:center;justify-content:center;gap:10px;margin-top:16px;color:var(--muted)' },
+      el('span', { class: 'spin', style: 'width:20px;height:20px;border:3px solid #e4e9e6;border-top-color:var(--green);border-radius:50%;display:inline-block;animation:sp 1s linear infinite' }),
+      el('span', {}, 'Aguardando o pagamento…'));
+    if (!document.getElementById('sp-kf')) { const s = el('style', { id: 'sp-kf' }); s.textContent = '@keyframes sp{to{transform:rotate(360deg)}}'; document.head.append(s); }
+    view.replaceChildren(el('div', { class: 'co' },
+      el('button', { class: 'back', onclick: () => renderCheckout(plan) }, '‹ Voltar'),
+      el('div', { class: 'panel', style: 'text-align:center' },
+        el('h4', { style: 'text-align:left' }, 'Pague com PIX'),
+        el('div', { style: 'font-size:1.6rem;font-weight:800;margin-top:4px' }, money(r.amountCents)),
+        img,
+        el('p', { class: 'trust', style: 'justify-content:center' }, 'Abra o app do seu banco → PIX → Pagar com QR Code, ou use o copia-e-cola abaixo.'),
+        code, copy, status)));
+    let tries = 0;
+    const poll = async () => {
+      tries++;
+      try {
+        const d = await fetch(`/api/portal/checkout/order/${encodeURIComponent(r.ref)}`).then((x) => x.json());
+        if (d.paid || d.status === 'manual') { location.href = `/checkout/retorno.html?ref=${encodeURIComponent(r.ref)}&st=ok`; return; }
+      } catch { /* tenta de novo */ }
+      if (tries < 220) setTimeout(poll, 3000);
+      else status.replaceChildren(el('span', {}, 'Se você já pagou, pode fechar: o acesso é liberado automaticamente assim que o banco confirmar.'));
+    };
+    setTimeout(poll, 3000);
+  }
 
   view.replaceChildren(el('div', { class: 'co' },
     el('button', { class: 'back', onclick: loadPlans }, '‹ Trocar plano'),
@@ -172,7 +218,8 @@ function renderCheckout(plan) {
       el('h4', {}, 'Seus dados'),
       el('div', { class: 'field' }, el('label', {}, 'Nome'), name),
       el('div', { class: 'field' }, el('label', {}, 'E-mail'), email),
-      el('div', { class: 'field' }, el('label', {}, 'WhatsApp'), phone)),
+      el('div', { class: 'field' }, el('label', {}, 'WhatsApp'), phone),
+      el('div', { class: 'field' }, el('label', {}, 'CPF'), cpf)),
     couponPanel,
     refPanel,
     el('div', { class: 'panel' },

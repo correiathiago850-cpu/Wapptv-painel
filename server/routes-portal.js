@@ -11,7 +11,7 @@ import { one, all, run, audit, appSettings } from './db.js';
 import { createSession, destroySession, destroySessionsOf, sessionCookie, loginAllowed, loginFailed, loginOk, safeEqual } from './auth.js';
 import { seal, open } from './crypto-box.js';
 import { fail, situation, daysLeft, str, wa, nowIso, log } from './util.js';
-import { mpConfig, createPreference, getPayment } from './mercadopago.js';
+import { mpConfig, createPreference, createPixPayment, getPayment } from './mercadopago.js';
 import { createOrder, fulfillOrder, orderByRef, orderPublic } from './checkout.js';
 
 const pubSettings = () => {
@@ -278,6 +278,22 @@ export const portalRoutes = {
       run('UPDATE checkout_orders SET mp_preference_id = ?, updated_at = ? WHERE id = ?', pref.id, nowIso(), order.id);
       return { ref: order.ref, initPoint: pref.initPoint };
     } catch (e) { fail(502, `Não foi possível iniciar o pagamento: ${e.message}`); }
+  },
+
+  // PIX NA PRÓPRIA TELA (sem redirecionar): gera o QR Code e o copia-e-cola.
+  'POST /checkout/pix': async (ctx) => {
+    const b = ctx.body || {};
+    if (!mpConfig().configured) fail(503, 'O pagamento ainda não está disponível. Fale com o suporte.');
+    const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(b.planId));
+    if (!plan) fail(400, 'Plano indisponível.');
+    const lineId = ctx.session ? (cachedLine(ctx.session.subject)?.id ?? null) : null;
+    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp }, coupon: b.coupon, ref: b.ref });
+    const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
+    try {
+      const pix = await createPixPayment({ ref: order.ref, planName: plan.name, amountCents: order.amount_cents }, { name: b.name, email: b.email, cpf: b.cpf }, baseUrl);
+      run('UPDATE checkout_orders SET mp_payment_id = ?, mp_status = ?, updated_at = ? WHERE id = ?', String(pix.paymentId), pix.status, nowIso(), order.id);
+      return { ref: order.ref, amountCents: order.amount_cents, qrBase64: pix.qrBase64, qrCode: pix.qrCode };
+    } catch (e) { fail(502, `Não foi possível gerar o PIX: ${e.message}`); }
   },
 
   // Renovação por quem já é cliente (logado). Estende a própria linha ao pagar.
