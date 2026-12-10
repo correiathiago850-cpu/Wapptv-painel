@@ -304,6 +304,7 @@ export const adminRoutes = {
   'GET /plans': () => ({
     items: all('SELECT * FROM sale_plans ORDER BY sort, id').map(planView),
     packages: CAT.COMBINED_PACKAGES.map((c) => ({ key: c.key, name: c.name, group: c.group })),
+    supplierPlans: CAT.PLANS.map((p) => ({ id: p.id, name: p.name })),
   }),
   'POST /plans': (ctx) => {
     const p = planInput(ctx.body);

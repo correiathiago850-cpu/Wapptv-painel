@@ -20,7 +20,7 @@ export async function renderSalePlans() {
     wrap.replaceChildren(spinner());
     let data;
     try { data = await get('/plans'); } catch (e) { wrap.replaceChildren(errorBox(e.message)); return; }
-    const { items, packages } = data;
+    const { items, packages, supplierPlans } = data;
 
     const head = h('div', { class: 'page-head' },
       h('div', {}, h('h1', {}, 'Planos de venda'),
@@ -61,7 +61,8 @@ export async function renderSalePlans() {
         { name: 'screens', label: 'Telas incluídas', type: 'number', min: 1, value: p?.screens ?? 2 },
         { name: 'badge', label: 'Selo (opcional)', value: p?.badge ?? '', placeholder: 'Ex.: Mais popular' },
         { name: 'features', label: 'Benefícios (um por linha)', type: 'textarea', value: (p ? p.features : DEFAULT_FEATURES).join('\n') },
-        ...(pkgOptions.length ? [{ name: 'packageKey', label: 'Pacote (opcional)', type: 'select', placeholder: '— Padrão —', options: pkgOptions, value: p?.packageKey ?? '' }] : []),
+        ...(pkgOptions.length ? [{ name: 'packageKey', label: 'Pacote (para liberar sozinho ao pagar)', type: 'select', placeholder: '— Escolha o pacote —', options: pkgOptions, value: p?.packageKey ?? '' }] : []),
+        ...((supplierPlans && supplierPlans.length) ? [{ name: 'supplierPlanId', label: 'Plano do fornecedor (para liberar sozinho ao pagar)', type: 'select', placeholder: '— Escolha o plano —', options: supplierPlans.map((x) => ({ value: String(x.id), label: `${x.id} — ${x.name}` })), value: p?.supplierPlanId != null ? String(p.supplierPlanId) : '' }] : []),
         { name: 'isTest', type: 'checkbox', label: 'É plano de teste (custa ~0,10 de crédito)', value: p?.isTest },
         { name: 'active', type: 'checkbox', label: 'Ativo (aparece no checkout)', value: p ? p.active : true },
       ], {
@@ -76,6 +77,7 @@ export async function renderSalePlans() {
             isTest: v.isTest,
             active: v.active,
             packageKey: v.packageKey || null,
+            supplierPlanId: v.supplierPlanId || null,
             features: String(v.features).split('\n').map((s) => s.trim()).filter(Boolean),
           };
           if (p) await put(`/plans/${p.id}`, body); else await post('/plans', body);
