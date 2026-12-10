@@ -3,6 +3,18 @@ const view = document.getElementById('view');
 const subtitle = document.getElementById('subtitle');
 
 const money = (c) => 'R$ ' + (c / 100).toFixed(2).replace('.', ',');
+
+// Carrega o SDK do Mercado Pago sob demanda (mesmo se a tag do HTML estiver velha).
+function loadMpSdk() {
+  return new Promise((resolve, reject) => {
+    if (window.MercadoPago) return resolve();
+    let s = document.getElementById('mp-sdk');
+    if (!s) { s = document.createElement('script'); s.id = 'mp-sdk'; s.src = 'https://sdk.mercadopago.com/js/v2'; document.head.append(s); }
+    s.addEventListener('load', () => (window.MercadoPago ? resolve() : reject(new Error('sdk'))));
+    s.addEventListener('error', () => reject(new Error('sdk')));
+    setTimeout(() => (window.MercadoPago ? resolve() : reject(new Error('timeout'))), 8000);
+  });
+}
 const el = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -191,8 +203,11 @@ function renderCheckout(plan) {
         el('div', { style: 'font-size:1.5rem;font-weight:800;margin:4px 0 14px' }, money(init.amountCents)),
         el('div', { id: 'cardBrick_container' }),
         msg)));
+    msg.className = 'coupon-msg'; msg.textContent = 'Carregando o formulário seguro…';
+    try { await loadMpSdk(); } catch { msg.className = 'coupon-msg err'; msg.textContent = 'Não foi possível carregar o pagamento por cartão (o Mercado Pago foi bloqueado). Atualize a página ou use o PIX.'; return; }
     const MP = window.MercadoPago;
     if (!MP) { msg.className = 'coupon-msg err'; msg.textContent = 'Não foi possível carregar o pagamento por cartão. Use o PIX ou tente de novo.'; return; }
+    msg.textContent = '';
     try {
       const mp = new MP(init.publicKey, { locale: 'pt-BR' });
       const bricks = mp.bricks();

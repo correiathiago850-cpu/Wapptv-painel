@@ -142,19 +142,20 @@ async function serveStatic(req, res, path) {
     const isCode = ['.html', '.webmanifest', '.js', '.css', '.json', '.map'].includes(ext) || file.endsWith('sw.js');
     const etag = `"${st.size.toString(16)}-${Math.round(st.mtimeMs).toString(16)}"`;
     const lastModified = st.mtime.toUTCString();
+    // A CSP do checkout PRECISA ir também no 304, senão a revalidação sobrescreve
+    // a CSP guardada pela versão restrita e o SDK do Mercado Pago é bloqueado.
+    const csp = path.startsWith('/checkout') ? { 'Content-Security-Policy': CHECKOUT_CSP } : {};
     // Revalidação barata: se o navegador já tem esta versão, responde 304.
     const inm = req.headers['if-none-match'];
     const ims = req.headers['if-modified-since'];
     if ((inm && inm === etag) || (ims && Date.parse(ims) >= Math.floor(st.mtimeMs / 1000) * 1000)) {
-      res.writeHead(304, { ...SECURITY_HEADERS, ETag: etag, 'Cache-Control': isCode ? 'no-cache' : 'public, max-age=86400' });
+      res.writeHead(304, { ...SECURITY_HEADERS, ...csp, ETag: etag, 'Cache-Control': isCode ? 'no-cache' : 'public, max-age=86400' });
       return res.end();
     }
     res.writeHead(200, {
-      ...SECURITY_HEADERS, 'Content-Type': TYPES[ext] || 'application/octet-stream',
+      ...SECURITY_HEADERS, ...csp, 'Content-Type': TYPES[ext] || 'application/octet-stream',
       ETag: etag, 'Last-Modified': lastModified,
       'Cache-Control': isCode ? 'no-cache' : 'public, max-age=86400',
-      // Só a página do checkout pode carregar o SDK do Mercado Pago.
-      ...(path.startsWith('/checkout') ? { 'Content-Security-Policy': CHECKOUT_CSP } : {}),
     });
     res.end(req.method === 'HEAD' ? undefined : await readFile(file));
   } catch {
