@@ -1,5 +1,5 @@
 import { h, icon, toast } from '../ui.js';
-import { get, put } from '../api.js';
+import { get, put, post } from '../api.js';
 
 const GATEWAYS = [
   ['none', 'Nenhum (checkout em esboço)'],
