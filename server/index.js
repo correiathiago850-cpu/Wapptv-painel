@@ -122,9 +122,23 @@ async function serveStatic(req, res, path) {
     const st = await stat(file);
     if (!st.isFile()) throw new Error('não é arquivo');
     const ext = extname(file);
+    // Código do app (html, js, css, manifest, sw) é revalidado a cada carregamento
+    // (no-cache + ETag): assim toda publicação nova aparece na hora, sem esperar
+    // cache do navegador. Imagens/fontes continuam guardadas por 1 dia.
+    const isCode = ['.html', '.webmanifest', '.js', '.css', '.json', '.map'].includes(ext) || file.endsWith('sw.js');
+    const etag = `"${st.size.toString(16)}-${Math.round(st.mtimeMs).toString(16)}"`;
+    const lastModified = st.mtime.toUTCString();
+    // Revalidação barata: se o navegador já tem esta versão, responde 304.
+    const inm = req.headers['if-none-match'];
+    const ims = req.headers['if-modified-since'];
+    if ((inm && inm === etag) || (ims && Date.parse(ims) >= Math.floor(st.mtimeMs / 1000) * 1000)) {
+      res.writeHead(304, { ...SECURITY_HEADERS, ETag: etag, 'Cache-Control': isCode ? 'no-cache' : 'public, max-age=86400' });
+      return res.end();
+    }
     res.writeHead(200, {
       ...SECURITY_HEADERS, 'Content-Type': TYPES[ext] || 'application/octet-stream',
-      'Cache-Control': ext === '.html' || ext === '.webmanifest' || file.endsWith('sw.js') ? 'no-cache' : 'public, max-age=3600',
+      ETag: etag, 'Last-Modified': lastModified,
+      'Cache-Control': isCode ? 'no-cache' : 'public, max-age=86400',
     });
     res.end(req.method === 'HEAD' ? undefined : await readFile(file));
   } catch {
