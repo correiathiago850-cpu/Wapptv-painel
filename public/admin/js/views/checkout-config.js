@@ -9,7 +9,9 @@ const GATEWAYS = [
 ];
 
 export async function renderCheckoutConfig() {
-  const { settings: s } = await get('/settings');
+  const d = await get('/settings');
+  const s = d.settings;
+  const mp = d.mp || {};
   const active = h('select', { class: 'input' }, GATEWAYS.map(([v, l]) => h('option', { value: v }, l)));
   active.value = s.payment_gateway || 'none';
   const backup = h('select', { class: 'input' }, GATEWAYS.map(([v, l]) => h('option', { value: v }, l)));
@@ -37,11 +39,41 @@ export async function renderCheckoutConfig() {
     } catch (e) { toast(e.message, 'err'); } finally { saveWelcome.disabled = false; }
   } }, icon('check', 18), 'Salvar mensagem');
 
+  // ----- Mercado Pago (chaves guardadas com segurança no servidor) -----
+  const mpMode = h('select', { class: 'input' }, h('option', { value: 'test' }, 'Teste (sem dinheiro de verdade)'), h('option', { value: 'prod' }, 'Produção (cobrança real)'));
+  mpMode.value = mp.mode || 'test';
+  const mpPub = h('input', { class: 'input', value: mp.public_key || '', maxlength: 200, placeholder: 'TEST-xxxxxxxx-xxxx-...' , autocomplete: 'off', spellcheck: 'false' });
+  const mpTok = h('input', { class: 'input', type: 'password', value: '', maxlength: 500, autocomplete: 'off', spellcheck: 'false',
+    placeholder: mp.has_access_token ? '•••• já configurado (deixe em branco para manter)' : 'APP_USR-... ou TEST-... (secreto)' });
+  const mpStatus = h('span', { class: `pill ${mp.has_access_token ? 'active' : ''}` }, mp.has_access_token ? 'Access Token configurado' : 'Access Token pendente');
+  const saveMp = h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
+    saveMp.disabled = true;
+    try {
+      const body = { mode: mpMode.value, public_key: mpPub.value.trim() };
+      if (mpTok.value.trim()) body.access_token = mpTok.value.trim();
+      const r = await put('/settings/mp', body);
+      mpTok.value = '';
+      const nm = r.mp || {};
+      mpStatus.className = `pill ${nm.has_access_token ? 'active' : ''}`;
+      mpStatus.textContent = nm.has_access_token ? 'Access Token configurado' : 'Access Token pendente';
+      mpTok.placeholder = nm.has_access_token ? '•••• já configurado (deixe em branco para manter)' : 'APP_USR-... ou TEST-... (secreto)';
+      toast('Mercado Pago salvo com segurança.');
+    } catch (e) { toast(e.message, 'err'); } finally { saveMp.disabled = false; }
+  } }, icon('check', 18), 'Salvar chaves');
+
   return h('div', {},
     h('div', { class: 'page-head' }, h('h1', {}, 'Checkout')),
     h('div', { class: 'note-box' },
       h('strong', {}, 'Como funciona: '),
       'a tela que o cliente vê (layout) é sempre a mesma. Aqui você escolhe qual "motor de pagamento" ela usa por trás e deixa um reserva. Trocar aqui ', h('strong', {}, 'não muda nada'), ' para o cliente.'),
+    h('section', { class: 'panel panel-pad form-grid' },
+      h('div', { class: 'page-head' }, h('h3', {}, 'Mercado Pago'), h('div', { class: 'spacer' }), mpStatus),
+      h('p', { class: 'muted' }, 'Cole aqui as chaves do Mercado Pago. O Access Token é guardado criptografado no servidor e nunca volta para a tela, nunca vai para o navegador do cliente e nunca para o GitHub. Comece pelo modo "Teste" para validar sem dinheiro de verdade.'),
+      h('div', { class: 'form-grid two' },
+        h('div', { class: 'field' }, h('label', {}, 'Modo'), mpMode, h('span', { class: 'hint' }, 'Use as credenciais de TESTE com o modo Teste; as de PRODUÇÃO com o modo Produção.')),
+        h('div', { class: 'field' }, h('label', {}, 'Public Key'), mpPub, h('span', { class: 'hint' }, 'Pública — usada na telinha do cartão.'))),
+      h('div', { class: 'field' }, h('label', {}, 'Access Token (secreto)'), mpTok, h('span', { class: 'hint' }, 'Depois de salvo não aparece mais. Para trocar, cole um novo; para manter, deixe em branco.')),
+      h('div', {}, saveMp)),
     h('section', { class: 'panel panel-pad form-grid' },
       h('h3', {}, 'Gateway de pagamento'),
       h('div', { class: 'form-grid two' },

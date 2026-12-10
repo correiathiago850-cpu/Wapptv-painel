@@ -12,6 +12,7 @@ import {
 } from './auth.js';
 import { fail, period, money, wa, str, situation, daysLeft, page, DAY, nowIso, log } from './util.js';
 import { financeStats, dayStartIso, dayEndIso } from './finance.js';
+import { seal } from './crypto-box.js';
 
 // ---------- Visões ----------
 const profileOf = (id) => one('SELECT name, email, phone, internal_notes FROM profiles WHERE line_id = ?', id) || {};
@@ -780,9 +781,14 @@ export const adminRoutes = {
   'GET /settings': () => {
     const c = apiConfig();
     const mask = (k) => (k ? `${k.slice(0, 3)}••••${k.slice(-4)}` : '');
+    // Mercado Pago: o Access Token é um SEGREDO — nunca volta para o navegador.
+    // Só informamos se já está configurado, o modo (teste/produção) e a Public Key
+    // (que é pública por natureza, usada na telinha do cartão).
+    const mp = getSetting('mp', {}) || {};
     return {
       settings: appSettings(),
       api: { base_url: c.baseUrl, auth_mode: c.authMode, api_key_masked: mask(c.apiKey), has_api_key: Boolean(c.apiKey), username: c.username, has_password: Boolean(c.password), configured: apiConfigured() },
+      mp: { mode: mp.mode || 'test', public_key: mp.public_key || '', has_access_token: Boolean(mp.access_token_enc) },
     };
   },
 
@@ -865,6 +871,34 @@ export const adminRoutes = {
     setSetting('app', next);
     audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'settings.update', ok: true, ip: ctx.ip });
     return { settings: next };
+  },
+  // Mercado Pago: grava as chaves NO SERVIDOR. O Access Token é criptografado
+  // (seal) e nunca volta para o navegador nem vai para o GitHub. A Public Key
+  // pode ser lida (é pública por natureza). Também liga o gateway "mercadopago".
+  'PUT /settings/mp': (ctx) => {
+    const b = ctx.body || {};
+    const cur = getSetting('mp', {}) || {};
+    const next = { ...cur };
+    if (b.mode !== undefined) next.mode = b.mode === 'prod' ? 'prod' : 'test';
+    if (b.public_key !== undefined) {
+      const v = String(b.public_key || '').trim();
+      if (v && !/^(TEST-|APP_USR-)[\w-]{10,200}$/.test(v)) fail(400, 'Public Key em formato inválido (começa com TEST- ou APP_USR-).');
+      next.public_key = v;
+    }
+    if (b.access_token) {
+      const t = String(b.access_token).trim();
+      if (!/^(TEST-|APP_USR-)[\w-]{20,500}$/.test(t)) fail(400, 'Access Token em formato inválido (começa com TEST- ou APP_USR-).');
+      next.access_token_enc = seal(t); // criptografado; nunca é devolvido
+    }
+    if (b.clear) { delete next.access_token_enc; next.public_key = ''; }
+    setSetting('mp', next);
+    // Liga o gateway ativo como Mercado Pago quando há chave (sem mexer no reserva).
+    if (next.access_token_enc && !b.clear) {
+      const app = { ...appSettings() };
+      if (app.payment_gateway !== 'mercadopago') { app.payment_gateway = 'mercadopago'; setSetting('app', app); }
+    }
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'settings.mp_update', ok: true, detail: next.mode || 'test', ip: ctx.ip });
+    return adminRoutes['GET /settings'](ctx);
   },
   // Conexão com a API: grava no servidor; a chave nunca volta para o navegador.
   'PUT /settings/api': (ctx) => {
