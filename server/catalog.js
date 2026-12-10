@@ -121,17 +121,54 @@ export const iptvName = (id) => IPTV_PACKAGES.find((p) => p.id === id)?.name ?? 
 export const p2pName = (id) => P2P_PACKAGES.find((p) => p.id === id)?.name ?? null;
 
 // ---------- Pacotes COMBINADOS (um nome -> IPTV + P2P do mesmo país/variante) ----------
-// O cliente escolhe UM pacote pelo nome e o sistema troca os dois (IPTV e P2P) de uma vez.
+// O cliente escolhe UM pacote pelo nome e o sistema troca os DOIS (IPTV e P2P) de uma
+// vez. IMPORTANTE: na API do fornecedor cada linha tem UM pacote IPTV + UM pacote P2P
+// (só "addons" é lista). Por isso o cliente escolhe um pacote por vez; "Todos os
+// pacotes (Completo)" é o pacote que já inclui tudo. Lista curada à mão (com os IDs do
+// catálogo acima) para garantir que IPTV e P2P sempre batem — sem krator+, whot e nexus
+// (serviços à parte) e sem os pacotes técnicos (vazio, câmeras, sem conteúdo).
 const stripNum = (s) => String(s || '').replace(/^\s*\d+\.\s*/, '').trim();
-export const COMBINED_PACKAGES = (() => {
-  const out = [];
-  for (const ip of IPTV_PACKAGES) {
-    const key = stripNum(ip.name).toLowerCase();
-    const pp = P2P_PACKAGES.find((p) => !p.unavailable && stripNum(p.name).toLowerCase() === key);
-    if (pp) out.push({ key, name: stripNum(ip.name), group: ip.group, iptv: ip.id, p2p: pp.id });
-  }
-  return out;
-})();
+export const COMBINED_PACKAGES = [
+  // Todos os pacotes inclusos (vem primeiro: é o "tudo liberado").
+  { key: 'completo', name: 'Todos os pacotes (Completo)', group: 'Todos os pacotes', iptv: 69, p2p: '667a0f479ab1ca5452bf15ad' },
+  { key: 'completo-18', name: 'Todos os pacotes (Completo) + Adultos', group: 'Todos os pacotes', iptv: 95, p2p: '5da17892133a1d61888029aa' },
+  // Brasil
+  { key: 'brasil', name: 'Brasil', group: 'Brasil', iptv: 30, p2p: '64399dca5ea59e8a1de2b083' },
+  { key: 'brasil-18', name: 'Brasil + Adultos', group: 'Brasil', iptv: 70, p2p: '646d1492db22a7b1bc518941' },
+  // Portugal
+  { key: 'portugal', name: 'Portugal', group: 'Portugal', iptv: 98, p2p: '64399ddfc8f60489be2e8fc5' },
+  { key: 'portugal-18', name: 'Portugal + Adultos', group: 'Portugal', iptv: 99, p2p: '646d14bc06e850b151d4675e' },
+  // Uruguai
+  { key: 'uruguai', name: 'Uruguai', group: 'Uruguai', iptv: 48, p2p: '64399df0871a4e89f97b8d81' },
+  { key: 'uruguai-18', name: 'Uruguai + Adultos', group: 'Uruguai', iptv: 73, p2p: '646d14d85c2df2b15f760cd0' },
+  // República Dominicana
+  { key: 'rep-dominicana', name: 'República Dominicana', group: 'República Dominicana', iptv: 36, p2p: '64399dfde006f08959c23d8b' },
+  { key: 'rep-dominicana-18', name: 'República Dominicana + Adultos', group: 'República Dominicana', iptv: 78, p2p: '646d1539621370b23498049d' },
+  // Argentina
+  { key: 'argentina', name: 'Argentina', group: 'Argentina', iptv: 42, p2p: '646d2b7b15c9b7b11598baef' },
+  { key: 'argentina-18', name: 'Argentina + Adultos', group: 'Argentina', iptv: 79, p2p: '646d1561529e92b20a646458' },
+  // Venezuela
+  { key: 'venezuela', name: 'Venezuela', group: 'Venezuela', iptv: 53, p2p: '6462a77d75d585b1541c8bdf' },
+  { key: 'venezuela-18', name: 'Venezuela + Adultos', group: 'Venezuela', iptv: 75, p2p: '646d1551200bf0b16dba50d3' },
+  // Colômbia
+  { key: 'colombia', name: 'Colômbia', group: 'Colômbia', iptv: 56, p2p: '646d2e2d9f6176b1d5674101' },
+  { key: 'colombia-18', name: 'Colômbia + Adultos', group: 'Colômbia', iptv: 81, p2p: '64810270c89ed6a620de78fe' },
+  // Paraguai
+  { key: 'paraguai', name: 'Paraguai', group: 'Paraguai', iptv: 47, p2p: '6480cee6556b165b7f3f7670' },
+  { key: 'paraguai-18', name: 'Paraguai + Adultos', group: 'Paraguai', iptv: 77, p2p: '6480e279c03bd7a57debca30' },
+  // Peru
+  { key: 'peru', name: 'Peru', group: 'Peru', iptv: 92, p2p: '647fc3ce3537090f240bc36b' },
+  { key: 'peru-18', name: 'Peru + Adultos', group: 'Peru', iptv: 93, p2p: '6480dd39aad4065c2030c726' },
+  // México
+  { key: 'mexico', name: 'México', group: 'México', iptv: 41, p2p: '646d2e0615c9b7b11598baf0' },
+  { key: 'mexico-18', name: 'México + Adultos', group: 'México', iptv: 76, p2p: '648102b26e5c04a5b4bdae06' },
+  // Espanha
+  { key: 'espanha', name: 'Espanha', group: 'Espanha', iptv: 62, p2p: '646d2dd8c89a82b2081d51fe' },
+  { key: 'espanha-18', name: 'Espanha + Adultos', group: 'Espanha', iptv: 80, p2p: '648102cc21c828a59049927b' },
+  // Estados Unidos
+  { key: 'eua', name: 'Estados Unidos', group: 'Estados Unidos', iptv: 65, p2p: '646d2ce9d6c8ecb174517ec6' },
+  { key: 'eua-18', name: 'Estados Unidos + Adultos', group: 'Estados Unidos', iptv: 83, p2p: '646d156d200bf0b16dba50d4' },
+];
 export const combinedByKey = (key) => COMBINED_PACKAGES.find((c) => c.key === String(key || '').toLowerCase()) || null;
 export const combinedByIptv = (id) => COMBINED_PACKAGES.find((c) => c.iptv === Number(id)) || null;
 // Nome único do pacote atual do cliente (prioriza o combinado; senão cai no IPTV/P2P).

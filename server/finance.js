@@ -12,7 +12,9 @@ export function dayStartIso(date) { return new Date(`${date}T00:00:00-03:00`).to
 export function dayEndIso(date) { return new Date(`${date}T23:59:59.999-03:00`).toISOString(); }
 
 export function financeStats(fromIso, toIso) {
-  const pays = all("SELECT * FROM payments WHERE status = 'valid' AND paid_at >= ? AND paid_at <= ? ORDER BY paid_at", fromIso, toIso);
+  const rows = all('SELECT * FROM payments WHERE paid_at >= ? AND paid_at <= ? ORDER BY paid_at', fromIso, toIso);
+  const pays = rows.filter((p) => p.status === 'valid');
+  const voids = rows.filter((p) => p.status === 'void');
   const revenueCents = pays.reduce((s, p) => s + (p.amount_cents || 0), 0);
   const byMethod = {};
   for (const k of Object.keys(METHOD_LABELS)) byMethod[k] = { key: k, label: METHOD_LABELS[k], count: 0, cents: 0 };
@@ -32,9 +34,17 @@ export function financeStats(fromIso, toIso) {
   }
   const series = [...seriesMap.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([date, v]) => ({ date, cents: v.cents, count: v.count }));
   const avgTicket = pays.length ? Math.round(revenueCents / pays.length) : 0;
+  // Estornos (reembolsos) e taxa de aprovação. Hoje os pagamentos são lançados à
+  // mão, então "taxa de aprovação" = aprovados ÷ (aprovados + estornados). Quando o
+  // Mercado Pago entrar, as recusas do cartão também passam a contar aqui.
+  const refundsCents = voids.reduce((s, p) => s + (p.amount_cents || 0), 0);
+  const denom = pays.length + voids.length;
+  const approvalRate = denom ? Math.round((pays.length / denom) * 100) : null;
+  const card = byMethod.cartao || { count: 0, cents: 0 };
   return {
     from: fromIso, to: toIso, revenueCents, payments: pays.length, renewals, avulsos,
     newClients, referrals: refs.length, avgTicket, byMethod: Object.values(byMethod), series,
+    refunds: voids.length, refundsCents, approvalRate, cardCount: card.count, cardCents: card.cents,
   };
 }
 
@@ -54,6 +64,9 @@ export function financePdf(stats, { company = 'Wapp TV', fromDate, toDate } = {}
   doc.kv('Novos assinantes', String(stats.newClients));
   doc.kv('Assinaram por indicação', String(stats.referrals));
   doc.kv('Ticket médio', fmtBRL(stats.avgTicket));
+  if (stats.approvalRate !== null && stats.approvalRate !== undefined) doc.kv('Taxa de aprovação', `${stats.approvalRate}%`);
+  doc.kv('Estornos (reembolsos)', `${stats.refunds || 0} (${fmtBRL(stats.refundsCents || 0)})`);
+  doc.kv('Pago no cartão', `${stats.cardCount || 0} (${fmtBRL(stats.cardCents || 0)})`);
   doc.spacer(8);
 
   doc.h('Por forma de pagamento');

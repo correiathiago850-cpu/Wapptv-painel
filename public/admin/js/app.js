@@ -7,7 +7,6 @@ import { renderCustomers } from './views/customers.js';
 import { renderCustomer } from './views/customer.js';
 import { renderNewCustomer } from './views/new-customer.js';
 import { renderTrials } from './views/trials.js';
-import { renderPayments } from './views/payments.js';
 import { renderHistory } from './views/history.js';
 import { renderSupport, renderTicket } from './views/support.js';
 import { renderCatalog } from './views/catalog.js';
@@ -42,7 +41,6 @@ const NAV = [
   { href: '#/clientes/novo', label: 'Novo cliente', icon: 'userPlus', match: /^\/clientes\/novo/ },
   { href: '#/testes', label: 'Contas de teste', icon: 'flask', match: /^\/testes/ },
   { href: '#/clientes?view=expiring7', label: 'Vencimentos', icon: 'calendar', match: /^\/vencimentos/ },
-  { href: '#/pagamentos', label: 'Pagamentos', icon: 'wallet', match: /^\/pagamentos/ },
   { href: '#/suporte', label: 'Suporte', icon: 'chat', match: /^\/suporte/, badge: 'tickets' },
   { href: '#/historico', label: 'Histórico', icon: 'history', match: /^\/historico/ },
   { section: 'Checkout e vendas' },
@@ -72,7 +70,8 @@ const ROUTES = [
   [/^\/clientes\/(\d+)$/, renderCustomer],
   [/^\/clientes$/, renderCustomers],
   [/^\/testes$/, renderTrials],
-  [/^\/pagamentos$/, renderPayments],
+  // "Pagamentos" foi unido ao Financeiro: mantém o link antigo funcionando.
+  [/^\/pagamentos$/, ({ navigate }) => { navigate('#/financeiro?tab=pagamentos'); return h('div', {}); }],
   [/^\/historico$/, renderHistory],
   [/^\/suporte\/(\d+)$/, renderTicket],
   [/^\/suporte$/, renderSupport],

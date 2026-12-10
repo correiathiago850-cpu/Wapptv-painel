@@ -50,12 +50,6 @@ export async function renderPortalConfig() {
   const allowPwd = h('input', { type: 'checkbox', id: 'allow-pwd' }); allowPwd.checked = Boolean(s.allow_client_password_change);
   const allowPkg = h('input', { type: 'checkbox', id: 'allow-pkg' }); allowPkg.checked = Boolean(s.allow_client_package_change);
 
-  // Mensagem de boas-vindas (ao assinar) — pronta para quando o envio ligar.
-  const wcOn = h('input', { type: 'checkbox', id: 'wc-on' }); wcOn.checked = Boolean(s.welcome_enabled);
-  const wcWa = h('input', { type: 'checkbox', id: 'wc-wa' }); wcWa.checked = (s.welcome_channels || []).includes('whatsapp');
-  const wcMail = h('input', { type: 'checkbox', id: 'wc-mail' }); wcMail.checked = (s.welcome_channels || []).includes('email');
-  const wcMsg = h('textarea', { class: 'input', maxlength: 1000, rows: '7' }); wcMsg.value = s.welcome_message || '';
-
   const faqList = h('div', { class: 'form-grid' });
   const addFaq = (q = '', a = '') => {
     const qi = h('input', { class: 'input', value: q, maxlength: 200, placeholder: 'Pergunta', 'aria-label': 'Pergunta' });
@@ -80,13 +74,6 @@ export async function renderPortalConfig() {
       h('p', { class: 'muted' }, 'É a mesma senha usada nos aplicativos. O cliente sempre pode alterar nome, e-mail e WhatsApp.'),
       h('label', { class: 'check', for: 'allow-pkg' }, allowPkg, 'Permitir que o cliente troque o próprio pacote'),
       h('p', { class: 'muted' }, 'O cliente escolhe o pacote pelo nome e o sistema muda IPTV e P2P de uma vez. Use com cuidado: a troca vale na hora.')),
-    h('div', { class: 'form-section' }, h('h3', {}, 'Mensagem de boas-vindas (ao assinar)'),
-      h('label', { class: 'check', for: 'wc-on' }, wcOn, 'Enviar uma mensagem de boas-vindas quando o cliente assinar'),
-      h('p', { class: 'muted' }, 'O envio automático entra quando você ligar o e-mail e/ou o WhatsApp. Variáveis: {nome} {usuario} {senha} {plano} {ativacao} {portal} {renovar}. (A {senha} só existe aqui, na mensagem de boas-vindas da compra.)'),
-      field('wc-msg', 'Mensagem', wcMsg),
-      h('div', { class: 'btn-row' },
-        h('label', { class: 'check', for: 'wc-wa' }, wcWa, 'Enviar por WhatsApp'),
-        h('label', { class: 'check', for: 'wc-mail' }, wcMail, 'Enviar por e-mail'))),
     h('div', { class: 'form-section' }, h('h3', {}, 'Perguntas frequentes'), faqList,
       h('button', { type: 'button', class: 'btn btn-sm', onclick: () => addFaq() }, icon('plus', 16), 'Adicionar pergunta')),
     h('div', { class: 'form-actions' }, save));
@@ -96,8 +83,6 @@ export async function renderPortalConfig() {
       await put('/settings', {
         company_name: company.value.trim(), support_whatsapp: wa.value.trim(), support_hours: hours.value.trim(),
         whatsapp_message: msg.value.trim(), allow_client_password_change: allowPwd.checked, allow_client_package_change: allowPkg.checked,
-        welcome_enabled: wcOn.checked, welcome_message: wcMsg.value.trim(),
-        welcome_channels: [wcWa.checked ? 'whatsapp' : null, wcMail.checked ? 'email' : null].filter(Boolean),
         faq: [...faqList.children].map((x) => x._get()).filter((x) => x.q && x.a),
       });
       toast('Portal do cliente salvo.');

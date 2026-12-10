@@ -155,6 +155,23 @@ export function absorbLine(data) {
  * do cliente; a senha fica apenas na memória desta chamada e nunca é salva.
  */
 export async function fetchLineWithPassword(username) {
+  // Busca RÁPIDA: pergunta à API só por esse usuário (generalSearch), em vez de
+  // baixar todas as linhas. É o que deixa o login do cliente rápido.
+  try {
+    const r = await api('GET', '/lines', { query: { page: 1, quantityPerPage: 50, generalSearch: username } });
+    const list = listFrom(r.data);
+    if (list.length) {
+      const found = list.map(normalizeLine).find((l) => Number.isFinite(l.id) && String(l.username) === String(username));
+      if (found) {
+        // Atualiza só essa linha no cache (sem apagar as outras nem marcar sync completo).
+        const { password, ...safe } = found;
+        db.prepare('INSERT INTO lines_cache(id, username, data, synced_at) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET username = excluded.username, data = excluded.data, synced_at = excluded.synced_at')
+          .run(found.id, found.username, JSON.stringify(safe), new Date().toISOString());
+        return found;
+      }
+    }
+  } catch (e) { log('Busca rápida de linha falhou, caindo para sincronização completa:', e.message); }
+  // Reserva: varre tudo (primeiro login, cache vazio ou API sem generalSearch).
   const items = await fetchAllRaw();
   const lines = storeAll(items);
   return lines.find((l) => String(l.username) === String(username)) || null;

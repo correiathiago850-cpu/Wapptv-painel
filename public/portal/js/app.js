@@ -5,7 +5,18 @@ import {
 import { get, post, patch, setUnauthorizedHandler } from './api.js';
 
 const root = document.getElementById('app');
-const state = { me: null, pub: null };
+const state = { me: null, pub: null, meAt: 0 };
+
+// Reaproveita o /me recém-carregado por alguns segundos para o portal não pedir
+// os mesmos dados duas vezes ao abrir (boot + tela inicial). Depois de qualquer
+// alteração (trocar pacote, salvar dados) chamamos invalidateMe() para buscar de novo.
+async function freshMe() {
+  if (state.me && Date.now() - state.meAt < 3000) return state.me;
+  state.me = await get('/me');
+  state.meAt = Date.now();
+  return state.me;
+}
+const invalidateMe = () => { state.meAt = 0; };
 
 const NAV = [
   ['#/', 'Início', 'dashboard', /^\/$/],
@@ -141,12 +152,12 @@ function openPackageModal(me) {
   confirm.addEventListener('click', async () => {
     if (!selected) return toast('Escolha um pacote.', 'err');
     confirm.disabled = true;
-    try { await post('/me/package', { key: selected }); m.close(); toast('Pacote alterado.'); route(); }
+    try { await post('/me/package', { key: selected }); invalidateMe(); m.close(); toast('Pacote alterado.'); route(); }
     catch (ex) { toast(ex.message, 'err'); confirm.disabled = false; }
   });
 
   const body = h('div', { class: 'pkg-modal' },
-    h('p', { class: 'muted' }, 'Escolha o pacote da sua Wapp TV. A troca vale na hora.'),
+    h('p', { class: 'muted' }, 'Escolha o pacote da sua Wapp TV. Quer tudo liberado? Escolha "Todos os pacotes (Completo)". A troca vale na hora e muda os canais e os filmes/séries de uma vez.'),
     list,
     h('div', { class: 'form-actions' }, cancel, confirm));
   m = modal('Mude seu pacote', body);
@@ -193,8 +204,7 @@ function daysText(d) {
 }
 
 async function pageHome() {
-  const me = await get('/me');
-  state.me = me;
+  const me = await freshMe();
   const a = me.account;
   const [big, small] = daysText(a.daysLeft);
   const first = (a.profile.name || '').split(' ')[0];
@@ -303,12 +313,12 @@ async function pageApps() {
   try { apps = (await get('/apps-list')).items || []; } catch { apps = []; }
   const appsGrid = apps.length
     ? h('div', { class: 'apps-grid' }, apps.map((a) => {
-      const tvsBox = a.tvs ? h('div', { class: 'app-tvs', hidden: true }, h('strong', {}, 'Funciona em: '), a.tvs) : null;
-      let chev = null;
-      if (a.tvs) {
-        chev = h('button', { class: 'btn btn-ghost btn-sm app-chev', type: 'button', 'aria-label': 'Ver TVs compatíveis' }, icon('chevron', 16));
-        chev.onclick = () => { tvsBox.hidden = !tvsBox.hidden; chev.classList.toggle('open', !tvsBox.hidden); };
-      }
+      // A seta aparece SEMPRE: ao tocar, mostra em quais TVs o app funciona.
+      // Se o lojista ainda não informou as TVs desse app, mostra um texto padrão.
+      const tvsText = a.tvs || 'Compatível com a maioria das Smart TVs (Samsung, LG, Android TV), TV Box e celular. Na dúvida sobre o seu aparelho, fale com o suporte.';
+      const tvsBox = h('div', { class: 'app-tvs', hidden: true }, h('strong', {}, 'Funciona em: '), tvsText);
+      const chev = h('button', { class: 'btn btn-ghost btn-sm app-chev', type: 'button', 'aria-label': 'Ver em quais TVs funciona' }, icon('chevron', 16));
+      chev.onclick = () => { tvsBox.hidden = !tvsBox.hidden; chev.classList.toggle('open', !tvsBox.hidden); };
       return h('div', { class: 'app-card-wrap' },
         h('div', { class: 'app-card' },
           a.logo ? h('img', { class: 'app-ico-img', src: a.logo, alt: '' }) : h('div', { class: 'app-ico' }, icon('tv', 26)),
@@ -339,7 +349,7 @@ async function pageApps() {
     h('h1', {}, 'Aplicativos e TVs'),
     h('section', { class: 'panel panel-pad form-grid' },
       h('h2', {}, 'Ative nos seus aparelhos'),
-      h('p', { class: 'muted' }, 'Escolha o aplicativo da sua TV e solicite a ativação.'),
+      h('p', { class: 'muted' }, 'Escolha o aplicativo da sua TV e solicite a ativação. Toque na seta (›) de cada app para ver em quais TVs ele funciona.'),
       appsGrid),
     h('section', { class: 'panel panel-pad form-grid' },
       h('h2', {}, 'Aplicativos recomendados'),
@@ -434,8 +444,7 @@ async function pageTicket(id) {
 }
 
 async function pageAccount() {
-  const me = await get('/me');
-  state.me = me;
+  const me = await freshMe();
   const a = me.account;
   const name = h('input', { class: 'input', id: 'a-name', maxlength: 120, value: a.profile.name || '' });
   const email = h('input', { class: 'input', id: 'a-email', type: 'email', maxlength: 160, value: a.profile.email || '' });
@@ -456,7 +465,7 @@ async function pageAccount() {
     if (wa.value.trim() && wa.value.trim() !== (a.whatsapp || '')) body.whatsapp = wa.value.trim();
     if (!Object.keys(body).length) return toast('Nenhuma alteração.');
     save.disabled = true;
-    try { await patch('/me', body); toast('Dados salvos.'); route(); } catch (ex) { toast(ex.message, 'err'); save.disabled = false; }
+    try { await patch('/me', body); invalidateMe(); toast('Dados salvos.'); route(); } catch (ex) { toast(ex.message, 'err'); save.disabled = false; }
   });
 
   let pwForm = null;
@@ -559,6 +568,7 @@ async function boot() {
   if (state.pub?.companyName) document.title = state.pub.companyName;
   try {
     state.me = await get('/me');
+    state.meAt = Date.now();
     links = buildShell();
     route();
   } catch {

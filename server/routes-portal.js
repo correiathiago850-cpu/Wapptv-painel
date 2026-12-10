@@ -162,7 +162,12 @@ export const portalRoutes = {
   },
 
   'GET /me': async (ctx) => {
-    await syncLines().catch(() => {}); // se a API falhar, usa o cache
+    if (!ctx.session) fail(401, 'Sessão inválida ou expirada.');
+    // Rápido: responde já com o cache. Só espera a API se a linha ainda não
+    // estiver no cache (ex.: servidor reiniciou). Caso contrário, atualiza em
+    // segundo plano para a próxima vez, sem travar a tela do cliente.
+    if (cachedLine(ctx.session.subject)) syncLines().catch(() => {});
+    else await syncLines({ force: true }).catch(() => {});
     const l = me(ctx);
     const lp = one("SELECT * FROM payments WHERE line_id = ? AND status = 'valid' ORDER BY paid_at DESC LIMIT 1", l.id);
     // SEGURANÇA: o portal NUNCA recebe o link/endereço do servidor (lista m3u8).
