@@ -317,7 +317,8 @@ async function pageApps() {
       // Se o lojista ainda não informou as TVs desse app, mostra um texto padrão.
       const tvsText = a.tvs || 'Compatível com a maioria das Smart TVs (Samsung, LG, Android TV), TV Box e celular. Na dúvida sobre o seu aparelho, fale com o suporte.';
       const tvsBox = h('div', { class: 'app-tvs', hidden: true }, h('strong', {}, 'Funciona em: '), tvsText);
-      const chev = h('button', { class: 'btn btn-ghost btn-sm app-chev', type: 'button', 'aria-label': 'Ver em quais TVs funciona' }, icon('chevron', 16));
+      const chev = h('button', { class: 'btn btn-ghost btn-sm app-chev', type: 'button', 'aria-label': 'Ver em quais TVs funciona' },
+        h('span', { class: 'app-chev-tx' }, 'Ver TVs'), icon('chevron', 15));
       chev.onclick = () => { tvsBox.hidden = !tvsBox.hidden; chev.classList.toggle('open', !tvsBox.hidden); };
       return h('div', { class: 'app-card-wrap' },
         h('div', { class: 'app-card' },
