@@ -154,26 +154,30 @@ function renderCheckout(plan) {
   }).then((x) => x.json());
   const commonBody = () => ({ planId: plan.id, name: name.value.trim(), email: email.value.trim(), whatsapp: phone.value.trim() || undefined, coupon: couponInput.value.trim() || undefined, ref: refInput.value.trim() || undefined });
 
+  // Linha de erro VISÍVEL (em vez de alerta que some): mostra exatamente o que deu.
+  const payErr = el('div', { class: 'coupon-msg err', style: 'display:none' });
+  const showErr = (m) => { payErr.style.display = 'block'; payErr.textContent = m; };
+  const clearErr = () => { payErr.style.display = 'none'; payErr.textContent = ''; };
+
   const finalize = el('button', { class: 'btn btn-green btn-block' }, 'Finalizar pagamento');
   finalize.addEventListener('click', async () => {
-    if (!name.value.trim() || !email.value.trim()) { alert('Preencha seu nome e e-mail para continuar.'); return; }
+    clearErr();
+    if (!name.value.trim() || !email.value.trim()) { showErr('Preencha seu nome e e-mail para continuar.'); return; }
     finalize.disabled = true;
     const old = finalize.textContent;
     finalize.textContent = method === 'pix' ? 'Gerando PIX…' : 'Abrindo o pagamento…';
     try {
       if (method === 'pix') {
-        if (!cpf.value.trim()) { alert('Informe seu CPF para gerar o PIX.'); finalize.disabled = false; finalize.textContent = old; return; }
+        if (!cpf.value.trim()) { showErr('Informe seu CPF para gerar o PIX.'); finalize.disabled = false; finalize.textContent = old; return; }
         const r = await apiPost('/api/portal/checkout/pix', { ...commonBody(), cpf: cpf.value.trim() });
         if (r.qrCode || r.qrBase64) { showPix(r); return; }
-        alert(r.error || 'Não foi possível gerar o PIX agora. Tente de novo em instantes.');
+        showErr(r.error ? `Mercado Pago: ${r.error}` : 'Não foi possível gerar o PIX agora. Tente de novo em instantes.');
       } else {
-        // Cartão transparente: cria o pedido (valor + chave) e abre o formulário
-        // seguro do Mercado Pago NA PRÓPRIA TELA.
         const init = await apiPost('/api/portal/checkout/order-init', commonBody());
         if (init.ref && init.publicKey) { await showCard(init); return; }
-        alert(init.error || 'Não foi possível iniciar o pagamento agora. Tente de novo em instantes.');
+        showErr(init.error ? `Mercado Pago: ${init.error}` : 'Não foi possível iniciar o pagamento agora. Tente de novo em instantes.');
       }
-    } catch { alert('Erro ao iniciar o pagamento. Verifique sua conexão e tente de novo.'); }
+    } catch (e) { showErr(`Erro de conexão: ${e.message || e}. Tente de novo.`); }
     finalize.disabled = false; finalize.textContent = old;
   });
 
@@ -263,6 +267,7 @@ function renderCheckout(plan) {
       el('div', { class: 'pays' }, payPix, payCard),
       methodBox),
     finalize,
+    payErr,
     el('p', { class: 'trust' }, el('span', { html: LOCK }), 'Pagamento seguro • seus dados ficam protegidos')));
 }
 
