@@ -14,7 +14,12 @@ const SEGMENTS = [
 const DEFAULT_MSG = 'Olá {nome}! Tudo bem? Sua assinatura Wapp TV está prestes a vencer. Renove agora e não fique sem seus canais e filmes. Qualquer dúvida, é só chamar! 📺';
 const onlyDigits = (s) => String(s || '').replace(/\D/g, '');
 const firstName = (n) => String(n || '').trim().split(' ')[0] || 'cliente';
-const fill = (tpl, c) => tpl.replace(/\{nome\}/g, firstName(c.name)).replace(/\{dias\}/g, c.daysLeft == null ? '' : String(Math.abs(c.daysLeft)));
+const fill = (tpl, c) => tpl
+  .replace(/\{nome\}/g, firstName(c.name))
+  .replace(/\{dias\}/g, c.daysLeft == null ? '' : String(Math.abs(c.daysLeft)))
+  .replace(/\{data\}/g, c.expDate ? fmtDate(c.expDate) : '')
+  .replace(/\{plano\}/g, c.planName || 'Pacote Wapp TV')
+  .replace(/\{usuario\}/g, c.username || '');
 
 export async function renderMessages() {
   const wrap = h('div', { class: 'view' });
@@ -77,7 +82,7 @@ export async function renderMessages() {
       h('div', { class: 'field' }, h('label', {}, 'Grupo de clientes'), seg),
       dateRow,
       h('div', { class: 'field' }, h('label', {}, 'Mensagem'), msg,
-        h('span', { class: 'hint' }, 'Use {nome} para o nome do cliente e {dias} para os dias (de vencimento).')),
+        h('span', { class: 'hint' }, 'Variáveis: {nome} · {dias} (para vencer/vencidos) · {data} (vencimento) · {plano} · {usuario}.')),
       h('div', { class: 'btn-row' }, h('button', { class: 'btn btn-primary', onclick: load }, icon('megaphone', 18), 'Carregar clientes'))),
     result);
 

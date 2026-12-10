@@ -342,7 +342,7 @@ export const adminRoutes = {
     }
     const items = lines.map((l) => {
       const p = profileOf(l.id);
-      return { id: l.id, name: p.name || l.username, username: l.username, whatsapp: l.whatsapp || '', email: p.email || '', daysLeft: daysLeft(l), expDate: l.expDate || null };
+      return { id: l.id, name: p.name || l.username, username: l.username, whatsapp: l.whatsapp || '', email: p.email || '', daysLeft: daysLeft(l), expDate: l.expDate || null, planName: l.planName || '' };
     });
     return { view, total: items.length, withWhatsapp: items.filter((x) => x.whatsapp).length, withEmail: items.filter((x) => x.email).length, items };
   },
