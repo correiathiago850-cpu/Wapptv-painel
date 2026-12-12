@@ -19,6 +19,7 @@ import { renderReferrals } from './views/referrals.js';
 import { renderPortalApps } from './views/portal-apps.js';
 import { renderFinance } from './views/finance.js';
 import { renderCheckoutConfig } from './views/checkout-config.js';
+import { renderCheckoutOrders } from './views/checkout-orders.js';
 import { renderSettings, renderPortalConfig, renderAppConfig } from './views/settings.js';
 import { renderResellers } from './views/resellers.js';
 import { renderMigrations } from './views/migrations.js';
@@ -48,6 +49,7 @@ const NAV = [
   { section: 'Checkout e vendas' },
   { href: '#/financeiro', label: 'Financeiro', icon: 'wallet', match: /^\/financeiro/ },
   { href: '#/checkout', label: 'Checkout', icon: 'wallet', match: /^\/checkout$/ },
+  { href: '#/checkout-pedidos', label: 'Pedidos do checkout', icon: 'history', match: /^\/checkout-pedidos/ },
   { href: '#/planos-venda', label: 'Planos de venda', icon: 'tag', match: /^\/planos-venda/ },
   { href: '#/cupons', label: 'Cupons', icon: 'ticket', match: /^\/cupons/ },
   { href: '#/indicacoes', label: 'Indicações', icon: 'userPlus', match: /^\/indicacoes/ },
@@ -83,6 +85,7 @@ const ROUTES = [
   [/^\/indicacoes$/, renderReferrals],
   [/^\/financeiro$/, renderFinance],
   [/^\/checkout$/, renderCheckoutConfig],
+  [/^\/checkout-pedidos$/, renderCheckoutOrders],
   [/^\/apps-portal$/, renderPortalApps],
   [/^\/portal$/, renderPortalConfig],
   [/^\/app-wapptv$/, renderAppConfig],

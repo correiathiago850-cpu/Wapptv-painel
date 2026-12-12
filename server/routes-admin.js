@@ -12,8 +12,9 @@ import {
 } from './auth.js';
 import { fail, period, money, wa, str, situation, daysLeft, page, DAY, nowIso, log } from './util.js';
 import { financeStats, dayStartIso, dayEndIso } from './finance.js';
-import { seal } from './crypto-box.js';
-import { testConnection as mpTestConnection } from './mercadopago.js';
+import { seal, open } from './crypto-box.js';
+import { testConnection as mpTestConnection, getPayment } from './mercadopago.js';
+import { fulfillOrder, orderByRef } from './checkout.js';
 
 // ---------- Visões ----------
 const profileOf = (id) => one('SELECT name, email, phone, internal_notes FROM profiles WHERE line_id = ?', id) || {};
@@ -316,6 +317,32 @@ export const adminRoutes = {
       series: all("SELECT substr(ts,1,10) d, COUNT(*) pv, COUNT(DISTINCT visitor) uv FROM visits WHERE ts >= ? GROUP BY d ORDER BY d", ago(30 * 864e5)),
       byPath: all("SELECT path, COUNT(*) pv, COUNT(DISTINCT visitor) uv FROM visits WHERE ts >= ? GROUP BY path ORDER BY pv DESC LIMIT 8", ago(30 * 864e5)).map((r) => ({ ...r, name: nameOf(r.path) })),
     };
+  },
+  // Diagnóstico do checkout: últimos pedidos com status e motivo. Permite ver o que
+  // aconteceu após cada pagamento SEM precisar comprar de novo.
+  'GET /checkout-orders': () => {
+    const noteOf = (o) => {
+      if (!o.result) return null;
+      try { const r = JSON.parse(open(o.result) || '{}'); return r.note || (r.username ? `Conta: ${r.username}` : null); } catch { return null; }
+    };
+    const rows = all('SELECT * FROM checkout_orders ORDER BY id DESC LIMIT 40');
+    return { items: rows.map((o) => ({
+      ref: o.ref, type: o.type, planName: o.plan_name, amountCents: o.amount_cents,
+      status: o.status, mpStatus: o.mp_status, hasPayment: !!o.mp_payment_id, mode: o.mode,
+      payer: o.payer_name || null, note: noteOf(o), createdAt: o.created_at, updatedAt: o.updated_at,
+    })) };
+  },
+  // Reprocessa um pedido pago que ficou preso (consulta o MP e tenta liberar de novo).
+  'POST /checkout-orders/:ref/reprocess': async (ctx) => {
+    const order = orderByRef(ctx.params.ref) || fail(404, 'Pedido não encontrado.');
+    if (!order.mp_payment_id) return { ok: false, message: 'Pedido sem pagamento no Mercado Pago (nada para reprocessar).', status: order.status };
+    let payment;
+    try { payment = await getPayment(order.mp_payment_id); }
+    catch (e) { return { ok: false, message: `Erro ao consultar o pagamento no Mercado Pago: ${e.message}`, status: order.status }; }
+    if (payment.status !== 'approved') return { ok: false, message: `O Mercado Pago mostra este pagamento como "${payment.status}" (ainda não aprovado).`, status: order.status };
+    const after = await fulfillOrder(order, payment);
+    let note = null; try { if (after.result) { const r = JSON.parse(open(after.result) || '{}'); note = r.note || (r.username ? `Conta: ${r.username}` : null); } } catch { /* ignora */ }
+    return { ok: ['fulfilled', 'test_fulfilled'].includes(after.status), status: after.status, note, message: `Status agora: ${after.status}` };
   },
   'GET /plans': () => ({
     items: all('SELECT * FROM sale_plans ORDER BY sort, id').map(planView),

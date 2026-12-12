@@ -95,10 +95,12 @@ export async function fulfillOrder(order, payment) {
   if (!claim.changes) return orderByRef(order.ref); // outra verificação já está cuidando agora
   order = orderByRef(order.ref);
   const paidCents = Math.round((Number(payment.transaction_amount) || 0) * 100);
-  // Confere valor (tolerância de 1 centavo por arredondamento).
-  if (Math.abs(paidCents - order.amount_cents) > 1) {
+  log('Checkout fulfill INÍCIO', order.ref, 'tipo=', order.type, 'modo=', order.mode, 'pago=', paidCents, 'pedido=', order.amount_cents, 'mp_status=', payment.status);
+  // Só rejeita se pagou MENOS que o devido. Pagar igual ou a MAIS é aceito
+  // (o PIX tem mínimo de R$0,50, que pode ultrapassar o valor de um teste barato).
+  if (paidCents + 1 < order.amount_cents) {
     setOrder(order.id, { status: 'mismatch', mp_payment_id: String(payment.id), mp_status: payment.status });
-    log('Checkout: valor pago diferente do pedido', order.ref, paidCents, order.amount_cents);
+    log('Checkout: valor pago MENOR que o pedido', order.ref, paidCents, order.amount_cents);
     return orderByRef(order.ref);
   }
   const plan = one('SELECT * FROM sale_plans WHERE id=?', order.plan_id);
@@ -145,6 +147,7 @@ export async function fulfillOrder(order, payment) {
         recordPayment(order, line.id, payment, false);
       }
       setOrder(order.id, { status: 'fulfilled', line_id: line.id || null, mp_payment_id: String(payment.id), mp_status: payment.status, result: seal(JSON.stringify(cred)) });
+      log('Checkout fulfill OK (teste)', order.ref, 'linha=', line.id, 'user=', line.username);
       await applyReferral(order, cred.username).catch(() => {});
       return orderByRef(order.ref);
     } catch (e) {
@@ -176,6 +179,7 @@ export async function fulfillOrder(order, payment) {
       recordPayment(order, line.id, payment, false);
     }
     setOrder(order.id, { status: 'fulfilled', line_id: line.id || null, mp_payment_id: String(payment.id), mp_status: payment.status, result: seal(JSON.stringify(cred)) });
+    log('Checkout fulfill OK (pago)', order.ref, 'linha=', line.id, 'user=', line.username);
     await applyReferral(order, cred.username).catch(() => {});
     return orderByRef(order.ref);
   } catch (e) {
@@ -186,12 +190,16 @@ export async function fulfillOrder(order, payment) {
 }
 
 function recordPayment(order, lineId, payment, testMode) {
-  const method = mpMethod(payment);
-  const line = cachedLines().find((l) => l.id === Number(lineId));
-  run(`INSERT INTO payments(line_id, username, amount_cents, method, paid_at, period_days, reference, notes, status, created_by, created_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-    lineId, line?.username || order.payer_name || '', order.amount_cents, method, nowIso(), order.days || null,
-    `MP ${payment.id}`, testMode ? 'Pagamento de teste (Mercado Pago)' : 'Mercado Pago', 'valid', 'checkout', nowIso());
+  // Registrar o pagamento é SECUNDÁRIO: a conta já foi criada. Se isto falhar, não
+  // pode derrubar a liberação — por isso engole o erro (só registra no log).
+  try {
+    const method = mpMethod(payment);
+    const line = cachedLines().find((l) => l.id === Number(lineId));
+    run(`INSERT INTO payments(line_id, username, amount_cents, method, paid_at, period_days, reference, notes, status, created_by, created_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+      lineId, line?.username || order.payer_name || '', order.amount_cents, method, nowIso(), order.days || null,
+      `MP ${payment.id}`, testMode ? 'Pagamento de teste (Mercado Pago)' : 'Mercado Pago', 'valid', 'checkout', nowIso());
+  } catch (e) { log('Checkout: não registrou o pagamento (conta já criada):', order.ref, e.message); }
 }
 
 function mpMethod(payment) {
