@@ -932,7 +932,7 @@ export const adminRoutes = {
     // Campos lidos pelo app do cliente (rota pública /app-config.json)
     if (b.app_name !== undefined) next.app_name = str(b.app_name, 60, 'Nome do app') || cur.app_name;
     if (b.app_notice !== undefined) next.app_notice = str(b.app_notice, 160, 'Aviso do app');
-    for (const [k, label] of [['renew_url', 'Link de pagamento'], ['site_url', 'Link do site'], ['app_site_url', 'Link do site do app']]) {
+    for (const [k, label] of [['renew_url', 'Link de assinar'], ['renovar_url', 'Link de renovar'], ['site_url', 'Link do site'], ['app_site_url', 'Link do site do app']]) {
       if (b[k] !== undefined) {
         const v = String(b[k] || '').trim();
         if (v) { try { const u = new URL(v); if (!/^https?:$/.test(u.protocol)) throw 0; } catch { fail(400, `${label} inválido. Use http:// ou https://`); } }

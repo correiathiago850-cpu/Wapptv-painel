@@ -214,8 +214,8 @@ async function pageHome() {
   const urgency = (code === 'blocked' || code === 'expired' || code === 'trial_expired' || (d !== null && d <= 0)) ? 'bad'
     : (code === 'expiring' || (code === 'trial' && d !== null && d <= 3) || (d !== null && d > 0 && d <= 7)) ? 'warn' : '';
 
-  // Botão "Renovar": usa o link de pagamento (se houver), senão o WhatsApp.
-  const renewUrl = me.settings?.createUrl;
+  // Botão "Renovar": usa o link de RENOVAÇÃO próprio (cai no de assinar, senão WhatsApp).
+  const renewUrl = me.settings?.renewUrl || me.settings?.createUrl;
   const renewButton = (label = 'Renovar agora') => (renewUrl
     ? h('a', { class: 'btn btn-primary', href: renewUrl, target: '_blank', rel: 'noopener noreferrer' }, icon('refresh', 18), label)
     : waButton(label, 'Quero renovar minha assinatura.'));
@@ -360,7 +360,7 @@ async function pageApps() {
 
 async function pagePayments() {
   const r = await get('/payments');
-  const renewUrl = state.me?.settings?.createUrl || '/checkout/';
+  const renewUrl = state.me?.settings?.renewUrl || state.me?.settings?.createUrl || '/checkout/';
   const renewExternal = renewUrl.startsWith('http');
   const payBtn = h('a', { class: 'btn btn-primary', href: renewUrl, target: renewExternal ? '_blank' : null, rel: 'noopener noreferrer' }, icon('refresh', 18), 'Renovar / pagar assinatura');
   const autoBtn = h('a', { class: 'btn', href: renewUrl, target: renewExternal ? '_blank' : null, rel: 'noopener noreferrer' }, icon('zap', 18), 'Ativar renovação automática');

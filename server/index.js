@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { resolve, extname, normalize, sep } from 'node:path';
 import { config, ROOT } from './env.js';
-import { one, appPublicConfig, appSettings } from './db.js';
+import { one, appPublicConfig, appSettings, restoreServerLinkIfMissing } from './db.js';
 import { ensureAdmin, readSession } from './auth.js';
 import { open } from './crypto-box.js';
 import { adminRoutes } from './routes-admin.js';
@@ -258,6 +258,7 @@ const server = createServer(async (req, res) => {
 });
 
 ensureAdmin();
+restoreServerLinkIfMissing(); // se o banco perdeu o link do servidor, restaura do backup em disco
 server.listen(config.port, config.host, () => {
   log(`Servidor no ar em http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}`);
   log(`Área do cliente: /   ·   Painel: /admin/   ·   API configurada: ${apiConfigured() ? 'sim' : 'NÃO (veja o .env)'}`);

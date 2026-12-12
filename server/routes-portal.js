@@ -48,7 +48,7 @@ function confirmOrderBg(ref, pid) {
 const pubSettings = () => {
   const s = appSettings();
   // createUrl (link de pagamento/assinatura) é público: o app já o expõe em /app-config.json.
-  return { companyName: s.company_name, supportWhatsapp: s.support_whatsapp, supportHours: s.support_hours, whatsappMessage: s.whatsapp_message, allowPasswordChange: s.allow_client_password_change, allowPackageChange: s.allow_client_package_change, faq: s.faq, createUrl: s.renew_url || '' };
+  return { companyName: s.company_name, supportWhatsapp: s.support_whatsapp, supportHours: s.support_hours, whatsappMessage: s.whatsapp_message, allowPasswordChange: s.allow_client_password_change, allowPackageChange: s.allow_client_package_change, faq: s.faq, createUrl: s.renew_url || '', renewUrl: s.renovar_url || s.renew_url || '' };
 };
 const profileOf = (id) => one('SELECT name, email FROM profiles WHERE line_id = ?', id) || {};
 function customerView(l) {

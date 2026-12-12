@@ -3,12 +3,15 @@
 // chamados, histórico, configurações e uma cópia em cache das linhas lidas da API.
 // Dados de assinatura (vencimento, plano, status) vêm sempre da API do fornecedor.
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { config } from './env.js';
 
 mkdirSync(dirname(config.dbFile), { recursive: true });
 export const db = new DatabaseSync(config.dbFile);
+// Backup do link do servidor (m3u8) em arquivo, no MESMO disco persistente do banco.
+// Garante que a última m3u8 salva nunca se perde, mesmo que o banco seja recriado.
+const SRV_BACKUP = join(dirname(config.dbFile), 'server-link.backup.json');
 db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
 
 db.exec(`
@@ -93,6 +96,22 @@ export function setSetting(key, value) {
   if (value === undefined) return;
   if (value === null) run('DELETE FROM settings WHERE key = ?', key);
   else run('INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, JSON.stringify(value));
+  // Sempre que o link do servidor (m3u8) mudar, guarda uma cópia em arquivo no disco.
+  if (key === 'app' && value && typeof value === 'object' && value.server_url) {
+    try { writeFileSync(SRV_BACKUP, JSON.stringify({ server_url: value.server_url, server_url_backup: value.server_url_backup || '', at: new Date().toISOString() })); } catch { /* best-effort */ }
+  }
+}
+
+// Se o link do servidor sumir do banco (ex.: banco recriado), restaura a última
+// cópia salva no arquivo — assim o app volta a funcionar sozinho, sem você reconfigurar.
+export function restoreServerLinkIfMissing() {
+  try {
+    const app = getSetting('app', {}) || {};
+    if (app.server_url) return;
+    if (!existsSync(SRV_BACKUP)) return;
+    const bak = JSON.parse(readFileSync(SRV_BACKUP, 'utf8') || '{}');
+    if (bak.server_url) setSetting('app', { ...app, server_url: bak.server_url, server_url_backup: app.server_url_backup || bak.server_url_backup || '' });
+  } catch { /* best-effort */ }
 }
 
 export const DEFAULT_SETTINGS = {
@@ -129,7 +148,8 @@ export const DEFAULT_SETTINGS = {
   // Configuração lida pelo APP do cliente (rota pública /app-config.json).
   // Pode trocar aqui a qualquer momento, sem atualizar o app na loja.
   app_name: 'Meu Player',
-  renew_url: '',   // link de pagamento/renovação
+  renew_url: '',   // link de pagamento (Assinar / Criar conta)
+  renovar_url: '', // link de renovação (Renovar conta) — destino DIFERENTE do "Assinar"
   site_url: '',    // link da área do cliente
   app_site_url: '', // link do site (botão "Nosso site" no app)
   app_notice: '',  // aviso/promoção exibido no topo do app (vazio = some)
@@ -143,8 +163,8 @@ export function appPublicConfig() {
   const s = appSettings();
   return {
     serverUrl: s.server_url || '',       // servidor de streaming (trocável se cair)
-    createUrl: s.renew_url || '',        // "Criar conta" -> link de pagamento
-    renewUrl: s.renew_url || '',         // "Renovar" -> MESMO link de pagamento
+    createUrl: s.renew_url || '',        // "Criar conta / Assinar" -> link de pagamento
+    renewUrl: s.renovar_url || s.renew_url || '', // "Renovar conta" -> link PRÓPRIO (cai no de assinar se vazio)
     portalUrl: s.site_url || '',         // "Alterar senha no portal" -> area do cliente
     siteUrl: s.app_site_url || '',       // "Nosso site"
     supportWhatsapp: s.support_whatsapp || '', // "Ajuda" (WhatsApp)
