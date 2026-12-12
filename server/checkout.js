@@ -117,6 +117,35 @@ export async function fulfillOrder(order, payment) {
     await applyReferral(order, fake.username).catch(() => {});
     return orderByRef(order.ref);
   }
+  // Plano de TESTE (trial): o fornecedor cria pelo endpoint /lines/test (testDuration),
+  // não pelo /lines/v2. Precisa só do PACOTE DE CANAIS (não do "plano do fornecedor").
+  if (plan && plan.is_test) {
+    if (!combo) {
+      setOrder(order.id, { status: 'manual', mp_payment_id: String(payment.id), mp_status: payment.status,
+        result: seal(JSON.stringify({ note: 'Pagamento aprovado. Configure o PACOTE DE CANAIS no plano de teste para liberar automático; por enquanto, crie o teste manualmente.' })) });
+      return orderByRef(order.ref);
+    }
+    try {
+      const body = { testDuration: Math.max(1, Math.min(30, Number(plan.days) || 1)), package_iptv: combo.iptv, package_p2p: combo.p2p };
+      const r = await api('POST', '/lines/test', { body });
+      const line = normalizeLine(r.data?.line || r.data?.data || r.data || {});
+      const cred = { username: line.username || '(ver no painel)', password: line.password || '(ver no painel)' };
+      await syncLines({ force: true }).catch(() => {});
+      if (line.id) {
+        run(`INSERT INTO profiles(line_id, name, email, phone, updated_at) VALUES(?,?,?,?,?)
+             ON CONFLICT(line_id) DO UPDATE SET name=excluded.name, email=excluded.email, phone=excluded.phone, updated_at=excluded.updated_at`,
+          line.id, order.payer_name || null, order.payer_email || null, order.payer_whatsapp || null, nowIso());
+        recordPayment(order, line.id, payment, false);
+      }
+      setOrder(order.id, { status: 'fulfilled', line_id: line.id || null, mp_payment_id: String(payment.id), mp_status: payment.status, result: seal(JSON.stringify(cred)) });
+      await applyReferral(order, cred.username).catch(() => {});
+      return orderByRef(order.ref);
+    } catch (e) {
+      setOrder(order.id, { status: 'error', mp_payment_id: String(payment.id), mp_status: payment.status, result: seal(JSON.stringify({ note: `Pagamento aprovado, mas a criação do teste falhou: ${e.message}. Crie manualmente.` })) });
+      log('Checkout: falha ao criar teste após pagamento', order.ref, e.message);
+      return orderByRef(order.ref);
+    }
+  }
   if (!plan || !plan.supplier_plan_id || !combo) {
     // Sem mapeamento para o fornecedor: não dá para criar sozinho. Marca para você liberar.
     setOrder(order.id, { status: 'manual', mp_payment_id: String(payment.id), mp_status: payment.status,
