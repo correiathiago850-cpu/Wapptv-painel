@@ -142,10 +142,10 @@ function credsHtml(creds) {
 function shell(cardHtml) {
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
   <body style="margin:0;padding:0;background:#f2f5f3">
-    <!-- Cabeçalho: faixa escura de ponta a ponta com o logo -->
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0a1120">
-      <tr><td align="center" style="padding:22px 12px">
-        <img src="https://wapptv.tv/assets/wapp-logo.png" alt="Wapp TV" width="140" style="display:block;width:140px;max-width:50%;height:auto;border:0">
+    <!-- Cabeçalho claro: nome "wapp tv" em preto com o traço verde da marca -->
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2f5f3">
+      <tr><td align="center" style="padding:28px 12px 10px;font-family:Arial,Helvetica,sans-serif">
+        <span style="font-size:32px;font-weight:800;color:#0a1120;letter-spacing:-0.5px"><span style="color:#16a34a">&#187;</span> wapp<span style="font-size:16px;font-weight:700;color:#8a978f"> tv</span></span>
       </td></tr>
     </table>
     <!-- Conteúdo -->
