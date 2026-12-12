@@ -10,8 +10,25 @@ const RESEND_API = 'https://api.resend.com/emails';
 
 // Etapas (as mensagens). offset null = disparada por AÇÃO (compra/renovação);
 // offset número = disparada por TEMPO (dias para vencer/depois de vencer).
+// Modelo PADRÃO do e-mail de compra (boas-vindas). Editável no painel (global e por plano).
+// Tokens inline: {nome} {usuario} {senha} {plano} {validade}
+// Blocos (sozinhos na linha): {acesso} (caixa de usuário/senha), {botao_portal}, {botao_app}
+// "# " no começo da linha = título; **texto** = negrito.
+export const WELCOME_DEFAULT_MSG = `Olá {nome}! 👋
+# Assinatura confirmada! 🎉
+Sua assinatura Wapp TV foi confirmada com sucesso!
+**Seus dados de acesso:**
+{acesso}
+📅 Seu plano: {plano}
+Para acessar as informações da sua assinatura, realizar renovações ou adicionar novos aparelhos, basta acessar nosso Portal do Cliente.
+{botao_portal}
+📲 Baixe nosso aplicativo oficial Wapp TV diretamente pela Play Store.
+{botao_app}
+Agradecemos pela confiança e desejamos uma ótima experiência!
+Equipe Wapp TV 💙`;
+export const WELCOME_DEFAULT_SUBJECT = 'Bem-vindo à Wapp TV! 🎉';
+
 export const AUTO_STAGES = [
-  { key: 'welcome', label: 'Parabéns pela compra', offset: null },
   { key: 'before7', label: '7 dias antes de vencer', offset: -7 },
   { key: 'before3', label: '3 dias antes de vencer', offset: -3 },
   { key: 'before1', label: '1 dia antes de vencer', offset: -1 },
@@ -22,7 +39,6 @@ export const AUTO_STAGES = [
   { key: 'after30', label: '30 dias depois (promoção)', offset: 30 },
 ];
 export const AUTO_DEFAULT_MSG = {
-  welcome: 'Seja bem-vindo(a) à Wapp TV, {nome}! 🎉 Seu acesso já está liberado. Bom divertimento!',
   before7: 'Oi {nome}! Sua Wapp TV vence em 7 dias. Garanta já sua renovação e continue assistindo 📺',
   before3: '{nome}, faltam 3 dias para o seu plano vencer. Renove e não fique sem seus canais e filmes!',
   before1: '⏰ {nome}, seu plano vence amanhã! Renove hoje para não ter interrupção.',
@@ -33,7 +49,6 @@ export const AUTO_DEFAULT_MSG = {
   after30: '🎁 {nome}, uma oferta especial para você voltar! Condição exclusiva por tempo limitado.',
 };
 const DEFAULT_SUBJECT = {
-  welcome: 'Bem-vindo(a) à Wapp TV! 🎉',
   before7: 'Sua Wapp TV vence em 7 dias',
   before3: 'Faltam 3 dias para o seu plano vencer',
   before1: 'Seu plano vence amanhã ⏰',
@@ -67,6 +82,17 @@ export function autoConfig() {
       subject: typeof savedStages[s.key]?.subject === 'string' ? savedStages[s.key].subject : DEFAULT_SUBJECT[s.key],
       message: typeof savedStages[s.key]?.message === 'string' ? savedStages[s.key].message : AUTO_DEFAULT_MSG[s.key],
     })),
+  };
+}
+
+// Configuração da MENSAGEM DE COMPRA (boas-vindas) — separada da régua de renovação.
+// Guarda o padrão global; cada plano pode ter o seu próprio texto (sale_plans.welcome_msg).
+export function welcomeConfig() {
+  const s = getSetting('automsg', {}) || {};
+  return {
+    enabled: s.welcome_enabled !== false,
+    subject: typeof s.welcome_subject === 'string' && s.welcome_subject.trim() ? s.welcome_subject : WELCOME_DEFAULT_SUBJECT,
+    message: typeof s.welcome_msg === 'string' && s.welcome_msg.trim() ? s.welcome_msg : WELCOME_DEFAULT_MSG,
   };
 }
 
@@ -184,27 +210,32 @@ function planLabel(days) {
   if (d % 30 === 0) { const m = d / 30; return m === 1 ? '1 mês' : `${m} meses`; }
   return `${d} dias`;
 }
-function renderWelcome({ name, creds, portalUrl, playStoreUrl, planText, validade, isTrial }) {
-  let planHtml = '';
-  if (isTrial) {
-    planHtml = para('🎁 <strong style="color:#16a34a">Teste grátis</strong> — aproveite seu acesso de demonstração!');
-  } else if (planText) {
-    const ate = validade ? ` — válido até <strong>${esc(validade)}</strong>` : '';
-    planHtml = para(`📅 Seu plano: <strong style="color:#16a34a">${esc(planText)}</strong>${ate}`);
+// Negrito simples (**texto**) depois de escapar o HTML.
+function mdInline(s) { return esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>'); }
+// Renderiza o e-mail de compra a partir de um TEXTO-MODELO editável, com tokens e blocos.
+function renderWelcomeTemplate(tmpl, ctx) {
+  const creds = { username: ctx.username, password: ctx.password };
+  const blocks = {
+    '{acesso}': () => credsHtml(creds),
+    '{botao_portal}': () => btnHtml('Portal do Cliente', ctx.portalUrl),
+    '{botao_app}': () => btnOutline('Baixar na Play Store', ctx.playStoreUrl),
+  };
+  const fillTokens = (s) => s
+    .replace(/\{nome\}/gi, ctx.name || '')
+    .replace(/\{usuario\}/gi, ctx.username || '')
+    .replace(/\{senha\}/gi, ctx.password || '')
+    .replace(/\{plano\}/gi, ctx.planPhrase || '')
+    .replace(/\{validade\}/gi, ctx.validade || '');
+  let html = '';
+  for (const raw of String(tmpl || '').split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (blocks[line]) { html += blocks[line](); continue; }
+    if (line.startsWith('# ')) { html += `<h1 style="margin:0 0 14px;font-size:23px;line-height:1.3;color:#0a1120">${mdInline(fillTokens(line.slice(2)))}</h1>`; continue; }
+    // "Wapp TV" ganha a cor da marca automaticamente; tokens inline preenchidos.
+    html += para(mdInline(fillTokens(line)).replace(/Wapp TV/g, '<strong style="color:#16a34a">Wapp TV</strong>'));
   }
-  const card = `<p style="margin:0 0 6px;font-size:16px;color:#2b3a33">Olá${name ? ' ' + esc(name) : ''}! 👋</p>
-    <h1 style="margin:0 0 14px;font-size:23px;line-height:1.3;color:#0a1120">Assinatura confirmada! 🎉</h1>
-    ${para('Sua assinatura <strong style="color:#16a34a">Wapp TV</strong> foi confirmada com sucesso!')}
-    ${para('<strong>Seus dados de acesso:</strong>')}
-    ${credsHtml(creds)}
-    ${planHtml}
-    ${para('Para acessar as informações da sua assinatura, realizar renovações ou adicionar novos aparelhos, basta acessar nosso Portal do Cliente.')}
-    ${btnHtml('Portal do Cliente', portalUrl)}
-    ${para('📲 Baixe nosso aplicativo oficial Wapp TV diretamente pela Play Store.')}
-    ${btnOutline('Baixar na Play Store', playStoreUrl)}
-    ${para('Agradecemos pela confiança e desejamos uma ótima experiência!')}
-    ${para('Equipe Wapp TV 💙')}`;
-  return shell(card);
+  return shell(html);
 }
 
 export async function sendEmail(to, subject, html, fromAddr) {
@@ -241,43 +272,45 @@ function fillVars(text, ctx) {
 // Monta e envia o e-mail de uma etapa para um destinatário. Não deduplica aqui
 // (quem chama decide); devolve o resultado do envio.
 export async function sendStageEmail(stageKey, ctx) {
+  if (!ctx.email) return { ok: false, skipped: true, reason: 'Cliente sem e-mail cadastrado.' };
+  const links = getSetting('app', {}) || {};
+  const saved = getSetting('automsg', {}) || {};
+  const emCfg = emailConfig();
+
+  // E-mail de COMPRA (boas-vindas): texto-modelo editável (por plano ou o padrão global).
+  if (stageKey === 'welcome') {
+    const wc = welcomeConfig();
+    if (!wc.enabled) return { ok: false, skipped: true, reason: 'Mensagem de compra desligada.' };
+    const tmpl = (ctx.welcomeMsg && ctx.welcomeMsg.trim()) ? ctx.welcomeMsg : wc.message;
+    const subject = (ctx.welcomeSubject && ctx.welcomeSubject.trim()) ? ctx.welcomeSubject : wc.subject;
+    const playStoreUrl = saved.play_store_url || 'https://play.google.com/store/search?q=wapp%20tv&c=apps';
+    const html = renderWelcomeTemplate(tmpl, {
+      name: ctx.name, username: ctx.username, password: ctx.password,
+      planPhrase: ctx.planPhrase || '', validade: ctx.validade || '',
+      portalUrl: ctx.portalUrl || links.site_url || 'https://wapptv.tv/area-cliente/',
+      playStoreUrl,
+    });
+    return sendEmail(ctx.email, fillVars(subject, ctx) || WELCOME_DEFAULT_SUBJECT, html, emCfg.senderPurchase);
+  }
+
   const cfg = autoConfig();
   const stage = cfg.stages.find((s) => s.key === stageKey);
   if (!stage || !stage.enabled || !stage.channels.includes('email')) return { ok: false, skipped: true, reason: 'Etapa desligada para e-mail.' };
-  if (!ctx.email) return { ok: false, skipped: true, reason: 'Cliente sem e-mail cadastrado.' };
-  const links = getSetting('app', {}) || {};
   const full = {
     ...ctx,
     renewUrl: ctx.renewUrl || links.renovar_url || links.renew_url || '',
     portalUrl: ctx.portalUrl || links.site_url || '',
   };
-  const isWelcome = stageKey === 'welcome';
   const isRenewed = stageKey === 'renewed';
-  let html;
-  const emCfg = emailConfig();
-  if (isWelcome) {
-    const saved = getSetting('automsg', {}) || {};
-    const playStoreUrl = saved.play_store_url || 'https://play.google.com/store/search?q=wapp%20tv&c=apps';
-    html = renderWelcome({
-      name: ctx.name,
-      creds: { username: ctx.username, password: ctx.password },
-      portalUrl: full.portalUrl || 'https://wapptv.tv/area-cliente/',
-      playStoreUrl,
-      planText: ctx.isTrial ? '' : planLabel(ctx.planDays),
-      validade: ctx.validade,
-      isTrial: !!ctx.isTrial,
-    });
-  } else {
-    const wantCta = !isRenewed && full.renewUrl;
-    html = renderTemplate({
-      title: stage.subject || stage.label,
-      message: fillVars(stage.message, full),
-      creds: null,
-      ctaLabel: wantCta ? 'Renovar agora' : null,
-      ctaUrl: wantCta ? full.renewUrl : null,
-      footerNote: full.validade ? `Validade do seu plano: ${full.validade}` : '',
-    });
-  }
+  const wantCta = !isRenewed && full.renewUrl;
+  const html = renderTemplate({
+    title: stage.subject || stage.label,
+    message: fillVars(stage.message, full),
+    creds: null,
+    ctaLabel: wantCta ? 'Renovar agora' : null,
+    ctaUrl: wantCta ? full.renewUrl : null,
+    footerNote: full.validade ? `Validade do seu plano: ${full.validade}` : '',
+  });
   return sendEmail(ctx.email, fillVars(stage.subject, full) || stage.label, html, fromForStage(stageKey, emCfg));
 }
 
@@ -294,10 +327,16 @@ export async function sendActionEmail(stageKey, line, extra = {}) {
     if (!email) return { ok: false, skipped: true };
     const ref = `${stageKey}:${line.expDate || extra.createdAt || ''}`;
     if (alreadySent(line.id, stageKey, ref)) return { ok: false, skipped: true };
+    // Frase do plano para o e-mail de compra: teste mostra o nome do plano (pago!),
+    // pago mostra "3 meses — válido até DD/MM/AAAA".
+    const venc = fmtDate(line.expDate);
+    let planPhrase = '';
+    if (extra.isTrial) { planPhrase = extra.planName || 'Teste'; }
+    else { const lbl = planLabel(extra.planDays); planPhrase = lbl ? (venc ? `${lbl} — válido até ${venc}` : lbl) : (venc ? `válido até ${venc}` : ''); }
     const r = await sendStageEmail(stageKey, {
       name: prof.name || line.username, email, username: line.username,
-      password: extra.password || '', validade: fmtDate(line.expDate), daysLeft: daysLeft(line),
-      planDays: extra.planDays, isTrial: !!extra.isTrial,
+      password: extra.password || '', validade: venc, daysLeft: daysLeft(line),
+      planPhrase, welcomeMsg: extra.welcomeMsg, welcomeSubject: extra.welcomeSubject,
     });
     if (r.ok) markSent(line.id, stageKey, ref);
     return r;
@@ -332,19 +371,16 @@ export async function runAutoEmails() {
 
 // Envia um e-mail de TESTE: mostra o e-mail de boas-vindas REAL, com dados de exemplo,
 // pra você ver exatamente o que o cliente recebe na compra.
-export async function sendTestEmail(to) {
+export async function sendTestEmail(to, tmpl) {
   const links = getSetting('app', {}) || {};
   const saved = getSetting('automsg', {}) || {};
+  const wc = welcomeConfig();
   const playStoreUrl = saved.play_store_url || 'https://play.google.com/store/search?q=wapp%20tv&c=apps';
   const venc = new Date(Date.now() + 90 * DAY).toLocaleDateString('pt-BR', { timeZone: 'America/Fortaleza' });
-  const html = renderWelcome({
-    name: 'Cliente',
-    creds: { username: 'exemplo123', password: 'senha456' },
-    portalUrl: links.site_url || 'https://wapptv.tv/area-cliente/',
-    playStoreUrl,
-    planText: '3 meses',
-    validade: venc,
-    isTrial: false,
+  const html = renderWelcomeTemplate((tmpl && tmpl.trim()) ? tmpl : wc.message, {
+    name: 'Cliente', username: 'exemplo123', password: 'senha456',
+    planPhrase: `3 meses — válido até ${venc}`, validade: venc,
+    portalUrl: links.site_url || 'https://wapptv.tv/area-cliente/', playStoreUrl,
   });
-  return sendEmail(to, 'Bem-vindo à Wapp TV! 🎉 (teste)', html, emailConfig().senderPurchase);
+  return sendEmail(to, `${wc.subject} (teste)`, html, emailConfig().senderPurchase);
 }

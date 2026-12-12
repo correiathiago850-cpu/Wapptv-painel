@@ -14,6 +14,7 @@ import { renderCatalog } from './views/catalog.js';
 import { renderSalePlans } from './views/sale-plans.js';
 import { renderMessages } from './views/messages.js';
 import { renderAutoMessages } from './views/auto-messages.js';
+import { renderCompraMessages } from './views/compra-messages.js';
 import { renderCoupons } from './views/coupons.js';
 import { renderReferrals } from './views/referrals.js';
 import { renderPortalApps } from './views/portal-apps.js';
@@ -60,7 +61,8 @@ const NAV = [
   { href: '#/app-wapptv', label: 'Aplicativo Wapp TV', icon: 'tv', match: /^\/app-wapptv/ },
   { section: 'Mensagens' },
   { href: '#/promocoes', label: 'Promoções', icon: 'megaphone', match: /^\/promocoes/ },
-  { href: '#/mensagens-automaticas', label: 'Mensagens automáticas', icon: 'bell', match: /^\/mensagens-automaticas/ },
+  { href: '#/mensagens-compra', label: 'Mensagens de compra', icon: 'mail', match: /^\/mensagens-compra/ },
+  { href: '#/mensagens-automaticas', label: 'Mensagens de renovação', icon: 'bell', match: /^\/mensagens-automaticas/ },
   { section: 'Sistema' },
   { href: '#/revendedores', label: 'Revendedores', icon: 'users', match: /^\/revendedores/ },
   { href: '#/migracao', label: 'Migração em lote', icon: 'refresh', match: /^\/migracao/ },
@@ -90,6 +92,7 @@ const ROUTES = [
   [/^\/portal$/, renderPortalConfig],
   [/^\/app-wapptv$/, renderAppConfig],
   [/^\/promocoes$/, renderMessages],
+  [/^\/mensagens-compra$/, renderCompraMessages],
   [/^\/mensagens-automaticas$/, renderAutoMessages],
   [/^\/planos$/, renderCatalog],
   [/^\/configuracoes$/, renderSettings],

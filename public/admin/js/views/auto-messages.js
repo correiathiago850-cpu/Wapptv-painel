@@ -82,8 +82,8 @@ export async function renderAutoMessages() {
   } }, icon('check', 18), 'Salvar tudo');
 
   wrap.replaceChildren(h('div', { class: 'form-grid' },
-    h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Mensagens automáticas'),
-      h('p', { class: 'muted' }, 'E-mails automáticos com design: boas-vindas na compra, lembretes de vencimento, renovação e promoção.'))),
+    h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Mensagens de renovação'),
+      h('p', { class: 'muted' }, 'E-mails automáticos de vencimento, renovação e promoção. A mensagem de compra fica na aba "Mensagens de compra".'))),
     h('div', { class: 'note-box' }, 'Variáveis: {nome} · {dias} (quantos faltam) · {validade} (vencimento) · {usuario} · {senha} · {portal} · {renovar}. Elas são preenchidas no envio.'),
 
     h('div', { class: 'panel panel-pad form-grid' },

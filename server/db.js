@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS sale_plans (
   days INTEGER NOT NULL DEFAULT 30, screens INTEGER NOT NULL DEFAULT 1,
   is_test INTEGER NOT NULL DEFAULT 0, badge TEXT, features TEXT NOT NULL DEFAULT '[]',
   supplier_plan_id INTEGER, package_key TEXT, active INTEGER NOT NULL DEFAULT 1,
+  welcome_msg TEXT NOT NULL DEFAULT '', welcome_subject TEXT NOT NULL DEFAULT '',
   sort INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS coupons (
   id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, type TEXT NOT NULL DEFAULT 'percent',
@@ -87,6 +88,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS email_log_uniq ON email_log(line_id, stage, re
 try { db.exec('ALTER TABLE sessions ADD COLUMN extra TEXT'); } catch { /* já existe */ }
 try { db.exec('ALTER TABLE referrals ADD COLUMN bonus_applied INTEGER NOT NULL DEFAULT 0'); } catch { /* já existe */ }
 try { db.exec('ALTER TABLE sale_plans ADD COLUMN old_price_cents INTEGER NOT NULL DEFAULT 0'); } catch { /* já existe */ }
+try { db.exec("ALTER TABLE sale_plans ADD COLUMN welcome_msg TEXT NOT NULL DEFAULT ''"); } catch { /* já existe */ }
+try { db.exec("ALTER TABLE sale_plans ADD COLUMN welcome_subject TEXT NOT NULL DEFAULT ''"); } catch { /* já existe */ }
 
 export const one = (sql, ...a) => db.prepare(sql).get(...a) ?? null;
 export const all = (sql, ...a) => db.prepare(sql).all(...a);

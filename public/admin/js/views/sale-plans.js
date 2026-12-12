@@ -66,6 +66,8 @@ export async function renderSalePlans() {
         ...((supplierPlans && supplierPlans.length) ? [{ name: 'supplierPlanId', label: 'Plano do fornecedor (só para plano PAGO)', type: 'select', placeholder: '— Escolha o plano —', options: supplierPlans.map((x) => ({ value: String(x.id), label: `${x.id} — ${x.name}` })), value: p?.supplierPlanId != null ? String(p.supplierPlanId) : '', hint: 'Plano de teste NÃO precisa disto — ele usa só o pacote de canais acima.' }] : []),
         { name: 'isTest', type: 'checkbox', label: 'É plano de teste', value: p?.isTest, hint: 'Cria uma conta de TESTE no fornecedor (não gasta crédito pago). O teste libera 4 horas (limite do fornecedor), independente dos dias do plano.' },
         { name: 'active', type: 'checkbox', label: 'Ativo (aparece no checkout)', value: p ? p.active : true },
+        { name: 'welcomeSubject', label: 'Assunto do e-mail de compra (opcional)', value: p?.welcomeSubject ?? '', placeholder: 'Vazio = usa o padrão' },
+        { name: 'welcomeMsg', label: 'Mensagem de compra DESTE plano (opcional)', type: 'textarea', value: p?.welcomeMsg ?? '', hint: 'Deixe vazio para usar o texto padrão (aba "Mensagens de compra"). Variáveis: {nome} {usuario} {senha} {plano} {acesso} {botao_portal} {botao_app}.' },
       ], {
         submitLabel: p ? 'Salvar' : 'Criar plano',
         onSubmit: async (v, m) => {
@@ -81,6 +83,8 @@ export async function renderSalePlans() {
             packageKey: v.packageKey || null,
             supplierPlanId: v.supplierPlanId || null,
             features: String(v.features).split('\n').map((s) => s.trim()).filter(Boolean),
+            welcomeMsg: v.welcomeMsg || '',
+            welcomeSubject: v.welcomeSubject || '',
           };
           if (p) await put(`/plans/${p.id}`, body); else await post('/plans', body);
           m.close();

@@ -15,7 +15,7 @@ import { financeStats, dayStartIso, dayEndIso } from './finance.js';
 import { seal, open } from './crypto-box.js';
 import { testConnection as mpTestConnection, getPayment } from './mercadopago.js';
 import { fulfillOrder, orderByRef } from './checkout.js';
-import { autoConfig, sendTestEmail } from './email.js';
+import { autoConfig, sendTestEmail, welcomeConfig, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT } from './email.js';
 
 // ---------- Visões ----------
 const profileOf = (id) => one('SELECT name, email, phone, internal_notes FROM profiles WHERE line_id = ?', id) || {};
@@ -125,6 +125,7 @@ function planView(r) {
     isTest: !!r.is_test, badge: r.badge || null, features,
     supplierPlanId: r.supplier_plan_id ?? null, packageKey: r.package_key || null,
     active: !!r.active, sort: r.sort,
+    welcomeMsg: r.welcome_msg || '', welcomeSubject: r.welcome_subject || '',
   };
 }
 function planInput(b) {
@@ -148,6 +149,8 @@ function planInput(b) {
     package_key: packageKey,
     active: b.active === false ? 0 : 1,
     sort: intIn(b.sort ?? 0, 0, 9999, 'Ordem'),
+    welcome_msg: str(b.welcomeMsg, 2000, 'Mensagem de compra') || '',
+    welcome_subject: str(b.welcomeSubject, 160, 'Assunto da compra') || '',
   };
 }
 
@@ -327,17 +330,17 @@ export const adminRoutes = {
   }),
   'POST /plans': (ctx) => {
     const p = planInput(ctx.body);
-    const r = run(`INSERT INTO sale_plans(name, price_cents, old_price_cents, days, screens, is_test, badge, features, supplier_plan_id, package_key, active, sort, created_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    p.name, p.price_cents, p.old_price_cents, p.days, p.screens, p.is_test, p.badge, p.features, p.supplier_plan_id, p.package_key, p.active, p.sort, nowIso());
+    const r = run(`INSERT INTO sale_plans(name, price_cents, old_price_cents, days, screens, is_test, badge, features, supplier_plan_id, package_key, active, welcome_msg, welcome_subject, sort, created_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    p.name, p.price_cents, p.old_price_cents, p.days, p.screens, p.is_test, p.badge, p.features, p.supplier_plan_id, p.package_key, p.active, p.welcome_msg, p.welcome_subject, p.sort, nowIso());
     return { plan: planView(one('SELECT * FROM sale_plans WHERE id = ?', r.lastInsertRowid)) };
   },
   'PUT /plans/:id': (ctx) => {
     const id = Number(ctx.params.id);
     if (!one('SELECT id FROM sale_plans WHERE id = ?', id)) fail(404, 'Plano não encontrado.');
     const p = planInput(ctx.body);
-    run(`UPDATE sale_plans SET name=?, price_cents=?, old_price_cents=?, days=?, screens=?, is_test=?, badge=?, features=?, supplier_plan_id=?, package_key=?, active=?, sort=? WHERE id=?`,
-      p.name, p.price_cents, p.old_price_cents, p.days, p.screens, p.is_test, p.badge, p.features, p.supplier_plan_id, p.package_key, p.active, p.sort, id);
+    run(`UPDATE sale_plans SET name=?, price_cents=?, old_price_cents=?, days=?, screens=?, is_test=?, badge=?, features=?, supplier_plan_id=?, package_key=?, active=?, welcome_msg=?, welcome_subject=?, sort=? WHERE id=?`,
+      p.name, p.price_cents, p.old_price_cents, p.days, p.screens, p.is_test, p.badge, p.features, p.supplier_plan_id, p.package_key, p.active, p.welcome_msg, p.welcome_subject, p.sort, id);
     return { plan: planView(one('SELECT * FROM sale_plans WHERE id = ?', id)) };
   },
   'DELETE /plans/:id': (ctx) => {
@@ -494,6 +497,10 @@ export const adminRoutes = {
       play_store_url: str(b.playStoreUrl, 300, 'Link da Play Store') || '',
       throttlePerMinute: intIn(b.throttlePerMinute ?? cur.throttlePerMinute, 1, 300, 'Limite por minuto'),
       throttleSeconds: intIn(b.throttleSeconds ?? cur.throttleSeconds, 1, 120, 'Intervalo'),
+      // Mensagem de COMPRA fica noutra aba; preservamos o que já estava salvo.
+      welcome_enabled: rawPrev.welcome_enabled,
+      welcome_subject: rawPrev.welcome_subject,
+      welcome_msg: rawPrev.welcome_msg,
       stages,
     };
     // Chave do Resend: guardada CRIPTOGRAFADA; só muda se vier uma nova; nunca é devolvida.
@@ -505,6 +512,29 @@ export const adminRoutes = {
   'POST /automessages/test': async (ctx) => {
     const to = str(ctx.body?.to, 160, 'E-mail') || fail(400, 'Informe um e-mail para o teste.');
     const r = await sendTestEmail(to);
+    if (!r.ok) fail(400, r.reason || 'Não foi possível enviar (confira a chave do Resend, o remetente e se o domínio está verificado).');
+    return { ok: true, id: r.id };
+  },
+
+  // ---------- Mensagem de COMPRA (boas-vindas) — separada da régua de renovação ----------
+  'GET /compra-message': () => {
+    const wc = welcomeConfig();
+    return { ...wc, defaultMessage: WELCOME_DEFAULT_MSG, defaultSubject: WELCOME_DEFAULT_SUBJECT };
+  },
+  'PUT /compra-message': (ctx) => {
+    const b = ctx.body || {};
+    const prev = getSetting('automsg', {}) || {};
+    const next = { ...prev };
+    next.welcome_enabled = b.enabled !== undefined ? Boolean(b.enabled) : (prev.welcome_enabled !== false);
+    next.welcome_subject = str(b.subject, 160, 'Assunto') || '';
+    next.welcome_msg = str(b.message, 2000, 'Mensagem') || '';
+    setSetting('automsg', next);
+    const wc = welcomeConfig();
+    return { ...wc, defaultMessage: WELCOME_DEFAULT_MSG, defaultSubject: WELCOME_DEFAULT_SUBJECT };
+  },
+  'POST /compra-message/test': async (ctx) => {
+    const to = str(ctx.body?.to, 160, 'E-mail') || fail(400, 'Informe um e-mail para o teste.');
+    const r = await sendTestEmail(to, typeof ctx.body?.message === 'string' ? ctx.body.message : undefined);
     if (!r.ok) fail(400, r.reason || 'Não foi possível enviar (confira a chave do Resend, o remetente e se o domínio está verificado).');
     return { ok: true, id: r.id };
   },
