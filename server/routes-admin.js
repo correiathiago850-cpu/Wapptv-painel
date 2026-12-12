@@ -318,6 +318,12 @@ export const adminRoutes = {
       byPath: all("SELECT path, COUNT(*) pv, COUNT(DISTINCT visitor) uv FROM visits WHERE ts >= ? GROUP BY path ORDER BY pv DESC LIMIT 8", ago(30 * 864e5)).map((r) => ({ ...r, name: nameOf(r.path) })),
     };
   },
+  // Zera o contador de visitas do site (ex.: limpar visitas de teste).
+  'POST /visits/reset': (ctx) => {
+    const n = run('DELETE FROM visits').changes;
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'visits.reset', ok: true, ip: ctx.ip });
+    return { ok: true, removed: n };
+  },
   // Diagnóstico do checkout: últimos pedidos com status e motivo. Permite ver o que
   // aconteceu após cada pagamento SEM precisar comprar de novo.
   'GET /checkout-orders': () => {

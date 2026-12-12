@@ -1,6 +1,6 @@
 // Visitas do site: online agora, hoje, 7 e 30 dias, gráfico por dia e por página.
-import { h, icon, fmtInt, fmtDate } from '../ui.js';
-import { get } from '../api.js';
+import { h, icon, fmtInt, fmtDate, confirmModal, toast } from '../ui.js';
+import { get, post } from '../api.js';
 
 export async function renderVisits({ navigate }) {
   const d = await get('/visits');
@@ -49,6 +49,11 @@ export async function renderVisits({ navigate }) {
   return h('div', {},
     h('div', { class: 'page-head' }, h('h1', {}, 'Visitas do site'),
       h('div', { class: 'spacer' }),
+      h('button', { class: 'btn btn-danger', type: 'button', onclick: async () => {
+        if (!(await confirmModal('Zerar visitas', 'Isso apaga TODAS as visitas registradas (ex.: suas visitas de teste). Não dá para desfazer. Continuar?', { confirmLabel: 'Zerar visitas', danger: true }))) return;
+        try { const r = await post('/visits/reset'); toast(`Visitas zeradas (${r.removed || 0} removidas).`); navigate(location.hash || '#/visitas'); }
+        catch (e) { toast(e.message, 'err'); }
+      } }, icon('trash', 18), 'Zerar visitas'),
       h('button', { class: 'btn', type: 'button', onclick: () => navigate(location.hash || '#/visitas') }, icon('refresh', 18), 'Atualizar')),
     h('p', { class: 'muted' }, 'Contagem anônima de quem acessa seu site de vendas, checkout e portal. "Visitante" conta cada pessoa uma vez; "visualizações" conta cada abertura de página.'),
     cards,
