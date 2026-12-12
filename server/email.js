@@ -3,7 +3,7 @@
 // (nunca é devolvida pela API nem vai pro código). As 7 etapas (régua) ficam na mesma config.
 import { getSetting, run, one } from './db.js';
 import { open } from './crypto-box.js';
-import { log, nowIso, daysLeft } from './util.js';
+import { log, nowIso, daysLeft, DAY } from './util.js';
 import { cachedLines } from './lines.js';
 
 const RESEND_API = 'https://api.resend.com/emails';
@@ -176,22 +176,34 @@ function renderTemplate({ title, message, creds, ctaLabel, ctaUrl, footerNote })
 
 // E-mail de boas-vindas (layout próprio): saudação, dados de acesso, botão do Portal
 // do Cliente, botão da Play Store e assinatura da equipe.
-function renderWelcome({ name, creds, portalUrl, playStoreUrl, supportEmail }) {
-  const supp = supportEmail
-    ? para(`Qualquer dúvida, é só falar com a gente pelo e-mail <a href="mailto:${esc(supportEmail)}" style="color:#16a34a;font-weight:700;text-decoration:none">${esc(supportEmail)}</a>.`)
-    : '';
+// Rótulo do plano a partir dos dias (90 => "3 meses", 365 => "1 ano", etc.).
+function planLabel(days) {
+  const d = Number(days);
+  if (!Number.isFinite(d) || d <= 0) return '';
+  if (d % 365 === 0) { const y = d / 365; return y === 1 ? '1 ano' : `${y} anos`; }
+  if (d % 30 === 0) { const m = d / 30; return m === 1 ? '1 mês' : `${m} meses`; }
+  return `${d} dias`;
+}
+function renderWelcome({ name, creds, portalUrl, playStoreUrl, planText, validade, isTrial }) {
+  let planHtml = '';
+  if (isTrial) {
+    planHtml = para('🎁 <strong style="color:#16a34a">Teste grátis</strong> — aproveite seu acesso de demonstração!');
+  } else if (planText) {
+    const ate = validade ? ` — válido até <strong>${esc(validade)}</strong>` : '';
+    planHtml = para(`📅 Seu plano: <strong style="color:#16a34a">${esc(planText)}</strong>${ate}`);
+  }
   const card = `<p style="margin:0 0 6px;font-size:16px;color:#2b3a33">Olá${name ? ' ' + esc(name) : ''}! 👋</p>
     <h1 style="margin:0 0 14px;font-size:23px;line-height:1.3;color:#0a1120">Assinatura confirmada! 🎉</h1>
     ${para('Sua assinatura <strong style="color:#16a34a">Wapp TV</strong> foi confirmada com sucesso!')}
     ${para('<strong>Seus dados de acesso:</strong>')}
     ${credsHtml(creds)}
-    ${para('Para renovar sua assinatura ou adicionar em outros aparelhos, acesse nosso Portal do Cliente, onde você encontra todas as informações e instruções.')}
+    ${planHtml}
+    ${para('Para acessar as informações da sua assinatura, realizar renovações ou adicionar novos aparelhos, basta acessar nosso Portal do Cliente.')}
     ${btnHtml('Portal do Cliente', portalUrl)}
-    ${para('📲 Baixe nosso aplicativo oficial Wapp TV na Play Store:')}
+    ${para('📲 Baixe nosso aplicativo oficial Wapp TV diretamente pela Play Store.')}
     ${btnOutline('Baixar na Play Store', playStoreUrl)}
-    ${supp}
-    ${para('Agradecemos pela preferência!')}
-    ${para('Equipe Wapp TV 💚')}`;
+    ${para('Agradecemos pela confiança e desejamos uma ótima experiência!')}
+    ${para('Equipe Wapp TV 💙')}`;
   return shell(card);
 }
 
@@ -251,7 +263,9 @@ export async function sendStageEmail(stageKey, ctx) {
       creds: { username: ctx.username, password: ctx.password },
       portalUrl: full.portalUrl || 'https://wapptv.tv/area-cliente/',
       playStoreUrl,
-      supportEmail: emCfg.supportEmail,
+      planText: ctx.isTrial ? '' : planLabel(ctx.planDays),
+      validade: ctx.validade,
+      isTrial: !!ctx.isTrial,
     });
   } else {
     const wantCta = !isRenewed && full.renewUrl;
@@ -283,6 +297,7 @@ export async function sendActionEmail(stageKey, line, extra = {}) {
     const r = await sendStageEmail(stageKey, {
       name: prof.name || line.username, email, username: line.username,
       password: extra.password || '', validade: fmtDate(line.expDate), daysLeft: daysLeft(line),
+      planDays: extra.planDays, isTrial: !!extra.isTrial,
     });
     if (r.ok) markSent(line.id, stageKey, ref);
     return r;
@@ -315,12 +330,21 @@ export async function runAutoEmails() {
   finally { autoRunning = false; if (sent) log('Auto-emails enviados:', sent); }
 }
 
-// Envia um e-mail de TESTE para conferir a configuração.
+// Envia um e-mail de TESTE: mostra o e-mail de boas-vindas REAL, com dados de exemplo,
+// pra você ver exatamente o que o cliente recebe na compra.
 export async function sendTestEmail(to) {
-  const html = renderTemplate({
-    title: 'E-mail de teste da Wapp TV ✅',
-    message: 'Se você está lendo isto, o envio de e-mails está configurado corretamente! 🎉\nA partir de agora o sistema enviará os avisos automáticos para seus clientes.',
-    ctaLabel: 'Visitar o site', ctaUrl: 'https://wapptv.tv',
+  const links = getSetting('app', {}) || {};
+  const saved = getSetting('automsg', {}) || {};
+  const playStoreUrl = saved.play_store_url || 'https://play.google.com/store/search?q=wapp%20tv&c=apps';
+  const venc = new Date(Date.now() + 90 * DAY).toLocaleDateString('pt-BR', { timeZone: 'America/Fortaleza' });
+  const html = renderWelcome({
+    name: 'Cliente',
+    creds: { username: 'exemplo123', password: 'senha456' },
+    portalUrl: links.site_url || 'https://wapptv.tv/area-cliente/',
+    playStoreUrl,
+    planText: '3 meses',
+    validade: venc,
+    isTrial: false,
   });
-  return sendEmail(to, 'Teste de e-mail — Wapp TV', html);
+  return sendEmail(to, 'Bem-vindo à Wapp TV! 🎉 (teste)', html, emailConfig().senderPurchase);
 }

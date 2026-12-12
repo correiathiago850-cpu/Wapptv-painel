@@ -156,7 +156,7 @@ export async function fulfillOrder(order, payment) {
       }
       setOrder(order.id, { status: 'fulfilled', line_id: line.id || null, mp_payment_id: String(payment.id), mp_status: payment.status, result: seal(JSON.stringify(cred)) });
       log('Checkout fulfill OK (teste)', order.ref, 'linha=', line.id, 'user=', line.username);
-      if (line.id) sendActionEmail('welcome', line, { email: order.payer_email, password: cred.password }).catch(() => {}); // boas-vindas (2º plano)
+      if (line.id) sendActionEmail('welcome', line, { email: order.payer_email, password: cred.password, isTrial: true }).catch(() => {}); // boas-vindas (2º plano)
       await applyReferral(order, cred.username).catch(() => {});
       return orderByRef(order.ref);
     } catch (e) {
@@ -190,7 +190,7 @@ export async function fulfillOrder(order, payment) {
     }
     setOrder(order.id, { status: 'fulfilled', line_id: line.id || null, mp_payment_id: String(payment.id), mp_status: payment.status, result: seal(JSON.stringify(cred)) });
     log('Checkout fulfill OK (pago)', order.ref, 'linha=', line.id, 'user=', line.username);
-    if (line.id) sendActionEmail('welcome', line, { email: order.payer_email, password: cred.password }).catch(() => {}); // boas-vindas (2º plano)
+    if (line.id) sendActionEmail('welcome', line, { email: order.payer_email, password: cred.password, planDays: plan.days }).catch(() => {}); // boas-vindas (2º plano)
     await applyReferral(order, cred.username).catch(() => {});
     return orderByRef(order.ref);
   } catch (e) {
