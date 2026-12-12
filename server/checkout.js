@@ -15,12 +15,14 @@ import { randomBytes } from 'node:crypto';
 
 const newRef = () => 'WT' + Date.now().toString(36).toUpperCase() + randomBytes(3).toString('hex').toUpperCase();
 
-// O fornecedor aceita `months` para planos cheios (mês/trimestre/etc.) e `days`
-// só para valores específicos (ex.: 15). Converte os dias do plano no formato certo:
-// 30 dias -> {months:1}, 90 -> {months:3}; valores que não fecham um mês vão como {days}.
+// O fornecedor, no endpoint de plano PAGO (/lines/v2), só aceita `days: 15` ou
+// `months` (1, 3, 6, 12...). Qualquer outra quantidade de dias é recusada. Então:
+// 15 -> {days:15}; todo o resto vira MESES arredondados (30->1, 90->3, 3->1...),
+// garantindo que o valor enviado é SEMPRE aceito pelo fornecedor.
 function durationBody(days) {
   const d = Math.max(1, Number(days) || 0);
-  return (d >= 30 && d % 30 === 0) ? { months: d / 30 } : { days: d };
+  if (d === 15) return { days: 15 };
+  return { months: Math.max(1, Math.round(d / 30)) };
 }
 
 // Preço final de um plano com cupom e/ou indicação aplicados (validação central).
