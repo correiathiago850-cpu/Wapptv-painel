@@ -263,6 +263,17 @@ export const portalRoutes = {
     return { valid: true, code: c.code, discountCents: discount, finalCents, label };
   },
 
+  // Registro de visita (contador do site). Público, leve e nunca quebra.
+  // Guarda só uma marca anônima (gerada no navegador) + a página + o horário.
+  'GET /hit': (ctx) => {
+    try {
+      const v = String(ctx.query.v || 'anon').replace(/[^a-zA-Z0-9]/g, '').slice(0, 40) || 'anon';
+      const p = String(ctx.query.p || '/').slice(0, 60);
+      run('INSERT INTO visits(ts, visitor, path) VALUES(?,?,?)', nowIso(), v, p);
+    } catch { /* nunca atrapalha o site */ }
+    return { ok: 1 };
+  },
+
   // ---------- Checkout com Mercado Pago (Checkout Pro) ----------
   // Base pública do site (para back_urls e webhook do Mercado Pago).
   // Cria o pedido + a preferência e devolve o link de pagamento do Mercado Pago.

@@ -1,0 +1,16 @@
+// Contador de visitas da Wapp TV — anônimo e leve. Gera uma marca aleatória por
+// navegador (só para não contar a mesma pessoa várias vezes) e avisa o servidor
+// a cada carregamento e enquanto a aba fica aberta (para o "online agora").
+(function () {
+  var v;
+  try {
+    v = localStorage.getItem('wtv_v');
+    if (!v) { v = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); localStorage.setItem('wtv_v', v); }
+  } catch (e) { v = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
+  var p = location.pathname || '/';
+  function hit() {
+    try { fetch('/api/portal/hit?v=' + encodeURIComponent(v) + '&p=' + encodeURIComponent(p), { cache: 'no-store', keepalive: true }); } catch (e) { /* ignora */ }
+  }
+  hit();
+  setInterval(function () { if (document.visibilityState === 'visible') hit(); }, 60000);
+})();

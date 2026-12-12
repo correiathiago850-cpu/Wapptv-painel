@@ -301,6 +301,22 @@ export const adminRoutes = {
   'POST /sync': async () => { await syncLines({ force: true }); return { ok: true, lastSyncAt: lastSyncAt(), total: cachedLines().length }; },
 
   // ---------- Planos de venda (checkout/portal) ----------
+  // Contador de visitas do site (online agora, hoje, 7 e 30 dias + gráfico).
+  'GET /visits': () => {
+    run('DELETE FROM visits WHERE ts < ?', new Date(Date.now() - 90 * 864e5).toISOString()); // limpa > 90 dias
+    const ago = (ms) => new Date(Date.now() - ms).toISOString();
+    const agg = (cut) => { const r = one('SELECT COUNT(DISTINCT visitor) uv, COUNT(*) pv FROM visits WHERE ts >= ?', cut) || {}; return { uniques: r.uv || 0, views: r.pv || 0 }; };
+    const todayLocal = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Fortaleza' });
+    const nameOf = (p) => (p === '/' ? 'Site de vendas' : p.startsWith('/checkout') ? 'Checkout' : p.startsWith('/app') ? 'Portal do cliente' : p);
+    return {
+      online: (one('SELECT COUNT(DISTINCT visitor) c FROM visits WHERE ts >= ?', ago(5 * 60000)) || {}).c || 0,
+      today: agg(dayStartIso(todayLocal)),
+      week: agg(ago(7 * 864e5)),
+      month: agg(ago(30 * 864e5)),
+      series: all("SELECT substr(ts,1,10) d, COUNT(*) pv, COUNT(DISTINCT visitor) uv FROM visits WHERE ts >= ? GROUP BY d ORDER BY d", ago(30 * 864e5)),
+      byPath: all("SELECT path, COUNT(*) pv, COUNT(DISTINCT visitor) uv FROM visits WHERE ts >= ? GROUP BY path ORDER BY pv DESC LIMIT 8", ago(30 * 864e5)).map((r) => ({ ...r, name: nameOf(r.path) })),
+    };
+  },
   'GET /plans': () => ({
     items: all('SELECT * FROM sale_plans ORDER BY sort, id').map(planView),
     packages: CAT.COMBINED_PACKAGES.map((c) => ({ key: c.key, name: c.name, group: c.group })),

@@ -3,6 +3,7 @@ import { h, icon, spinner, errorBox } from './ui.js';
 import { get, post, setUnauthorizedHandler } from './api.js';
 import { renderLogin, renderSetup } from './views/login.js';
 import { renderDashboard } from './views/dashboard.js';
+import { renderVisits } from './views/visits.js';
 import { renderCustomers } from './views/customers.js';
 import { renderCustomer } from './views/customer.js';
 import { renderNewCustomer } from './views/new-customer.js';
@@ -36,6 +37,7 @@ function wappMark(px = 24) {
 const NAV = [
   { section: 'Geral' },
   { href: '#/', label: 'Visão geral', icon: 'dashboard', match: /^\/$/ },
+  { href: '#/visitas', label: 'Visitas do site', icon: 'eye', match: /^\/visitas/ },
   { section: 'Clientes' },
   { href: '#/clientes', label: 'Clientes', icon: 'users', match: /^\/clientes(?!\/novo)/ },
   { href: '#/clientes/novo', label: 'Novo cliente', icon: 'userPlus', match: /^\/clientes\/novo/ },
@@ -66,6 +68,7 @@ const NAV = [
 
 const ROUTES = [
   [/^\/$/, renderDashboard],
+  [/^\/visitas$/, renderVisits],
   [/^\/clientes\/novo$/, renderNewCustomer],
   [/^\/clientes\/(\d+)$/, renderCustomer],
   [/^\/clientes$/, renderCustomers],

@@ -71,6 +71,9 @@ CREATE TABLE IF NOT EXISTS checkout_orders (
   mp_preference_id TEXT, mp_payment_id TEXT, mp_status TEXT, mode TEXT DEFAULT 'test',
   result TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS checkout_orders_ref ON checkout_orders(ref);
+CREATE TABLE IF NOT EXISTS visits (
+  id INTEGER PRIMARY KEY, ts TEXT NOT NULL, visitor TEXT NOT NULL, path TEXT NOT NULL DEFAULT '/');
+CREATE INDEX IF NOT EXISTS visits_ts ON visits(ts);
 `);
 
 // Bancos criados antes desta versão: acrescenta colunas novas.
