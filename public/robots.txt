@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /$
+Allow: /checkout
+Disallow: /admin
+Disallow: /area-cliente
+Disallow: /app
+Disallow: /api
+
+Sitemap: https://wapptv.tv/sitemap.xml
