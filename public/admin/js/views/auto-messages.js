@@ -17,6 +17,9 @@ export async function renderAutoMessages() {
   const resendKey = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: cfg.hasResendKey ? '•••••••• (já configurada — digite para trocar)' : 're_xxxxxxxx (cole a chave do Resend)' });
   const playStore = h('input', { class: 'input', type: 'url', placeholder: 'https://play.google.com/store/apps/details?id=...', value: cfg.playStoreUrl || '' });
   const senderWa = h('input', { class: 'input', placeholder: '+55 85 9 9999-9999', value: cfg.senderWhatsapp || '' });
+  const senderPurchase = h('input', { class: 'input', type: 'email', placeholder: 'contato@wapptv.tv', value: cfg.senderPurchase || 'contato@wapptv.tv' });
+  const senderRenewal = h('input', { class: 'input', type: 'email', placeholder: 'assinaturas@wapptv.tv', value: cfg.senderRenewal || 'assinaturas@wapptv.tv' });
+  const supportEmail = h('input', { class: 'input', type: 'email', placeholder: 'suport@wapptv.tv', value: cfg.supportEmail || 'suport@wapptv.tv' });
 
   // --- Teste de e-mail ---
   const testTo = h('input', { class: 'input', type: 'email', placeholder: 'seu@email.com' });
@@ -65,6 +68,8 @@ export async function renderAutoMessages() {
       const body = {
         emailEnabled: emailOn.checked,
         senderEmail: senderMail.value.trim(), senderName: senderName.value.trim() || 'Wapp TV',
+        senderPurchase: senderPurchase.value.trim(), senderRenewal: senderRenewal.value.trim(),
+        supportEmail: supportEmail.value.trim(),
         playStoreUrl: playStore.value.trim(),
         senderWhatsapp: senderWa.value.trim(), stages,
       };
@@ -86,12 +91,20 @@ export async function renderAutoMessages() {
         h('div', {}, h('h3', {}, 'Envio por e-mail (Resend)'), h('span', { class: 'muted' }, 'Guarde a chave aqui — ela fica criptografada e nunca reaparece.')),
         h('label', { class: 'check', for: 'email-on' }, emailOn, 'Ativar envio de e-mails')),
       h('div', { class: 'two-col' },
-        h('div', { class: 'field' }, h('label', {}, 'E-mail remetente'), senderMail, h('span', { class: 'hint' }, 'Ex.: naoresponda@wapptv.tv (precisa do domínio verificado no Resend).')),
+        h('div', { class: 'field' }, h('label', {}, 'E-mail remetente padrão (reserva)'), senderMail, h('span', { class: 'hint' }, 'Usado se algum dos remetentes abaixo ficar vazio. Precisa do domínio wapptv.tv verificado no Resend.')),
         h('div', { class: 'field' }, h('label', {}, 'Nome do remetente'), senderName)),
       h('div', { class: 'field' }, h('label', {}, 'Chave do Resend (API Key)'), resendKey),
       h('div', { class: 'field' }, h('label', {}, 'Link da Play Store (botão no e-mail de boas-vindas)'), playStore, h('span', { class: 'hint' }, 'Deixe vazio por enquanto — o botão usa uma busca por "Wapp TV" na Play Store até você colar o link oficial do app.')),
       h('div', { class: 'field' }, h('label', {}, 'Enviar e-mail de teste para'),
         h('div', { class: 'two-col' }, testTo, testBtn))),
+
+    h('div', { class: 'panel panel-pad form-grid' },
+      h('div', { class: 'stage-top' }, h('div', {}, h('h3', {}, 'Remetentes dos e-mails'),
+        h('span', { class: 'muted' }, 'Cada tipo de e-mail sai de um endereço. Todos precisam ser do domínio verificado (wapptv.tv).'))),
+      h('div', { class: 'two-col' },
+        h('div', { class: 'field' }, h('label', {}, 'Compra / entrega de acesso'), senderPurchase, h('span', { class: 'hint' }, 'E-mail de boas-vindas. Ex.: contato@wapptv.tv')),
+        h('div', { class: 'field' }, h('label', {}, 'Renovação e expiração'), senderRenewal, h('span', { class: 'hint' }, 'Lembretes 7d/3d antes, renovação e 3d/7d/30d depois. Ex.: assinaturas@wapptv.tv'))),
+      h('div', { class: 'field' }, h('label', {}, 'E-mail de suporte'), supportEmail, h('span', { class: 'hint' }, 'Aparece no e-mail de compra, no rodapé dos e-mails e como "responder para". Ex.: suport@wapptv.tv'))),
 
     h('div', { class: 'panel panel-pad form-grid' },
       h('div', { class: 'field' }, h('label', {}, 'Número do WhatsApp (reserva, para depois)'), senderWa)),

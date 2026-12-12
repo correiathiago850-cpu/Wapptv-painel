@@ -52,6 +52,9 @@ export function autoConfig() {
     emailEnabled: !!saved.email_enabled,
     senderEmail: saved.senderEmail || '',
     senderName: saved.senderName || 'Wapp TV',
+    senderPurchase: saved.sender_purchase || 'contato@wapptv.tv',
+    senderRenewal: saved.sender_renewal || 'assinaturas@wapptv.tv',
+    supportEmail: saved.support_email || 'suport@wapptv.tv',
     hasResendKey: !!saved.resend_key_enc,
     playStoreUrl: saved.play_store_url || '',
     senderWhatsapp: saved.senderWhatsapp || '',
@@ -71,12 +74,24 @@ export function emailConfig() {
   const c = getSetting('automsg', {}) || {};
   let apiKey = '';
   try { if (c.resend_key_enc) apiKey = open(c.resend_key_enc) || ''; } catch { apiKey = ''; }
+  const purchase = c.sender_purchase || 'contato@wapptv.tv';
+  const renewal = c.sender_renewal || 'assinaturas@wapptv.tv';
+  const fallback = c.senderEmail || purchase;
   return {
-    enabled: !!c.email_enabled && !!apiKey && !!c.senderEmail,
+    enabled: !!c.email_enabled && !!apiKey && !!(fallback || purchase || renewal),
     apiKey,
-    from: c.senderEmail || '',
+    from: fallback,
     fromName: c.senderName || 'Wapp TV',
+    senderPurchase: purchase,
+    senderRenewal: renewal,
+    supportEmail: c.support_email || 'suport@wapptv.tv',
   };
+}
+
+// Qual remetente usar em cada etapa: compra = contato@, renovação/expiração = assinaturas@.
+function fromForStage(stageKey, cfg) {
+  if (stageKey === 'welcome') return cfg.senderPurchase || cfg.from;
+  return cfg.senderRenewal || cfg.from;
 }
 
 const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -104,8 +119,14 @@ function supportLine() {
   const digits = raw.replace(/\D/g, '');
   if (!digits) return '';
   const link = `https://wa.me/${digits}`;
-  return `<div style="margin-top:6px">Precisa de ajuda? <a href="${link}" style="color:#16a34a;font-weight:700;text-decoration:none">Fale com nosso suporte no WhatsApp</a></div>
-    <div style="margin-top:4px"><a href="${link}" style="color:#16a34a;font-weight:700;text-decoration:none">💬 ${esc(raw)}</a></div>`;
+  return `<div style="margin-top:6px">Precisa de ajuda? <a href="${link}" style="color:#16a34a;font-weight:700;text-decoration:none">💬 Fale com nosso suporte no WhatsApp</a></div>`;
+}
+// Linha de e-mail de suporte para o rodapé dos e-mails.
+function supportEmailLine() {
+  const c = getSetting('automsg', {}) || {};
+  const mail = String(c.support_email || 'suport@wapptv.tv').trim();
+  if (!mail) return '';
+  return `<div style="margin-top:4px">✉️ <a href="mailto:${esc(mail)}" style="color:#16a34a;font-weight:700;text-decoration:none">${esc(mail)}</a></div>`;
 }
 function credsHtml(creds) {
   if (!creds || !creds.username) return '';
@@ -132,6 +153,7 @@ function shell(cardHtml) {
           </td></tr>
           <tr><td align="center" style="padding:18px 14px;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.6;color:#5c6b64">
             ${supportLine()}
+            ${supportEmailLine()}
             <div style="margin-top:6px;font-size:12px;color:#8a978f">Wapp TV · Este é um e-mail automático, não precisa responder.</div>
           </td></tr>
         </table>
@@ -150,7 +172,10 @@ function renderTemplate({ title, message, creds, ctaLabel, ctaUrl, footerNote })
 
 // E-mail de boas-vindas (layout próprio): saudação, dados de acesso, botão do Portal
 // do Cliente, botão da Play Store e assinatura da equipe.
-function renderWelcome({ name, creds, portalUrl, playStoreUrl }) {
+function renderWelcome({ name, creds, portalUrl, playStoreUrl, supportEmail }) {
+  const supp = supportEmail
+    ? para(`Qualquer dúvida, é só falar com a gente pelo e-mail <a href="mailto:${esc(supportEmail)}" style="color:#16a34a;font-weight:700;text-decoration:none">${esc(supportEmail)}</a>.`)
+    : '';
   const card = `<p style="margin:0 0 6px;font-size:16px;color:#2b3a33">Olá${name ? ' ' + esc(name) : ''}! 👋</p>
     <h1 style="margin:0 0 14px;font-size:23px;line-height:1.3;color:#0a1120">Assinatura confirmada! 🎉</h1>
     ${para('Sua assinatura <strong style="color:#16a34a">Wapp TV</strong> foi confirmada com sucesso!')}
@@ -160,21 +185,24 @@ function renderWelcome({ name, creds, portalUrl, playStoreUrl }) {
     ${btnHtml('Portal do Cliente', portalUrl)}
     ${para('📲 Baixe nosso aplicativo oficial Wapp TV na Play Store:')}
     ${btnOutline('Baixar na Play Store', playStoreUrl)}
+    ${supp}
     ${para('Agradecemos pela preferência!')}
     ${para('Equipe Wapp TV 💚')}`;
   return shell(card);
 }
 
-export async function sendEmail(to, subject, html) {
+export async function sendEmail(to, subject, html, fromAddr) {
   const cfg = emailConfig();
   if (!cfg.enabled) return { ok: false, skipped: true, reason: 'Envio de e-mail desligado ou sem chave/remetente.' };
   if (!to || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(to))) return { ok: false, reason: 'E-mail do destinatário inválido.' };
-  const from = cfg.fromName ? `${cfg.fromName} <${cfg.from}>` : cfg.from;
+  const addr = fromAddr || cfg.from;
+  const from = cfg.fromName ? `${cfg.fromName} <${addr}>` : addr;
+  const replyTo = cfg.supportEmail || undefined;
   try {
     const r = await fetch(RESEND_API, {
       method: 'POST',
       headers: { Authorization: `Bearer ${cfg.apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, to, subject, html }),
+      body: JSON.stringify({ from, to, subject, html, ...(replyTo ? { reply_to: replyTo } : {}) }),
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) { log('Resend falhou:', r.status, data?.message || JSON.stringify(data).slice(0, 200)); return { ok: false, status: r.status, reason: data?.message || `Erro ${r.status}` }; }
@@ -210,6 +238,7 @@ export async function sendStageEmail(stageKey, ctx) {
   const isWelcome = stageKey === 'welcome';
   const isRenewed = stageKey === 'renewed';
   let html;
+  const emCfg = emailConfig();
   if (isWelcome) {
     const saved = getSetting('automsg', {}) || {};
     const playStoreUrl = saved.play_store_url || 'https://play.google.com/store/search?q=wapp%20tv&c=apps';
@@ -218,6 +247,7 @@ export async function sendStageEmail(stageKey, ctx) {
       creds: { username: ctx.username, password: ctx.password },
       portalUrl: full.portalUrl || 'https://wapptv.tv/area-cliente/',
       playStoreUrl,
+      supportEmail: emCfg.supportEmail,
     });
   } else {
     const wantCta = !isRenewed && full.renewUrl;
@@ -230,7 +260,7 @@ export async function sendStageEmail(stageKey, ctx) {
       footerNote: full.validade ? `Validade do seu plano: ${full.validade}` : '',
     });
   }
-  return sendEmail(ctx.email, fillVars(stage.subject, full) || stage.label, html);
+  return sendEmail(ctx.email, fillVars(stage.subject, full) || stage.label, html, fromForStage(stageKey, emCfg));
 }
 
 const fmtDate = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t).toLocaleDateString('pt-BR', { timeZone: 'America/Fortaleza' }) : ''; };
