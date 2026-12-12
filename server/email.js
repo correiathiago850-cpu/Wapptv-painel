@@ -89,6 +89,22 @@ function btnHtml(label, url, color = '#16a34a') {
     <td style="border-radius:999px;background:${color}"><a href="${esc(url)}" style="display:inline-block;padding:13px 28px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:999px">${esc(label)}</a></td>
   </tr></table>`;
 }
+// Botão contornado (verde na borda e no texto, fundo branco) — sem fundo azul.
+function btnOutline(label, url, color = '#16a34a') {
+  if (!label || !url) return '';
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:6px 0 12px"><tr>
+    <td style="border-radius:999px;background:#ffffff;border:2px solid ${color}"><a href="${esc(url)}" style="display:inline-block;padding:11px 26px;font-size:16px;font-weight:700;color:${color};text-decoration:none;border-radius:999px">${esc(label)}</a></td>
+  </tr></table>`;
+}
+// Número de suporte (WhatsApp) salvo no painel, para o rodapé dos e-mails.
+function supportLine() {
+  const app = getSetting('app', {}) || {};
+  const raw = String(app.support_whatsapp || '').trim();
+  if (!raw) return '';
+  const digits = raw.replace(/\D/g, '');
+  if (!digits) return '';
+  return `<div style="margin-top:6px">Precisa de ajuda? Fale com nosso suporte no WhatsApp: <a href="https://wa.me/${digits}" style="color:#16a34a;font-weight:700;text-decoration:none">${esc(raw)}</a></div>`;
+}
 function credsHtml(creds) {
   if (!creds || !creds.username) return '';
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 18px">
@@ -112,8 +128,9 @@ function shell(cardHtml) {
           <tr><td style="background:#ffffff;border-radius:16px;border-top:4px solid #16a34a;padding:30px 26px;font-family:Arial,Helvetica,sans-serif">
             ${cardHtml}
           </td></tr>
-          <tr><td align="center" style="padding:18px 10px;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#6b7a72">
-            Wapp TV · Este é um e-mail automático, não precisa responder.
+          <tr><td align="center" style="padding:18px 14px;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.6;color:#9fb0a7">
+            ${supportLine()}
+            <div style="margin-top:6px;font-size:12px;color:#6b7a72">Wapp TV · Este é um e-mail automático, não precisa responder.</div>
           </td></tr>
         </table>
       </td></tr>
@@ -140,7 +157,7 @@ function renderWelcome({ name, creds, portalUrl, playStoreUrl }) {
     ${para('Para renovar sua assinatura ou adicionar em outros aparelhos, acesse nosso Portal do Cliente, onde você encontra todas as informações e instruções.')}
     ${btnHtml('Portal do Cliente', portalUrl)}
     ${para('📲 Baixe nosso aplicativo oficial Wapp TV na Play Store:')}
-    ${btnHtml('Baixar na Play Store', playStoreUrl, '#0b1524')}
+    ${btnOutline('Baixar na Play Store', playStoreUrl)}
     ${para('Agradecemos pela preferência!')}
     ${para('Equipe Wapp TV 💚')}`;
   return shell(card);
