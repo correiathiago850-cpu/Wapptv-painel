@@ -111,7 +111,7 @@ export async function fulfillOrder(order, payment) {
     if (!testMode) {
       try { await api('PATCH', `/lines/v2/extend/${order.line_id}`, { body: durationBody(plan.days) }); }
       catch (e) { setOrder(order.id, { status: 'error', result: `Falha ao estender: ${e.message}` }); return orderByRef(order.ref); }
-      await syncLines({ force: true }).catch(() => {});
+      syncLines({ force: true }).catch(() => {}); // em 2º plano: nao bloqueia a liberacao
     }
     recordPayment(order, order.line_id, payment, testMode);
     setOrder(order.id, { status: testMode ? 'test_fulfilled' : 'fulfilled', mp_payment_id: String(payment.id), mp_status: payment.status });
@@ -139,7 +139,7 @@ export async function fulfillOrder(order, payment) {
       const r = await api('POST', '/lines/test', { body });
       const line = normalizeLine(r.data?.line || r.data?.data || r.data || {});
       const cred = { username: line.username || '(ver no painel)', password: line.password || '(ver no painel)' };
-      await syncLines({ force: true }).catch(() => {});
+      syncLines({ force: true }).catch(() => {}); // em 2º plano: nao bloqueia a liberacao
       if (line.id) {
         run(`INSERT INTO profiles(line_id, name, email, phone, updated_at) VALUES(?,?,?,?,?)
              ON CONFLICT(line_id) DO UPDATE SET name=excluded.name, email=excluded.email, phone=excluded.phone, updated_at=excluded.updated_at`,
@@ -171,7 +171,7 @@ export async function fulfillOrder(order, payment) {
     const r = await api('POST', '/lines/v2', { body });
     const line = normalizeLine(r.data?.line || r.data?.data || r.data || {});
     const cred = { username: line.username || '(ver no painel)', password: line.password || '(ver no painel)' };
-    await syncLines({ force: true }).catch(() => {});
+    syncLines({ force: true }).catch(() => {}); // em 2º plano: nao bloqueia a liberacao
     if (line.id) {
       run(`INSERT INTO profiles(line_id, name, email, phone, updated_at) VALUES(?,?,?,?,?)
            ON CONFLICT(line_id) DO UPDATE SET name=excluded.name, email=excluded.email, phone=excluded.phone, updated_at=excluded.updated_at`,
@@ -220,7 +220,7 @@ export function orderPublic(order) {
     catch { /* ignora */ }
   }
   return {
-    ref: order.ref, status: order.status, planName: order.plan_name, amountCents: order.amount_cents,
+    ref: order.ref, status: order.status, mpStatus: order.mp_status || null, planName: order.plan_name, amountCents: order.amount_cents,
     paid, type: order.type, test: (order.mode === 'test'), credentials, note,
   };
 }

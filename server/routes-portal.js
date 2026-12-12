@@ -23,13 +23,16 @@ function confirmOrderBg(ref, pid) {
   if (!pid || confirming.has(ref)) return;
   confirming.add(ref);
   (async () => {
+    const t0 = Date.now();
     try {
       let order = orderByRef(ref);
       if (!order || ['fulfilled', 'test_fulfilled', 'manual'].includes(order.status)) return;
       const payment = await getPayment(pid);
+      const t1 = Date.now();
       const refOk = payment.external_reference === order.ref || !payment.external_reference;
       if (refOk && payment.status === 'approved') {
         await fulfillOrder(order, payment);
+        log('Confirmação 2º plano', ref, 'getPayment=', (t1 - t0) + 'ms', 'fulfill=', (Date.now() - t1) + 'ms');
       } else if (payment && payment.status && payment.status !== order.mp_status) {
         run('UPDATE checkout_orders SET mp_status = ?, updated_at = ? WHERE id = ?', payment.status, nowIso(), order.id);
         log('Checkout: pagamento ainda não aprovado', ref, 'status=', payment.status, 'ref_mp=', payment.external_reference);

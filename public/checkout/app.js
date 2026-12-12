@@ -48,10 +48,11 @@ function renderPix(r, onBack) {
   code.value = r.qrCode || '';
   const copy = el('button', { class: 'btn btn-dark btn-block', style: 'margin-top:8px' }, 'Copiar código PIX');
   copy.addEventListener('click', () => { navigator.clipboard?.writeText(r.qrCode || '').then(() => { copy.textContent = 'Copiado! ✓'; setTimeout(() => { copy.textContent = 'Copiar código PIX'; }, 1600); }, () => {}); });
-  const status = el('div', { style: 'display:flex;align-items:center;justify-content:center;gap:10px;margin-top:16px;color:var(--muted)' },
-    el('span', { class: 'spin', style: 'width:20px;height:20px;border:3px solid #e4e9e6;border-top-color:var(--green);border-radius:50%;display:inline-block;animation:sp 1s linear infinite' }),
-    el('span', {}, 'Aguardando o pagamento…'));
   if (!document.getElementById('sp-kf')) { const s = el('style', { id: 'sp-kf' }); s.textContent = '@keyframes sp{to{transform:rotate(360deg)}}'; document.head.append(s); }
+  const spinEl = () => el('span', { class: 'spin', style: 'width:20px;height:20px;border:3px solid #e4e9e6;border-top-color:var(--green);border-radius:50%;display:inline-block;animation:sp 1s linear infinite' });
+  const status = el('div', { style: 'display:flex;align-items:center;justify-content:center;gap:10px;margin-top:16px;color:var(--muted)' });
+  const setStatus = (txt, spin = true) => status.replaceChildren(...(spin ? [spinEl()] : []), el('span', {}, txt));
+  setStatus('Aguardando o pagamento…');
   let tries = 0; let done = false; let timer = null;
   const verifyBtn = el('button', { class: 'btn btn-green btn-block', style: 'margin-top:10px' }, 'Já fiz o pagamento — verificar');
   const check = async (manual) => {
@@ -60,7 +61,11 @@ function renderPix(r, onBack) {
     try {
       const d = await fetch(`/api/portal/checkout/order/${encodeURIComponent(r.ref)}`).then((x) => x.json());
       if (d.paid || d.status === 'manual') { done = true; if (timer) clearTimeout(timer); clearPixPending(); location.href = `/checkout/retorno.html?ref=${encodeURIComponent(r.ref)}&st=ok`; return; }
-      if (manual) { verifyBtn.disabled = false; verifyBtn.textContent = 'Ainda não identificado — verificar de novo'; }
+      // Pagamento já caiu: mostra que está liberando (não parece travado).
+      if (d.status === 'processing' || d.status === 'error' || d.status === 'mismatch' || (d.mpStatus === 'approved')) {
+        setStatus('Pagamento recebido! Liberando seu acesso…');
+        verifyBtn.disabled = true; verifyBtn.textContent = 'Liberando seu acesso…';
+      } else if (manual) { verifyBtn.disabled = false; verifyBtn.textContent = 'Ainda não identificado — verificar de novo'; }
     } catch { if (manual) { verifyBtn.disabled = false; verifyBtn.textContent = 'Erro ao verificar — tentar de novo'; } }
   };
   verifyBtn.addEventListener('click', () => check(true));
@@ -69,8 +74,8 @@ function renderPix(r, onBack) {
     tries++;
     await check(false);
     if (!done) {
-      if (tries < 220) timer = setTimeout(poll, 3000);
-      else status.replaceChildren(el('span', {}, 'Se você já pagou, pode fechar: o acesso é liberado automaticamente assim que o banco confirmar.'));
+      if (tries < 300) timer = setTimeout(poll, 2000);
+      else setStatus('Se você já pagou, pode fechar: o acesso é liberado automaticamente assim que o banco confirmar.', false);
     }
   };
   view.replaceChildren(el('div', { class: 'co' },
@@ -81,7 +86,7 @@ function renderPix(r, onBack) {
       img,
       el('p', { class: 'trust', style: 'justify-content:center' }, 'Abra o app do seu banco → PIX → Pagar com QR Code, ou use o copia-e-cola abaixo.'),
       code, copy, verifyBtn, status)));
-  setTimeout(poll, 3000);
+  setTimeout(poll, 1500);
 }
 
 async function loadPlans() {
