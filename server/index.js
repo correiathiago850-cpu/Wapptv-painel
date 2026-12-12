@@ -37,6 +37,17 @@ const CHECKOUT_CSP = [
   "frame-src https://*.mercadopago.com https://*.mercadolibre.com",
   "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'",
 ].join('; ');
+// A landing page (raiz) tem script/estilo embutidos e usa Google Fonts, então
+// precisa de uma CSP um pouco mais aberta — só nela. O resto do site segue restrito.
+const LANDING_CSP = [
+  "default-src 'self'",
+  "img-src 'self' data:",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "script-src 'self' 'unsafe-inline'",
+  "connect-src 'self'",
+  "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'",
+].join('; ');
 
 function compile(table) {
   return Object.entries(table).map(([key, fn]) => {
@@ -144,7 +155,8 @@ async function serveStatic(req, res, path) {
     const lastModified = st.mtime.toUTCString();
     // A CSP do checkout PRECISA ir também no 304, senão a revalidação sobrescreve
     // a CSP guardada pela versão restrita e o SDK do Mercado Pago é bloqueado.
-    const csp = path.startsWith('/checkout') ? { 'Content-Security-Policy': CHECKOUT_CSP } : {};
+    const csp = path.startsWith('/checkout') ? { 'Content-Security-Policy': CHECKOUT_CSP }
+      : (path === '/' || path === '/index.html') ? { 'Content-Security-Policy': LANDING_CSP } : {};
     // Revalidação barata: se o navegador já tem esta versão, responde 304.
     const inm = req.headers['if-none-match'];
     const ims = req.headers['if-modified-since'];

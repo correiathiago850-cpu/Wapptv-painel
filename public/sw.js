@@ -1,7 +1,7 @@
 // Service worker mínimo: guarda só os arquivos fixos da tela para abrir rápido.
 // NUNCA guarda respostas de /api/ (dados da conta e sessão).
-const CACHE = 'portal-v18';
-const SHELL = ['/', '/css/app.css', '/portal/js/app.js', '/portal/js/api.js', '/portal/js/ui.js', '/portal/js/icons.js', '/icon.svg', '/manifest.webmanifest'];
+const CACHE = 'portal-v19';
+const SHELL = ['/app/', '/css/app.css', '/portal/js/app.js', '/portal/js/api.js', '/portal/js/ui.js', '/portal/js/icons.js', '/icon.svg', '/manifest.webmanifest'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {
