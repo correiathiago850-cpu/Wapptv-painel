@@ -274,7 +274,7 @@ export const portalRoutes = {
     items: all('SELECT * FROM sale_plans WHERE active = 1 ORDER BY sort, id').map((r) => {
       let features = [];
       try { features = JSON.parse(r.features || '[]'); } catch { features = []; }
-      return { id: r.id, name: r.name, priceCents: r.price_cents, days: r.days, screens: r.screens, isTest: !!r.is_test, badge: r.badge || null, features };
+      return { id: r.id, name: r.name, priceCents: r.price_cents, oldPriceCents: r.old_price_cents || 0, days: r.days, screens: r.screens, isTest: !!r.is_test, badge: r.badge || null, features };
     }),
   }),
 

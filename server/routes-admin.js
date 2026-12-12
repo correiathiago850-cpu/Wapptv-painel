@@ -120,7 +120,7 @@ function planView(r) {
   let features = [];
   try { features = JSON.parse(r.features || '[]'); } catch { features = []; }
   return {
-    id: r.id, name: r.name, priceCents: r.price_cents, days: r.days, screens: r.screens,
+    id: r.id, name: r.name, priceCents: r.price_cents, oldPriceCents: r.old_price_cents || 0, days: r.days, screens: r.screens,
     isTest: !!r.is_test, badge: r.badge || null, features,
     supplierPlanId: r.supplier_plan_id ?? null, packageKey: r.package_key || null,
     active: !!r.active, sort: r.sort,
@@ -137,6 +137,7 @@ function planInput(b) {
   return {
     name,
     price_cents: intIn(b.priceCents ?? 0, 0, 100000000, 'Preço'),
+    old_price_cents: intIn(b.oldPriceCents ?? 0, 0, 100000000, 'Preço antigo'),
     days: intIn(b.days ?? 30, 1, 3650, 'Duração'),
     screens: intIn(b.screens ?? 1, 1, 20, 'Telas'),
     is_test: b.isTest ? 1 : 0,
@@ -357,17 +358,17 @@ export const adminRoutes = {
   }),
   'POST /plans': (ctx) => {
     const p = planInput(ctx.body);
-    const r = run(`INSERT INTO sale_plans(name, price_cents, days, screens, is_test, badge, features, supplier_plan_id, package_key, active, sort, created_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
-    p.name, p.price_cents, p.days, p.screens, p.is_test, p.badge, p.features, p.supplier_plan_id, p.package_key, p.active, p.sort, nowIso());
+    const r = run(`INSERT INTO sale_plans(name, price_cents, old_price_cents, days, screens, is_test, badge, features, supplier_plan_id, package_key, active, sort, created_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    p.name, p.price_cents, p.old_price_cents, p.days, p.screens, p.is_test, p.badge, p.features, p.supplier_plan_id, p.package_key, p.active, p.sort, nowIso());
     return { plan: planView(one('SELECT * FROM sale_plans WHERE id = ?', r.lastInsertRowid)) };
   },
   'PUT /plans/:id': (ctx) => {
     const id = Number(ctx.params.id);
     if (!one('SELECT id FROM sale_plans WHERE id = ?', id)) fail(404, 'Plano não encontrado.');
     const p = planInput(ctx.body);
-    run(`UPDATE sale_plans SET name=?, price_cents=?, days=?, screens=?, is_test=?, badge=?, features=?, supplier_plan_id=?, package_key=?, active=?, sort=? WHERE id=?`,
-      p.name, p.price_cents, p.days, p.screens, p.is_test, p.badge, p.features, p.supplier_plan_id, p.package_key, p.active, p.sort, id);
+    run(`UPDATE sale_plans SET name=?, price_cents=?, old_price_cents=?, days=?, screens=?, is_test=?, badge=?, features=?, supplier_plan_id=?, package_key=?, active=?, sort=? WHERE id=?`,
+      p.name, p.price_cents, p.old_price_cents, p.days, p.screens, p.is_test, p.badge, p.features, p.supplier_plan_id, p.package_key, p.active, p.sort, id);
     return { plan: planView(one('SELECT * FROM sale_plans WHERE id = ?', id)) };
   },
   'DELETE /plans/:id': (ctx) => {

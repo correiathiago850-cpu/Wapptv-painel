@@ -133,7 +133,7 @@ function renderPlans(plans) {
     grid.append(el('div', { class: 'plan' + (p.badge ? ' pop' : '') },
       p.badge ? el('span', { class: 'badge' }, p.badge) : null,
       el('h3', {}, p.name),
-      el('div', { class: 'price' }, el('b', {}, money(p.priceCents)), el('span', {}, `/ ${p.days} dias`)),
+      el('div', { class: 'price' }, (p.oldPriceCents > p.priceCents ? el('s', { style: 'opacity:.55;font-weight:400;margin-right:6px' }, money(p.oldPriceCents)) : null), el('b', {}, money(p.priceCents)), el('span', {}, `/ ${p.days} dias`)),
       el('div', { class: 'screens' }, el('span', { html: CHECK }), `${p.screens} ${p.screens > 1 ? 'telas' : 'tela'} inclusa${p.screens > 1 ? 's' : ''}`),
       el('ul', {}, ...feats),
       el('button', { class: 'btn btn-green btn-block', onclick: () => renderCheckout(p) }, 'Assinar')));

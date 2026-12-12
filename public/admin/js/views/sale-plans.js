@@ -57,6 +57,7 @@ export async function renderSalePlans() {
       formModal(p ? 'Editar plano' : 'Novo plano', [
         { name: 'name', label: 'Nome do plano', value: p?.name, required: true, placeholder: 'Ex.: Mensal' },
         { name: 'price', label: 'Preço (R$)', type: 'text', inputmode: 'decimal', value: p ? toReais(p.priceCents) : '', placeholder: '29,90' },
+        { name: 'oldPrice', label: 'Preço antigo (riscado, opcional)', type: 'text', inputmode: 'decimal', value: (p && p.oldPriceCents) ? toReais(p.oldPriceCents) : '', placeholder: '40,00', hint: 'Aparece riscado ("DE R$ 40 POR...") no site e no checkout, pra dar sensação de promoção. Deixe vazio pra não mostrar.' },
         { name: 'days', label: 'Duração (dias)', type: 'number', min: 1, value: p?.days ?? 30, hint: 'Plano pago: 30 = 1 mês, 90 = 3 meses (o sistema converte para o fornecedor). Em plano de teste, a duração segue o limite de teste do seu fornecedor.' },
         { name: 'screens', label: 'Telas incluídas', type: 'number', min: 1, value: p?.screens ?? 2 },
         { name: 'badge', label: 'Selo (opcional)', value: p?.badge ?? '', placeholder: 'Ex.: Mais popular' },
@@ -71,6 +72,7 @@ export async function renderSalePlans() {
           const body = {
             name: v.name,
             priceCents: parsePrice(v.price),
+            oldPriceCents: v.oldPrice ? parsePrice(v.oldPrice) : 0,
             days: Number(v.days) || 30,
             screens: Number(v.screens) || 1,
             badge: v.badge,

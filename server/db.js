@@ -51,6 +51,7 @@ CREATE TABLE IF NOT EXISTS migration_batches (
   id TEXT PRIMARY KEY, idempotency_key TEXT, items INTEGER, state TEXT, response TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sale_plans (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, price_cents INTEGER NOT NULL DEFAULT 0,
+  old_price_cents INTEGER NOT NULL DEFAULT 0,
   days INTEGER NOT NULL DEFAULT 30, screens INTEGER NOT NULL DEFAULT 1,
   is_test INTEGER NOT NULL DEFAULT 0, badge TEXT, features TEXT NOT NULL DEFAULT '[]',
   supplier_plan_id INTEGER, package_key TEXT, active INTEGER NOT NULL DEFAULT 1,
@@ -82,6 +83,7 @@ CREATE INDEX IF NOT EXISTS visits_ts ON visits(ts);
 // Bancos criados antes desta versão: acrescenta colunas novas.
 try { db.exec('ALTER TABLE sessions ADD COLUMN extra TEXT'); } catch { /* já existe */ }
 try { db.exec('ALTER TABLE referrals ADD COLUMN bonus_applied INTEGER NOT NULL DEFAULT 0'); } catch { /* já existe */ }
+try { db.exec('ALTER TABLE sale_plans ADD COLUMN old_price_cents INTEGER NOT NULL DEFAULT 0'); } catch { /* já existe */ }
 
 export const one = (sql, ...a) => db.prepare(sql).get(...a) ?? null;
 export const all = (sql, ...a) => db.prepare(sql).all(...a);
