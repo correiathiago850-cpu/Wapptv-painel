@@ -87,6 +87,13 @@ async function applyReferral(order, newLabel) {
 // `payment` é o objeto do pagamento vindo da API do Mercado Pago (fonte da verdade).
 export async function fulfillOrder(order, payment) {
   if (['fulfilled', 'test_fulfilled', 'manual'].includes(order.status)) return order; // já tratado
+  // Trava de concorrência: a tela de pagamento consulta a cada 3s, então várias
+  // verificações podem chegar ao mesmo tempo. Marca 'processing' de forma ATÔMICA
+  // (node:sqlite é síncrono) para que só UMA criação de conta aconteça por pedido.
+  const stale = new Date(Date.now() - 90_000).toISOString(); // retoma um 'processing' preso há mais de 90s
+  const claim = run("UPDATE checkout_orders SET status='processing', updated_at=? WHERE id=? AND (status IN ('pending','error') OR (status='processing' AND updated_at < ?))", nowIso(), order.id, stale);
+  if (!claim.changes) return orderByRef(order.ref); // outra verificação já está cuidando agora
+  order = orderByRef(order.ref);
   const paidCents = Math.round((Number(payment.transaction_amount) || 0) * 100);
   // Confere valor (tolerância de 1 centavo por arredondamento).
   if (Math.abs(paidCents - order.amount_cents) > 1) {
