@@ -14,6 +14,34 @@ import { fail, situation, daysLeft, str, wa, nowIso, log } from './util.js';
 import { mpConfig, createPreference, createPixPayment, createCardPayment, getPayment } from './mercadopago.js';
 import { createOrder, fulfillOrder, orderByRef, orderPublic } from './checkout.js';
 
+// Confirmação do pagamento em SEGUNDO PLANO: a tela do checkout consulta o pedido
+// a cada 2-3s e precisa de resposta INSTANTÂNEA. As chamadas ao Mercado Pago e ao
+// fornecedor são lentas (podem levar segundos), então rodamos fora da resposta.
+// O Set evita disparar várias confirmações ao mesmo tempo para o mesmo pedido.
+const confirming = new Set();
+function confirmOrderBg(ref, pid) {
+  if (!pid || confirming.has(ref)) return;
+  confirming.add(ref);
+  (async () => {
+    try {
+      let order = orderByRef(ref);
+      if (!order || ['fulfilled', 'test_fulfilled', 'manual'].includes(order.status)) return;
+      const payment = await getPayment(pid);
+      const refOk = payment.external_reference === order.ref || !payment.external_reference;
+      if (refOk && payment.status === 'approved') {
+        await fulfillOrder(order, payment);
+      } else if (payment && payment.status && payment.status !== order.mp_status) {
+        run('UPDATE checkout_orders SET mp_status = ?, updated_at = ? WHERE id = ?', payment.status, nowIso(), order.id);
+        log('Checkout: pagamento ainda não aprovado', ref, 'status=', payment.status, 'ref_mp=', payment.external_reference);
+      }
+    } catch (e) {
+      log('Confirmação em 2º plano falhou:', ref, e.message);
+    } finally {
+      confirming.delete(ref);
+    }
+  })();
+}
+
 const pubSettings = () => {
   const s = appSettings();
   // createUrl (link de pagamento/assinatura) é público: o app já o expõe em /app-config.json.
@@ -372,20 +400,14 @@ export const portalRoutes = {
 
   // Situação do pedido (a tela de retorno consulta aqui). Se vier o payment_id do
   // Mercado Pago e o pedido ainda não liberou, confirma na hora (reforço ao webhook).
-  'GET /checkout/order/:ref': async (ctx) => {
-    let order = orderByRef(ctx.params.ref) || fail(404, 'Pedido não encontrado.');
-    // Confirma na hora (reforço ao webhook): usa o payment_id da URL (Checkout Pro)
-    // OU o ID salvo no pedido (PIX/cartão transparente). Assim o acesso é liberado
-    // mesmo quando o webhook do Mercado Pago não chega — a própria verificação da
-    // tela consulta o pagamento real na API a cada 3 segundos.
-    const pid = ctx.query.payment_id || ctx.query.collection_id || order.mp_payment_id;
-    if (pid && !['fulfilled', 'test_fulfilled', 'manual'].includes(order.status)) {
-      try {
-        const payment = await getPayment(pid);
-        if (payment.external_reference === order.ref && payment.status === 'approved') order = await fulfillOrder(order, payment);
-        else if (payment && payment.status && payment.status !== order.mp_status) run('UPDATE checkout_orders SET mp_status = ?, updated_at = ? WHERE id = ?', payment.status, nowIso(), order.id);
-      }
-      catch (e) { log('Confirmação na tela de retorno falhou:', e.message); }
+  'GET /checkout/order/:ref': (ctx) => {
+    const order = orderByRef(ctx.params.ref) || fail(404, 'Pedido não encontrado.');
+    // Responde NA HORA com o status atual (leitura do banco, instantânea) e dispara
+    // a confirmação do pagamento em SEGUNDO PLANO. A tela consulta de novo em 2-3s e
+    // já vê 'fulfilled' quando a confirmação terminar — sem travar esperando as APIs.
+    if (!['fulfilled', 'test_fulfilled', 'manual'].includes(order.status)) {
+      const pid = ctx.query.payment_id || ctx.query.collection_id || order.mp_payment_id;
+      confirmOrderBg(order.ref, pid);
     }
     return orderPublic(order);
   },
