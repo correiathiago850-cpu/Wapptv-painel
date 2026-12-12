@@ -103,7 +103,9 @@ function supportLine() {
   if (!raw) return '';
   const digits = raw.replace(/\D/g, '');
   if (!digits) return '';
-  return `<div style="margin-top:6px">Precisa de ajuda? Fale com nosso suporte no WhatsApp: <a href="https://wa.me/${digits}" style="color:#16a34a;font-weight:700;text-decoration:none">${esc(raw)}</a></div>`;
+  const link = `https://wa.me/${digits}`;
+  return `<div style="margin-top:6px">Precisa de ajuda? <a href="${link}" style="color:#16a34a;font-weight:700;text-decoration:none">Fale com nosso suporte no WhatsApp</a></div>
+    <div style="margin-top:4px"><a href="${link}" style="color:#16a34a;font-weight:700;text-decoration:none">💬 ${esc(raw)}</a></div>`;
 }
 function credsHtml(creds) {
   if (!creds || !creds.username) return '';
