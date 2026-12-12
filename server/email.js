@@ -145,8 +145,12 @@ function shell(cardHtml) {
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2f5f3;padding:24px 12px">
       <tr><td align="center">
         <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%">
-          <tr><td align="center" style="padding:8px 0 20px">
-            <img src="https://wapptv.tv/assets/wapp-logo.png" alt="Wapp TV" width="160" style="display:block;width:160px;max-width:60%;height:auto;border:0">
+          <tr><td align="center" style="padding:4px 0 20px">
+            <table role="presentation" cellpadding="0" cellspacing="0"><tr>
+              <td align="center" style="background:#0a1120;border-radius:16px;padding:18px 40px">
+                <img src="https://wapptv.tv/assets/wapp-logo.png" alt="Wapp TV" width="150" style="display:block;width:150px;max-width:220px;height:auto;border:0">
+              </td>
+            </tr></table>
           </td></tr>
           <tr><td style="background:#ffffff;border-radius:16px;border:1px solid #e2e8e4;border-top:4px solid #16a34a;padding:30px 26px;font-family:Arial,Helvetica,sans-serif">
             ${cardHtml}
