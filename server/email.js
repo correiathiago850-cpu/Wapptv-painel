@@ -118,19 +118,19 @@ function credsHtml(creds) {
 // Casca do e-mail: cabeçalho com logo + card branco + rodapé. `cardHtml` é o conteúdo do card.
 function shell(cardHtml) {
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-  <body style="margin:0;padding:0;background:#0a1120">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0a1120;padding:24px 12px">
+  <body style="margin:0;padding:0;background:#f2f5f3">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2f5f3;padding:24px 12px">
       <tr><td align="center">
         <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%">
           <tr><td align="center" style="padding:8px 0 20px">
             <img src="https://wapptv.tv/assets/wapp-logo.png" alt="Wapp TV" width="160" style="display:block;width:160px;max-width:60%;height:auto;border:0">
           </td></tr>
-          <tr><td style="background:#ffffff;border-radius:16px;border-top:4px solid #16a34a;padding:30px 26px;font-family:Arial,Helvetica,sans-serif">
+          <tr><td style="background:#ffffff;border-radius:16px;border:1px solid #e2e8e4;border-top:4px solid #16a34a;padding:30px 26px;font-family:Arial,Helvetica,sans-serif">
             ${cardHtml}
           </td></tr>
-          <tr><td align="center" style="padding:18px 14px;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.6;color:#9fb0a7">
+          <tr><td align="center" style="padding:18px 14px;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.6;color:#5c6b64">
             ${supportLine()}
-            <div style="margin-top:6px;font-size:12px;color:#6b7a72">Wapp TV · Este é um e-mail automático, não precisa responder.</div>
+            <div style="margin-top:6px;font-size:12px;color:#8a978f">Wapp TV · Este é um e-mail automático, não precisa responder.</div>
           </td></tr>
         </table>
       </td></tr>
