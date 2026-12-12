@@ -54,7 +54,7 @@ export function autoConfig() {
     senderName: saved.senderName || 'Wapp TV',
     senderPurchase: saved.sender_purchase || 'contato@wapptv.tv',
     senderRenewal: saved.sender_renewal || 'assinaturas@wapptv.tv',
-    supportEmail: saved.support_email || 'suport@wapptv.tv',
+    supportEmail: saved.support_email || 'support@wapptv.tv',
     hasResendKey: !!saved.resend_key_enc,
     playStoreUrl: saved.play_store_url || '',
     senderWhatsapp: saved.senderWhatsapp || '',
@@ -84,7 +84,7 @@ export function emailConfig() {
     fromName: c.senderName || 'Wapp TV',
     senderPurchase: purchase,
     senderRenewal: renewal,
-    supportEmail: c.support_email || 'suport@wapptv.tv',
+    supportEmail: c.support_email || 'support@wapptv.tv',
   };
 }
 
@@ -124,7 +124,7 @@ function supportLine() {
 // Linha de e-mail de suporte para o rodapé dos e-mails.
 function supportEmailLine() {
   const c = getSetting('automsg', {}) || {};
-  const mail = String(c.support_email || 'suport@wapptv.tv').trim();
+  const mail = String(c.support_email || 'support@wapptv.tv').trim();
   if (!mail) return '';
   return `<div style="margin-top:4px">✉️ <a href="mailto:${esc(mail)}" style="color:#16a34a;font-weight:700;text-decoration:none">${esc(mail)}</a></div>`;
 }

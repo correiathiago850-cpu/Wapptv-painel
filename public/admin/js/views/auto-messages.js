@@ -19,7 +19,7 @@ export async function renderAutoMessages() {
   const senderWa = h('input', { class: 'input', placeholder: '+55 85 9 9999-9999', value: cfg.senderWhatsapp || '' });
   const senderPurchase = h('input', { class: 'input', type: 'email', placeholder: 'contato@wapptv.tv', value: cfg.senderPurchase || 'contato@wapptv.tv' });
   const senderRenewal = h('input', { class: 'input', type: 'email', placeholder: 'assinaturas@wapptv.tv', value: cfg.senderRenewal || 'assinaturas@wapptv.tv' });
-  const supportEmail = h('input', { class: 'input', type: 'email', placeholder: 'suport@wapptv.tv', value: cfg.supportEmail || 'suport@wapptv.tv' });
+  const supportEmail = h('input', { class: 'input', type: 'email', placeholder: 'support@wapptv.tv', value: cfg.supportEmail || 'support@wapptv.tv' });
 
   // --- Teste de e-mail ---
   const testTo = h('input', { class: 'input', type: 'email', placeholder: 'seu@email.com' });
@@ -104,7 +104,7 @@ export async function renderAutoMessages() {
       h('div', { class: 'two-col' },
         h('div', { class: 'field' }, h('label', {}, 'Compra / entrega de acesso'), senderPurchase, h('span', { class: 'hint' }, 'E-mail de boas-vindas. Ex.: contato@wapptv.tv')),
         h('div', { class: 'field' }, h('label', {}, 'Renovação e expiração'), senderRenewal, h('span', { class: 'hint' }, 'Lembretes 7d/3d antes, renovação e 3d/7d/30d depois. Ex.: assinaturas@wapptv.tv'))),
-      h('div', { class: 'field' }, h('label', {}, 'E-mail de suporte'), supportEmail, h('span', { class: 'hint' }, 'Aparece no e-mail de compra, no rodapé dos e-mails e como "responder para". Ex.: suport@wapptv.tv'))),
+      h('div', { class: 'field' }, h('label', {}, 'E-mail de suporte'), supportEmail, h('span', { class: 'hint' }, 'Aparece no e-mail de compra, no rodapé dos e-mails e como "responder para". Ex.: support@wapptv.tv'))),
 
     h('div', { class: 'panel panel-pad form-grid' },
       h('div', { class: 'field' }, h('label', {}, 'Número do WhatsApp (reserva, para depois)'), senderWa)),

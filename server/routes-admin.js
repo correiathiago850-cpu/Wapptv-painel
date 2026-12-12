@@ -490,7 +490,7 @@ export const adminRoutes = {
       senderName: str(b.senderName, 60, 'Nome do remetente') || 'Wapp TV',
       sender_purchase: str(b.senderPurchase, 120, 'Remetente de compra') || 'contato@wapptv.tv',
       sender_renewal: str(b.senderRenewal, 120, 'Remetente de renovação') || 'assinaturas@wapptv.tv',
-      support_email: str(b.supportEmail, 120, 'E-mail de suporte') || 'suport@wapptv.tv',
+      support_email: str(b.supportEmail, 120, 'E-mail de suporte') || 'support@wapptv.tv',
       play_store_url: str(b.playStoreUrl, 300, 'Link da Play Store') || '',
       throttlePerMinute: intIn(b.throttlePerMinute ?? cur.throttlePerMinute, 1, 300, 'Limite por minuto'),
       throttleSeconds: intIn(b.throttleSeconds ?? cur.throttleSeconds, 1, 120, 'Intervalo'),
