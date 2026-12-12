@@ -57,13 +57,13 @@ export async function renderSalePlans() {
       formModal(p ? 'Editar plano' : 'Novo plano', [
         { name: 'name', label: 'Nome do plano', value: p?.name, required: true, placeholder: 'Ex.: Mensal' },
         { name: 'price', label: 'Preço (R$)', type: 'text', inputmode: 'decimal', value: p ? toReais(p.priceCents) : '', placeholder: '29,90' },
-        { name: 'days', label: 'Duração (dias)', type: 'number', min: 1, value: p?.days ?? 30 },
+        { name: 'days', label: 'Duração (dias)', type: 'number', min: 1, value: p?.days ?? 30, hint: 'Plano pago: 30 = 1 mês, 90 = 3 meses (o sistema converte para o fornecedor). Em plano de teste, a duração segue o limite de teste do seu fornecedor.' },
         { name: 'screens', label: 'Telas incluídas', type: 'number', min: 1, value: p?.screens ?? 2 },
         { name: 'badge', label: 'Selo (opcional)', value: p?.badge ?? '', placeholder: 'Ex.: Mais popular' },
         { name: 'features', label: 'Benefícios (um por linha)', type: 'textarea', value: (p ? p.features : DEFAULT_FEATURES).join('\n') },
-        ...(pkgOptions.length ? [{ name: 'packageKey', label: 'Pacote (para liberar sozinho ao pagar)', type: 'select', placeholder: '— Escolha o pacote —', options: pkgOptions, value: p?.packageKey ?? '' }] : []),
-        ...((supplierPlans && supplierPlans.length) ? [{ name: 'supplierPlanId', label: 'Plano do fornecedor (para liberar sozinho ao pagar)', type: 'select', placeholder: '— Escolha o plano —', options: supplierPlans.map((x) => ({ value: String(x.id), label: `${x.id} — ${x.name}` })), value: p?.supplierPlanId != null ? String(p.supplierPlanId) : '' }] : []),
-        { name: 'isTest', type: 'checkbox', label: 'É plano de teste (custa ~0,10 de crédito)', value: p?.isTest },
+        ...(pkgOptions.length ? [{ name: 'packageKey', label: 'Pacote de canais (para liberar sozinho ao pagar)', type: 'select', placeholder: '— Escolha o pacote —', options: pkgOptions, value: p?.packageKey ?? '', hint: 'Obrigatório para o checkout criar a conta sozinho — vale para plano pago E plano de teste.' }] : []),
+        ...((supplierPlans && supplierPlans.length) ? [{ name: 'supplierPlanId', label: 'Plano do fornecedor (só para plano PAGO)', type: 'select', placeholder: '— Escolha o plano —', options: supplierPlans.map((x) => ({ value: String(x.id), label: `${x.id} — ${x.name}` })), value: p?.supplierPlanId != null ? String(p.supplierPlanId) : '', hint: 'Plano de teste NÃO precisa disto — ele usa só o pacote de canais acima.' }] : []),
+        { name: 'isTest', type: 'checkbox', label: 'É plano de teste', value: p?.isTest, hint: 'Cria uma conta de TESTE no fornecedor (não gasta crédito pago). A duração segue o limite de teste do seu fornecedor — confirme com ele qual é.' },
         { name: 'active', type: 'checkbox', label: 'Ativo (aparece no checkout)', value: p ? p.active : true },
       ], {
         submitLabel: p ? 'Salvar' : 'Criar plano',
