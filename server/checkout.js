@@ -6,7 +6,7 @@
 // verdade, não gasta crédito). Só no modo PRODUÇÃO a conta é criada na API.
 import { one, run, appSettings } from './db.js';
 import { api } from './supplier.js';
-import { normalizeLine, syncLines, cachedLines } from './lines.js';
+import { normalizeLine, syncLines, cachedLines, absorbLine } from './lines.js';
 import { combinedByKey } from './catalog.js';
 import { seal, open } from './crypto-box.js';
 import { mpConfig } from './mercadopago.js';
@@ -140,6 +140,7 @@ export async function fulfillOrder(order, payment) {
       const body = { testDuration: Math.max(1, Math.min(30, Number(plan.days) || 1)), package_iptv: combo.iptv, package_p2p: combo.p2p };
       const r = await api('POST', '/lines/test', { body });
       const line = normalizeLine(r.data?.line || r.data?.data || r.data || {});
+      try { absorbLine(r.data); } catch { /* cache best-effort */ }
       const cred = { username: line.username || '(ver no painel)', password: line.password || '(ver no painel)' };
       syncLines({ force: true }).catch(() => {}); // em 2º plano: nao bloqueia a liberacao
       if (line.id) {
@@ -172,6 +173,7 @@ export async function fulfillOrder(order, payment) {
     };
     const r = await api('POST', '/lines/v2', { body });
     const line = normalizeLine(r.data?.line || r.data?.data || r.data || {});
+    try { absorbLine(r.data); } catch { /* cache best-effort */ }
     const cred = { username: line.username || '(ver no painel)', password: line.password || '(ver no painel)' };
     syncLines({ force: true }).catch(() => {}); // em 2º plano: nao bloqueia a liberacao
     if (line.id) {

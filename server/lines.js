@@ -96,15 +96,22 @@ function pagesOf(data) {
   return Number(data?.pagesQuantity ?? data?.totalPages ?? data?.pages ?? data?.last_page ?? data?.meta?.pagesQuantity ?? 1) || 1;
 }
 async function fetchAllRaw() {
-  const first = await api('GET', '/lines', { query: { page: 1, quantityPerPage: PER_PAGE } });
-  const items = [...listFrom(first.data)];
-  const pages = pagesOf(first.data);
-  for (let p = 2; p <= Math.min(pages, 500); p++) {
-    const r = await api('GET', '/lines', { query: { page: p, quantityPerPage: PER_PAGE } });
-    const more = listFrom(r.data);
-    if (!more.length) break;
-    items.push(...more);
-  }
+  const items = [];
+  const fetchSet = async (extra) => {
+    const first = await api('GET', '/lines', { query: { page: 1, quantityPerPage: PER_PAGE, ...extra } });
+    items.push(...listFrom(first.data));
+    const pages = pagesOf(first.data);
+    for (let p = 2; p <= Math.min(pages, 500); p++) {
+      const r = await api('GET', '/lines', { query: { page: p, quantityPerPage: PER_PAGE, ...extra } });
+      const more = listFrom(r.data);
+      if (!more.length) break;
+      items.push(...more);
+    }
+  };
+  await fetchSet({}); // linhas normais (essencial)
+  // Linhas de TESTE: o GET /lines padrão pode não trazê-las. Busca à parte, tolerando falha
+  // (o `store` deduplica por id, então não há problema se já tiverem vindo acima).
+  try { await fetchSet({ is_trial: 1 }); } catch (e) { log('Busca de contas de teste falhou (segue sem elas):', e.message); }
   return items;
 }
 
@@ -171,6 +178,17 @@ export async function fetchLineWithPassword(username) {
       }
     }
   } catch (e) { log('Busca rápida de linha falhou, caindo para sincronização completa:', e.message); }
+  // Também procura entre as contas de TESTE (o GET /lines padrão pode não trazê-las).
+  try {
+    const r = await api('GET', '/lines', { query: { page: 1, quantityPerPage: 50, generalSearch: username, is_trial: 1 } });
+    const found = listFrom(r.data).map(normalizeLine).find((l) => Number.isFinite(l.id) && String(l.username) === String(username));
+    if (found) {
+      const { password, ...safe } = found;
+      db.prepare('INSERT INTO lines_cache(id, username, data, synced_at) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET username = excluded.username, data = excluded.data, synced_at = excluded.synced_at')
+        .run(found.id, found.username, JSON.stringify(safe), new Date().toISOString());
+      return found;
+    }
+  } catch (e) { log('Busca de teste no login falhou:', e.message); }
   // Reserva: varre tudo (primeiro login, cache vazio ou API sem generalSearch).
   const items = await fetchAllRaw();
   const lines = storeAll(items);
