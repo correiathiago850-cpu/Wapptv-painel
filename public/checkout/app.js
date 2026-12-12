@@ -130,7 +130,7 @@ function renderPlans(plans) {
   const grid = el('div', { class: 'grid' });
   for (const p of paid) {
     const feats = (p.features || []).map((f) => el('li', {}, el('span', { html: CHECK }), f));
-    grid.append(el('div', { class: 'plan' + (p.badge ? ' pop' : '') },
+    grid.append(el('div', { class: 'plan' + (p.badge ? ' pop' : ''), id: 'plan-' + p.id },
       p.badge ? el('span', { class: 'badge' }, p.badge) : null,
       el('h3', {}, p.name),
       el('div', { class: 'price' }, (p.oldPriceCents > p.priceCents ? el('s', { style: 'opacity:.55;font-weight:400;margin-right:6px' }, money(p.oldPriceCents)) : null), el('b', {}, money(p.priceCents)), el('span', {}, `/ ${p.days} dias`)),
@@ -140,6 +140,7 @@ function renderPlans(plans) {
   }
 
   view.replaceChildren(grid);
+  highlightPlanFromUrl();
 
   // Notificação no rodapé, no estilo da faixa de teste (desliza ao abrir).
   removeTestToast();
@@ -157,6 +158,29 @@ function renderPlans(plans) {
 }
 
 function removeTestToast() { document.querySelector('.test-toast')?.remove(); }
+
+// Rola até o plano clicado no site (/checkout/#plan-<id> ou ?plan=<id>) e faz piscar.
+function highlightPlanFromUrl() {
+  let id = '';
+  const m = (location.hash || '').match(/^#plan-(.+)$/);
+  if (m) id = decodeURIComponent(m[1]);
+  if (!id) id = new URLSearchParams(location.search).get('plan') || '';
+  if (!id) return;
+  const node = document.getElementById('plan-' + id);
+  if (!node) return;
+  if (!document.getElementById('plan-flash-kf')) {
+    const s = el('style', { id: 'plan-flash-kf' });
+    s.textContent = '@keyframes planflash{0%,100%{box-shadow:0 0 0 0 rgba(22,163,74,0)}25%,70%{box-shadow:0 0 0 5px rgba(22,163,74,.55)}}.plan.flash{animation:planflash 1.1s ease-in-out 2;border-color:#16a34a!important}';
+    document.head.append(s);
+  }
+  setTimeout(() => {
+    node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    node.classList.remove('flash');
+    void node.offsetWidth; // reinicia a animação
+    node.classList.add('flash');
+    setTimeout(() => node.classList.remove('flash'), 2600);
+  }, 180);
+}
 
 function renderCheckout(plan) {
   removeTestToast();

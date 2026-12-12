@@ -66,7 +66,7 @@
       return '<article class="plan' + best + '">' + badge + '<h3>' + esc(p.name) + '</h3><p class="screens">' + tela + '</p>' + old
         + '<div class="price"><span class="cur">R$</span><span class="int">' + m.int + '</span><span class="dec">' + m.dec + '</span><span class="per">' + period(p.days) + '</span></div>'
         + '<ul class="benefits">' + feats + '</ul>'
-        + '<a class="btn btn-green" href="/checkout/">ASSINAR AGORA!</a></article>';
+        + '<a class="btn btn-green" href="/checkout/#plan-' + encodeURIComponent(p.id) + '">ASSINAR AGORA!</a></article>';
     }).join('');
   }).catch(function () { /* mantém os cards fixos como reserva */ });
 })();
