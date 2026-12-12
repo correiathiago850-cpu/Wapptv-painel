@@ -37,6 +37,32 @@ function savePixPending(r) { try { sessionStorage.setItem(PIX_PENDING, JSON.stri
 function clearPixPending() { try { sessionStorage.removeItem(PIX_PENDING); } catch { /* ignora */ } }
 function getPixPending() { try { return JSON.parse(sessionStorage.getItem(PIX_PENDING) || 'null'); } catch { return null; } }
 
+// Guarda a TELA DE ACESSO (após o pagamento) para não sumir ao recarregar ou sair.
+const ACCESS_DONE = 'wapptv_acesso_liberado';
+function saveAccess(d) { try { localStorage.setItem(ACCESS_DONE, JSON.stringify({ credentials: d.credentials || {}, type: d.type || '', ref: d.ref || '', at: Date.now() })); } catch { /* ignora */ } }
+function clearAccess() { try { localStorage.removeItem(ACCESS_DONE); } catch { /* ignora */ } }
+function getAccess() { try { const a = JSON.parse(localStorage.getItem(ACCESS_DONE) || 'null'); if (a && a.at && (Date.now() - a.at) < 7 * 864e5) return a; } catch { /* ignora */ } return null; }
+
+// Tela de ACESSO LIBERADO (nível superior, para também restaurar ao recarregar).
+function renderSuccess(d) {
+  saveAccess(d);
+  clearPixPending();
+  const c = d.credentials || {};
+  const row = (label, val) => el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px dashed #cfe7da' },
+    el('span', { style: 'color:#5c6b64;font-size:.85rem' }, label),
+    el('b', { style: 'font-size:1.05rem;word-break:break-all' }, val || '—'));
+  view.replaceChildren(el('div', { class: 'co' },
+    el('div', { class: 'panel', style: 'text-align:center' },
+      el('div', { style: 'font-size:2.4rem;line-height:1' }, '🎉'),
+      el('h4', { style: 'margin-top:8px' }, d.type === 'new' ? 'Assinatura confirmada!' : (d.type === 'renew' ? 'Renovação confirmada!' : 'Acesso liberado!')),
+      el('p', { class: 'trust', style: 'justify-content:center' }, c.username ? 'Sua conta está pronta. Guarde seus dados de acesso:' : 'Seu acesso foi liberado com sucesso.'),
+      c.username ? el('div', { style: 'text-align:left;background:#f0f7f3;border:1px solid #cfe7da;border-radius:12px;padding:12px;margin:12px 0' }, row('Usuário', c.username), row('Senha', c.password)) : null,
+      c.username ? el('p', { class: 'trust', style: 'justify-content:center;font-size:.82rem;color:#5c6b64' }, 'No portal, entre com o usuário e a senha acima.') : null,
+      el('p', { class: 'trust', style: 'justify-content:center;font-size:.8rem;color:#5c6b64' }, '📌 Esta tela fica salva aqui — pode recarregar sem medo de perder seus dados.'),
+      el('a', { class: 'btn btn-green btn-block', href: '/area-cliente/', target: '_blank', rel: 'noopener', style: 'margin-top:4px' }, 'Entrar no portal (abre em nova aba)'),
+      el('button', { class: 'back', style: 'margin-top:12px', onclick: () => { clearAccess(); loadPlans(); } }, 'Concluir'))));
+}
+
 // Tela do PIX (QR + copia-e-cola) com verificação automática E manual. Reaproveitada
 // tanto no fluxo normal quanto ao retomar um pagamento após recarregar a página.
 function renderPix(r, onBack) {
@@ -55,20 +81,8 @@ function renderPix(r, onBack) {
   setStatus('Aguardando o pagamento…');
   let tries = 0; let done = false; let timer = null;
   const verifyBtn = el('button', { class: 'btn btn-green btn-block', style: 'margin-top:10px' }, 'Já fiz o pagamento — verificar');
-  // Mostra o acesso NA PRÓPRIA tela (sem depender do retorno.html, que pode estar em cache).
-  function showSuccess(d) {
-    const c = d.credentials || {};
-    const row = (label, val) => el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px dashed #cfe7da' },
-      el('span', { style: 'color:#5c6b64;font-size:.85rem' }, label),
-      el('b', { style: 'font-size:1.05rem;word-break:break-all' }, val || '—'));
-    view.replaceChildren(el('div', { class: 'co' },
-      el('div', { class: 'panel', style: 'text-align:center' },
-        el('div', { style: 'font-size:2.4rem;line-height:1' }, '🎉'),
-        el('h4', { style: 'margin-top:8px' }, d.type === 'new' ? 'Assinatura confirmada!' : 'Renovação confirmada!'),
-        el('p', { class: 'trust', style: 'justify-content:center' }, c.username ? 'Sua conta está pronta. Guarde seus dados de acesso:' : 'Seu acesso foi liberado com sucesso.'),
-        c.username ? el('div', { style: 'text-align:left;background:#f0f7f3;border:1px solid #cfe7da;border-radius:12px;padding:12px;margin:12px 0' }, row('Usuário', c.username), row('Senha', c.password)) : null,
-        el('a', { class: 'btn btn-green btn-block', href: '/area-cliente/', style: 'margin-top:4px' }, 'Entrar no portal'))));
-  }
+  // Mostra o acesso NA PRÓPRIA tela (função de nível superior, que também salva o estado).
+  const showSuccess = (d) => renderSuccess(d);
   const check = async (manual) => {
     if (done) return;
     if (manual) { verifyBtn.disabled = true; verifyBtn.textContent = 'Verificando…'; }
@@ -358,8 +372,10 @@ function renderCheckout(plan) {
     el('p', { class: 'trust' }, el('span', { html: LOCK }), 'Pagamento seguro • seus dados ficam protegidos')));
 }
 
-// Ao abrir: se havia um PIX em andamento (ex.: o cliente recarregou a página),
-// retoma a tela do QR em vez de recomeçar do zero.
+// Ao abrir: 1) se o acesso já foi liberado, mostra a tela de acesso salva (sobrevive
+// a recarregar/sair); 2) senão, se havia um PIX em andamento, retoma o QR; 3) senão, planos.
+const savedAccess = getAccess();
 const pendingPix = getPixPending();
-if (pendingPix && pendingPix.ref) renderPix(pendingPix, loadPlans);
+if (savedAccess && savedAccess.credentials && savedAccess.credentials.username) renderSuccess(savedAccess);
+else if (pendingPix && pendingPix.ref) renderPix(pendingPix, loadPlans);
 else loadPlans();
