@@ -102,9 +102,9 @@ function renderTemplate({ title, message, creds, ctaLabel, ctaUrl, footerNote })
       <tr><td align="center">
         <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%">
           <tr><td align="center" style="padding:8px 0 20px">
-            <span style="font-family:Arial,Helvetica,sans-serif;font-size:26px;font-weight:800;color:#ffffff;letter-spacing:.5px">WAPP <span style="color:#22c55e">TV</span></span>
+            <img src="https://wapptv.tv/assets/wapp-logo.png" alt="Wapp TV" width="160" style="display:block;width:160px;max-width:60%;height:auto;border:0">
           </td></tr>
-          <tr><td style="background:#ffffff;border-radius:16px;padding:30px 26px;font-family:Arial,Helvetica,sans-serif">
+          <tr><td style="background:#ffffff;border-radius:16px;border-top:4px solid #16a34a;padding:30px 26px;font-family:Arial,Helvetica,sans-serif">
             <h1 style="margin:0 0 16px;font-size:22px;line-height:1.3;color:#0a1120">${esc(title)}</h1>
             ${paras}${credsBox}${cta}
             ${footerNote ? `<p style="margin:16px 0 0;font-size:13px;color:#8a978f">${esc(footerNote)}</p>` : ''}
