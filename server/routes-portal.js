@@ -374,9 +374,17 @@ export const portalRoutes = {
   // Mercado Pago e o pedido ainda não liberou, confirma na hora (reforço ao webhook).
   'GET /checkout/order/:ref': async (ctx) => {
     let order = orderByRef(ctx.params.ref) || fail(404, 'Pedido não encontrado.');
-    const pid = ctx.query.payment_id || ctx.query.collection_id;
+    // Confirma na hora (reforço ao webhook): usa o payment_id da URL (Checkout Pro)
+    // OU o ID salvo no pedido (PIX/cartão transparente). Assim o acesso é liberado
+    // mesmo quando o webhook do Mercado Pago não chega — a própria verificação da
+    // tela consulta o pagamento real na API a cada 3 segundos.
+    const pid = ctx.query.payment_id || ctx.query.collection_id || order.mp_payment_id;
     if (pid && !['fulfilled', 'test_fulfilled', 'manual'].includes(order.status)) {
-      try { const payment = await getPayment(pid); if (payment.external_reference === order.ref && payment.status === 'approved') order = await fulfillOrder(order, payment); }
+      try {
+        const payment = await getPayment(pid);
+        if (payment.external_reference === order.ref && payment.status === 'approved') order = await fulfillOrder(order, payment);
+        else if (payment && payment.status && payment.status !== order.mp_status) run('UPDATE checkout_orders SET mp_status = ?, updated_at = ? WHERE id = ?', payment.status, nowIso(), order.id);
+      }
       catch (e) { log('Confirmação na tela de retorno falhou:', e.message); }
     }
     return orderPublic(order);
