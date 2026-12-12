@@ -53,6 +53,7 @@ export function autoConfig() {
     senderEmail: saved.senderEmail || '',
     senderName: saved.senderName || 'Wapp TV',
     hasResendKey: !!saved.resend_key_enc,
+    playStoreUrl: saved.play_store_url || '',
     senderWhatsapp: saved.senderWhatsapp || '',
     throttlePerMinute: saved.throttlePerMinute ?? 30,
     throttleSeconds: saved.throttleSeconds ?? 2,
@@ -80,22 +81,26 @@ export function emailConfig() {
 
 const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-// Modelo de e-mail com a cara da Wapp TV (HTML seguro para clientes de e-mail: tabelas + estilo inline).
-function renderTemplate({ title, message, creds, ctaLabel, ctaUrl, footerNote }) {
-  const paras = String(message || '').split(/\n+/).filter(Boolean)
-    .map((p) => `<p style="margin:0 0 14px;font-size:16px;line-height:1.6;color:#2b3a33">${esc(p)}</p>`).join('');
-  const credsBox = creds && creds.username ? `
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 18px">
-      <tr><td style="background:#f0f7f3;border:1px solid #cfe7da;border-radius:12px;padding:16px">
-        <div style="font-size:13px;color:#5c6b64;margin-bottom:2px">Usuário</div>
-        <div style="font-size:18px;font-weight:700;color:#0a1120;margin-bottom:10px">${esc(creds.username)}</div>
-        <div style="font-size:13px;color:#5c6b64;margin-bottom:2px">Senha</div>
-        <div style="font-size:18px;font-weight:700;color:#0a1120">${esc(creds.password || '')}</div>
-      </td></tr></table>` : '';
-  const cta = ctaLabel && ctaUrl ? `
-    <table role="presentation" cellpadding="0" cellspacing="0" style="margin:6px 0 4px"><tr>
-      <td style="border-radius:999px;background:#16a34a"><a href="${esc(ctaUrl)}" style="display:inline-block;padding:14px 30px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:999px">${esc(ctaLabel)}</a></td>
-    </tr></table>` : '';
+// Peças reutilizáveis (HTML seguro para clientes de e-mail: tabelas + estilo inline).
+const para = (t) => `<p style="margin:0 0 14px;font-size:16px;line-height:1.6;color:#2b3a33">${t}</p>`;
+function btnHtml(label, url, color = '#16a34a') {
+  if (!label || !url) return '';
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:6px 0 12px"><tr>
+    <td style="border-radius:999px;background:${color}"><a href="${esc(url)}" style="display:inline-block;padding:13px 28px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:999px">${esc(label)}</a></td>
+  </tr></table>`;
+}
+function credsHtml(creds) {
+  if (!creds || !creds.username) return '';
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 18px">
+    <tr><td style="background:#f0f7f3;border:1px solid #cfe7da;border-radius:12px;padding:16px">
+      <div style="font-size:13px;color:#5c6b64;margin-bottom:2px">Usuário</div>
+      <div style="font-size:18px;font-weight:700;color:#0a1120;margin-bottom:10px">${esc(creds.username)}</div>
+      <div style="font-size:13px;color:#5c6b64;margin-bottom:2px">Senha</div>
+      <div style="font-size:18px;font-weight:700;color:#0a1120">${esc(creds.password || '')}</div>
+    </td></tr></table>`;
+}
+// Casca do e-mail: cabeçalho com logo + card branco + rodapé. `cardHtml` é o conteúdo do card.
+function shell(cardHtml) {
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
   <body style="margin:0;padding:0;background:#0a1120">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0a1120;padding:24px 12px">
@@ -105,9 +110,7 @@ function renderTemplate({ title, message, creds, ctaLabel, ctaUrl, footerNote })
             <img src="https://wapptv.tv/assets/wapp-logo.png" alt="Wapp TV" width="160" style="display:block;width:160px;max-width:60%;height:auto;border:0">
           </td></tr>
           <tr><td style="background:#ffffff;border-radius:16px;border-top:4px solid #16a34a;padding:30px 26px;font-family:Arial,Helvetica,sans-serif">
-            <h1 style="margin:0 0 16px;font-size:22px;line-height:1.3;color:#0a1120">${esc(title)}</h1>
-            ${paras}${credsBox}${cta}
-            ${footerNote ? `<p style="margin:16px 0 0;font-size:13px;color:#8a978f">${esc(footerNote)}</p>` : ''}
+            ${cardHtml}
           </td></tr>
           <tr><td align="center" style="padding:18px 10px;font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#6b7a72">
             Wapp TV · Este é um e-mail automático, não precisa responder.
@@ -116,6 +119,31 @@ function renderTemplate({ title, message, creds, ctaLabel, ctaUrl, footerNote })
       </td></tr>
     </table>
   </body></html>`;
+}
+
+function renderTemplate({ title, message, creds, ctaLabel, ctaUrl, footerNote }) {
+  const paras = String(message || '').split(/\n+/).filter(Boolean).map((x) => para(esc(x))).join('');
+  const card = `<h1 style="margin:0 0 16px;font-size:22px;line-height:1.3;color:#0a1120">${esc(title)}</h1>
+    ${paras}${credsHtml(creds)}${btnHtml(ctaLabel, ctaUrl)}
+    ${footerNote ? `<p style="margin:16px 0 0;font-size:13px;color:#8a978f">${esc(footerNote)}</p>` : ''}`;
+  return shell(card);
+}
+
+// E-mail de boas-vindas (layout próprio): saudação, dados de acesso, botão do Portal
+// do Cliente, botão da Play Store e assinatura da equipe.
+function renderWelcome({ name, creds, portalUrl, playStoreUrl }) {
+  const card = `<p style="margin:0 0 6px;font-size:16px;color:#2b3a33">Olá${name ? ' ' + esc(name) : ''}! 👋</p>
+    <h1 style="margin:0 0 14px;font-size:23px;line-height:1.3;color:#0a1120">Assinatura confirmada! 🎉</h1>
+    ${para('Sua assinatura <strong style="color:#16a34a">Wapp TV</strong> foi confirmada com sucesso!')}
+    ${para('<strong>Seus dados de acesso:</strong>')}
+    ${credsHtml(creds)}
+    ${para('Para renovar sua assinatura ou adicionar em outros aparelhos, acesse nosso Portal do Cliente, onde você encontra todas as informações e instruções.')}
+    ${btnHtml('Portal do Cliente', portalUrl)}
+    ${para('📲 Baixe nosso aplicativo oficial Wapp TV na Play Store:')}
+    ${btnHtml('Baixar na Play Store', playStoreUrl, '#0b1524')}
+    ${para('Agradecemos pela preferência!')}
+    ${para('Equipe Wapp TV 💚')}`;
+  return shell(card);
 }
 
 export async function sendEmail(to, subject, html) {
@@ -160,18 +188,29 @@ export async function sendStageEmail(stageKey, ctx) {
     renewUrl: ctx.renewUrl || links.renovar_url || links.renew_url || '',
     portalUrl: ctx.portalUrl || links.site_url || '',
   };
-  const message = fillVars(stage.message, full);
   const isWelcome = stageKey === 'welcome';
   const isRenewed = stageKey === 'renewed';
-  const wantCta = !isWelcome && !isRenewed && (full.renewUrl);
-  const html = renderTemplate({
-    title: stage.subject || stage.label,
-    message,
-    creds: isWelcome ? { username: ctx.username, password: ctx.password } : null,
-    ctaLabel: wantCta ? 'Renovar agora' : (isWelcome && full.portalUrl ? 'Entrar no portal' : null),
-    ctaUrl: wantCta ? full.renewUrl : (isWelcome ? full.portalUrl : null),
-    footerNote: full.validade && !isWelcome ? `Validade do seu plano: ${full.validade}` : '',
-  });
+  let html;
+  if (isWelcome) {
+    const saved = getSetting('automsg', {}) || {};
+    const playStoreUrl = saved.play_store_url || 'https://play.google.com/store/search?q=wapp%20tv&c=apps';
+    html = renderWelcome({
+      name: ctx.name,
+      creds: { username: ctx.username, password: ctx.password },
+      portalUrl: full.portalUrl || 'https://wapptv.tv/area-cliente/',
+      playStoreUrl,
+    });
+  } else {
+    const wantCta = !isRenewed && full.renewUrl;
+    html = renderTemplate({
+      title: stage.subject || stage.label,
+      message: fillVars(stage.message, full),
+      creds: null,
+      ctaLabel: wantCta ? 'Renovar agora' : null,
+      ctaUrl: wantCta ? full.renewUrl : null,
+      footerNote: full.validade ? `Validade do seu plano: ${full.validade}` : '',
+    });
+  }
   return sendEmail(ctx.email, fillVars(stage.subject, full) || stage.label, html);
 }
 

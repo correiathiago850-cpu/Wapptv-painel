@@ -15,6 +15,7 @@ export async function renderAutoMessages() {
   const senderMail = h('input', { class: 'input', type: 'email', placeholder: 'naoresponda@wapptv.tv', value: cfg.senderEmail || '' });
   const senderName = h('input', { class: 'input', placeholder: 'Wapp TV', value: cfg.senderName || 'Wapp TV' });
   const resendKey = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: cfg.hasResendKey ? '•••••••• (já configurada — digite para trocar)' : 're_xxxxxxxx (cole a chave do Resend)' });
+  const playStore = h('input', { class: 'input', type: 'url', placeholder: 'https://play.google.com/store/apps/details?id=...', value: cfg.playStoreUrl || '' });
   const senderWa = h('input', { class: 'input', placeholder: '+55 85 9 9999-9999', value: cfg.senderWhatsapp || '' });
 
   // --- Teste de e-mail ---
@@ -64,6 +65,7 @@ export async function renderAutoMessages() {
       const body = {
         emailEnabled: emailOn.checked,
         senderEmail: senderMail.value.trim(), senderName: senderName.value.trim() || 'Wapp TV',
+        playStoreUrl: playStore.value.trim(),
         senderWhatsapp: senderWa.value.trim(), stages,
       };
       if (resendKey.value.trim()) body.resendKey = resendKey.value.trim(); // só envia se digitou
@@ -87,6 +89,7 @@ export async function renderAutoMessages() {
         h('div', { class: 'field' }, h('label', {}, 'E-mail remetente'), senderMail, h('span', { class: 'hint' }, 'Ex.: naoresponda@wapptv.tv (precisa do domínio verificado no Resend).')),
         h('div', { class: 'field' }, h('label', {}, 'Nome do remetente'), senderName)),
       h('div', { class: 'field' }, h('label', {}, 'Chave do Resend (API Key)'), resendKey),
+      h('div', { class: 'field' }, h('label', {}, 'Link da Play Store (botão no e-mail de boas-vindas)'), playStore, h('span', { class: 'hint' }, 'Deixe vazio por enquanto — o botão usa uma busca por "Wapp TV" na Play Store até você colar o link oficial do app.')),
       h('div', { class: 'field' }, h('label', {}, 'Enviar e-mail de teste para'),
         h('div', { class: 'two-col' }, testTo, testBtn))),
 

@@ -488,6 +488,7 @@ export const adminRoutes = {
       senderWhatsapp: str(b.senderWhatsapp, 30, 'Número') || '',
       senderEmail: str(b.senderEmail, 120, 'E-mail') || '',
       senderName: str(b.senderName, 60, 'Nome do remetente') || 'Wapp TV',
+      play_store_url: str(b.playStoreUrl, 300, 'Link da Play Store') || '',
       throttlePerMinute: intIn(b.throttlePerMinute ?? cur.throttlePerMinute, 1, 300, 'Limite por minuto'),
       throttleSeconds: intIn(b.throttleSeconds ?? cur.throttleSeconds, 1, 120, 'Intervalo'),
       stages,
