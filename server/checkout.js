@@ -137,7 +137,9 @@ export async function fulfillOrder(order, payment) {
       return orderByRef(order.ref);
     }
     try {
-      const body = { testDuration: Math.max(1, Math.min(30, Number(plan.days) || 1)), package_iptv: combo.iptv, package_p2p: combo.p2p };
+      // O teste do fornecedor é em HORAS, com limite de 4h. Enviar o nº de "dias"
+      // do plano ficava acima do limite e o fornecedor liberava só 1h. Fixamos em 4h.
+      const body = { testDuration: 4, package_iptv: combo.iptv, package_p2p: combo.p2p };
       const r = await api('POST', '/lines/test', { body });
       const line = normalizeLine(r.data?.line || r.data?.data || r.data || {});
       try { absorbLine(r.data); } catch { /* cache best-effort */ }

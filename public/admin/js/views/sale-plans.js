@@ -63,7 +63,7 @@ export async function renderSalePlans() {
         { name: 'features', label: 'Benefícios (um por linha)', type: 'textarea', value: (p ? p.features : DEFAULT_FEATURES).join('\n') },
         ...(pkgOptions.length ? [{ name: 'packageKey', label: 'Pacote de canais (para liberar sozinho ao pagar)', type: 'select', placeholder: '— Escolha o pacote —', options: pkgOptions, value: p?.packageKey ?? '', hint: 'Obrigatório para o checkout criar a conta sozinho — vale para plano pago E plano de teste.' }] : []),
         ...((supplierPlans && supplierPlans.length) ? [{ name: 'supplierPlanId', label: 'Plano do fornecedor (só para plano PAGO)', type: 'select', placeholder: '— Escolha o plano —', options: supplierPlans.map((x) => ({ value: String(x.id), label: `${x.id} — ${x.name}` })), value: p?.supplierPlanId != null ? String(p.supplierPlanId) : '', hint: 'Plano de teste NÃO precisa disto — ele usa só o pacote de canais acima.' }] : []),
-        { name: 'isTest', type: 'checkbox', label: 'É plano de teste', value: p?.isTest, hint: 'Cria uma conta de TESTE no fornecedor (não gasta crédito pago). A duração segue o limite de teste do seu fornecedor — confirme com ele qual é.' },
+        { name: 'isTest', type: 'checkbox', label: 'É plano de teste', value: p?.isTest, hint: 'Cria uma conta de TESTE no fornecedor (não gasta crédito pago). O teste libera 4 horas (limite do fornecedor), independente dos dias do plano.' },
         { name: 'active', type: 'checkbox', label: 'Ativo (aparece no checkout)', value: p ? p.active : true },
       ], {
         submitLabel: p ? 'Salvar' : 'Criar plano',

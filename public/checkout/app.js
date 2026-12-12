@@ -148,7 +148,7 @@ function renderPlans(plans) {
     const toast = el('div', { class: 'test-toast' },
       el('div', { class: 'tt-info' },
         el('div', { class: 'tt-title' }, 'Prefere experimentar antes?'),
-        el('div', { class: 'tt-sub' }, `Faça um teste de ${t.days} ${t.days > 1 ? 'dias' : 'dia'} por ${money(t.priceCents)}`)),
+        el('div', { class: 'tt-sub' }, `Faça um teste de 4 horas por ${money(t.priceCents)}`)),
       el('button', { class: 'btn btn-dark', onclick: () => renderCheckout(t) }, 'Fazer teste'),
       el('button', { class: 'test-toast-x', 'aria-label': 'Fechar', onclick: removeTestToast }, '✕'));
     document.body.append(toast);
@@ -315,7 +315,7 @@ function renderCheckout(plan) {
   view.replaceChildren(el('div', { class: 'co' },
     el('button', { class: 'back', onclick: loadPlans }, '‹ Trocar plano'),
     el('div', { class: 'summary' },
-      el('div', {}, el('div', { class: 's-name' }, plan.name), el('div', { class: 's-sub' }, `${plan.days} dias de acesso · ${plan.screens} ${plan.screens > 1 ? 'telas' : 'tela'}`)),
+      el('div', {}, el('div', { class: 's-name' }, plan.name), el('div', { class: 's-sub' }, `${plan.isTest ? '4 horas de acesso' : `${plan.days} dias de acesso`} · ${plan.screens} ${plan.screens > 1 ? 'telas' : 'tela'}`)),
       priceEl),
     el('div', { class: 'panel' },
       el('h4', {}, 'Seus dados'),
