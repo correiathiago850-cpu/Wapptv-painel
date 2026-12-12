@@ -71,21 +71,21 @@
       <p>${isNew ? 'Sua conta está pronta. Guarde seus dados de acesso:' : 'Seu acesso foi renovado com sucesso.'}</p>
       ${creds}
       ${isNew && d.credentials ? '<p style="font-size:.86rem">Use esse usuário e senha no app e no portal.</p>' : ''}
-      <a class="btn" href="/app/">Entrar no portal</a>
+      <a class="btn" href="/area-cliente/">Entrar no portal</a>
       ${testNote}`);
   }
   function showPending(){
     render(`${ico('wait', CLOCK)}
       <h1>Pagamento em processamento</h1>
       <p>Assim que o Mercado Pago confirmar, seu acesso é liberado automaticamente. Se pagou por PIX, costuma ser em segundos; por boleto, pode levar mais tempo.</p>
-      <a class="btn ghost" href="/app/">Ir para o portal</a>
+      <a class="btn ghost" href="/area-cliente/">Ir para o portal</a>
       <div class="note info">Você pode fechar esta tela. Quando o pagamento cair, é só entrar no portal com seus dados.</div>`);
   }
   function showManual(d){
     render(`${ico('ok', CHECK)}
       <h1>Pagamento aprovado!</h1>
       <p>Recebemos seu pagamento. Sua conta será liberada em instantes${d.note ? '' : ''}. Se precisar, fale com o suporte.</p>
-      <a class="btn ghost" href="/app/">Ir para o portal</a>`);
+      <a class="btn ghost" href="/area-cliente/">Ir para o portal</a>`);
   }
   function showFail(){
     render(`${ico('err', X)}

@@ -235,6 +235,11 @@ const server = createServer(async (req, res) => {
   const m = url.pathname.match(/^\/api\/(admin|portal)(\/.*)?$/);
   if (m) return handleApi(req, res, m[1], m[2] || '/', Object.fromEntries(url.searchParams));
   if (url.pathname === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
+  // O portal mudou de /app/ para /area-cliente/ — redireciona quem acessar o antigo.
+  if (url.pathname === '/app' || url.pathname.startsWith('/app/')) {
+    res.writeHead(301, { Location: `/area-cliente${url.pathname.slice(4)}${url.search}` });
+    return res.end();
+  }
   // Configuração pública lida pelo APP do cliente. Sem login, sem segredo.
   // O app busca este endereço ao abrir; edite os valores em Configurações.
   if (url.pathname === '/app-config.json') {
