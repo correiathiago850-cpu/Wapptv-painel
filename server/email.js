@@ -142,16 +142,16 @@ function credsHtml(creds) {
 function shell(cardHtml) {
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
   <body style="margin:0;padding:0;background:#f2f5f3">
+    <!-- Cabeçalho: faixa escura de ponta a ponta com o logo -->
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0a1120">
+      <tr><td align="center" style="padding:22px 12px">
+        <img src="https://wapptv.tv/assets/wapp-logo.png" alt="Wapp TV" width="140" style="display:block;width:140px;max-width:50%;height:auto;border:0">
+      </td></tr>
+    </table>
+    <!-- Conteúdo -->
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2f5f3;padding:24px 12px">
       <tr><td align="center">
         <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%">
-          <tr><td align="center" style="padding:4px 0 20px">
-            <table role="presentation" cellpadding="0" cellspacing="0"><tr>
-              <td align="center" style="background:#0a1120;border-radius:16px;padding:18px 40px">
-                <img src="https://wapptv.tv/assets/wapp-logo.png" alt="Wapp TV" width="150" style="display:block;width:150px;max-width:220px;height:auto;border:0">
-              </td>
-            </tr></table>
-          </td></tr>
           <tr><td style="background:#ffffff;border-radius:16px;border:1px solid #e2e8e4;border-top:4px solid #16a34a;padding:30px 26px;font-family:Arial,Helvetica,sans-serif">
             ${cardHtml}
           </td></tr>
