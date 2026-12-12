@@ -55,12 +55,26 @@ function renderPix(r, onBack) {
   setStatus('Aguardando o pagamento…');
   let tries = 0; let done = false; let timer = null;
   const verifyBtn = el('button', { class: 'btn btn-green btn-block', style: 'margin-top:10px' }, 'Já fiz o pagamento — verificar');
+  // Mostra o acesso NA PRÓPRIA tela (sem depender do retorno.html, que pode estar em cache).
+  function showSuccess(d) {
+    const c = d.credentials || {};
+    const row = (label, val) => el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px dashed #cfe7da' },
+      el('span', { style: 'color:#5c6b64;font-size:.85rem' }, label),
+      el('b', { style: 'font-size:1.05rem;word-break:break-all' }, val || '—'));
+    view.replaceChildren(el('div', { class: 'co' },
+      el('div', { class: 'panel', style: 'text-align:center' },
+        el('div', { style: 'font-size:2.4rem;line-height:1' }, '🎉'),
+        el('h4', { style: 'margin-top:8px' }, d.type === 'new' ? 'Assinatura confirmada!' : 'Renovação confirmada!'),
+        el('p', { class: 'trust', style: 'justify-content:center' }, c.username ? 'Sua conta está pronta. Guarde seus dados de acesso:' : 'Seu acesso foi liberado com sucesso.'),
+        c.username ? el('div', { style: 'text-align:left;background:#f0f7f3;border:1px solid #cfe7da;border-radius:12px;padding:12px;margin:12px 0' }, row('Usuário', c.username), row('Senha', c.password)) : null,
+        el('a', { class: 'btn btn-green btn-block', href: '/area-cliente/', style: 'margin-top:4px' }, 'Entrar no portal'))));
+  }
   const check = async (manual) => {
     if (done) return;
     if (manual) { verifyBtn.disabled = true; verifyBtn.textContent = 'Verificando…'; }
     try {
-      const d = await fetch(`/api/portal/checkout/order/${encodeURIComponent(r.ref)}`).then((x) => x.json());
-      if (d.paid || d.status === 'manual') { done = true; if (timer) clearTimeout(timer); clearPixPending(); location.href = `/checkout/retorno.html?ref=${encodeURIComponent(r.ref)}&st=ok`; return; }
+      const d = await fetch(`/api/portal/checkout/order/${encodeURIComponent(r.ref)}?t=${Date.now()}`, { cache: 'no-store' }).then((x) => x.json());
+      if (d.paid || d.status === 'manual') { done = true; if (timer) clearTimeout(timer); clearPixPending(); showSuccess(d); return; }
       // Falhou ao liberar: PARA de girar e mostra o motivo real (não deixa o cliente no escuro).
       if (d.status === 'error' || d.status === 'mismatch') {
         if (timer) clearTimeout(timer);

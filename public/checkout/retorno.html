@@ -102,8 +102,8 @@
     const poll = async () => {
       tries++;
       try {
-        const u = `/api/portal/checkout/order/${encodeURIComponent(ref)}` + (paymentId ? `?payment_id=${encodeURIComponent(paymentId)}` : '');
-        const d = await fetch(u).then((x) => x.json());
+        const u = `/api/portal/checkout/order/${encodeURIComponent(ref)}?t=${Date.now()}` + (paymentId ? `&payment_id=${encodeURIComponent(paymentId)}` : '');
+        const d = await fetch(u, { cache: 'no-store' }).then((x) => x.json());
         if (d.paid) { showPaid(d); return; }
         if (d.status === 'manual' || d.status === 'error') { showManual(d); return; }
       } catch {}
