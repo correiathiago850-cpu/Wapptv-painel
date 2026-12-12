@@ -31,6 +31,59 @@ const PIX = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke=
 const CARD = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>';
 const LOCK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 
+// Guarda o PIX em andamento para sobreviver a um recarregamento da página.
+const PIX_PENDING = 'wapptv_pix_pendente';
+function savePixPending(r) { try { sessionStorage.setItem(PIX_PENDING, JSON.stringify({ ref: r.ref, qrBase64: r.qrBase64 || '', qrCode: r.qrCode || '', amountCents: r.amountCents })); } catch { /* ignora */ } }
+function clearPixPending() { try { sessionStorage.removeItem(PIX_PENDING); } catch { /* ignora */ } }
+function getPixPending() { try { return JSON.parse(sessionStorage.getItem(PIX_PENDING) || 'null'); } catch { return null; } }
+
+// Tela do PIX (QR + copia-e-cola) com verificação automática E manual. Reaproveitada
+// tanto no fluxo normal quanto ao retomar um pagamento após recarregar a página.
+function renderPix(r, onBack) {
+  savePixPending(r);
+  const img = r.qrBase64
+    ? el('img', { src: `data:image/png;base64,${r.qrBase64}`, alt: 'QR Code do PIX', style: 'display:block;width:230px;max-width:72%;margin:14px auto;background:#fff;padding:10px;border-radius:14px;border:1px solid var(--line)' })
+    : null;
+  const code = el('textarea', { class: 'input', readonly: 'readonly', rows: '3', style: 'font-size:.78rem;word-break:break-all;margin-top:6px' });
+  code.value = r.qrCode || '';
+  const copy = el('button', { class: 'btn btn-dark btn-block', style: 'margin-top:8px' }, 'Copiar código PIX');
+  copy.addEventListener('click', () => { navigator.clipboard?.writeText(r.qrCode || '').then(() => { copy.textContent = 'Copiado! ✓'; setTimeout(() => { copy.textContent = 'Copiar código PIX'; }, 1600); }, () => {}); });
+  const status = el('div', { style: 'display:flex;align-items:center;justify-content:center;gap:10px;margin-top:16px;color:var(--muted)' },
+    el('span', { class: 'spin', style: 'width:20px;height:20px;border:3px solid #e4e9e6;border-top-color:var(--green);border-radius:50%;display:inline-block;animation:sp 1s linear infinite' }),
+    el('span', {}, 'Aguardando o pagamento…'));
+  if (!document.getElementById('sp-kf')) { const s = el('style', { id: 'sp-kf' }); s.textContent = '@keyframes sp{to{transform:rotate(360deg)}}'; document.head.append(s); }
+  let tries = 0; let done = false; let timer = null;
+  const verifyBtn = el('button', { class: 'btn btn-green btn-block', style: 'margin-top:10px' }, 'Já fiz o pagamento — verificar');
+  const check = async (manual) => {
+    if (done) return;
+    if (manual) { verifyBtn.disabled = true; verifyBtn.textContent = 'Verificando…'; }
+    try {
+      const d = await fetch(`/api/portal/checkout/order/${encodeURIComponent(r.ref)}`).then((x) => x.json());
+      if (d.paid || d.status === 'manual') { done = true; if (timer) clearTimeout(timer); clearPixPending(); location.href = `/checkout/retorno.html?ref=${encodeURIComponent(r.ref)}&st=ok`; return; }
+      if (manual) { verifyBtn.disabled = false; verifyBtn.textContent = 'Ainda não identificado — verificar de novo'; }
+    } catch { if (manual) { verifyBtn.disabled = false; verifyBtn.textContent = 'Erro ao verificar — tentar de novo'; } }
+  };
+  verifyBtn.addEventListener('click', () => check(true));
+  const poll = async () => {
+    if (done) return;
+    tries++;
+    await check(false);
+    if (!done) {
+      if (tries < 220) timer = setTimeout(poll, 3000);
+      else status.replaceChildren(el('span', {}, 'Se você já pagou, pode fechar: o acesso é liberado automaticamente assim que o banco confirmar.'));
+    }
+  };
+  view.replaceChildren(el('div', { class: 'co' },
+    el('button', { class: 'back', onclick: () => { clearPixPending(); onBack(); } }, '‹ Voltar'),
+    el('div', { class: 'panel', style: 'text-align:center' },
+      el('h4', { style: 'text-align:left' }, 'Pague com PIX'),
+      el('div', { style: 'font-size:1.6rem;font-weight:800;margin-top:4px' }, money(r.amountCents)),
+      img,
+      el('p', { class: 'trust', style: 'justify-content:center' }, 'Abra o app do seu banco → PIX → Pagar com QR Code, ou use o copia-e-cola abaixo.'),
+      code, copy, verifyBtn, status)));
+  setTimeout(poll, 3000);
+}
+
 async function loadPlans() {
   view.replaceChildren(el('p', { class: 'trust' }, 'Carregando planos…'));
   try {
@@ -231,38 +284,7 @@ function renderCheckout(plan) {
   }
 
   // Mostra o PIX (QR + copia-e-cola) NA PRÓPRIA TELA e fica conferindo o pagamento.
-  function showPix(r) {
-    const img = r.qrBase64
-      ? el('img', { src: `data:image/png;base64,${r.qrBase64}`, alt: 'QR Code do PIX', style: 'display:block;width:230px;max-width:72%;margin:14px auto;background:#fff;padding:10px;border-radius:14px;border:1px solid var(--line)' })
-      : null;
-    const code = el('textarea', { class: 'input', readonly: 'readonly', rows: '3', style: 'font-size:.78rem;word-break:break-all;margin-top:6px' });
-    code.value = r.qrCode || '';
-    const copy = el('button', { class: 'btn btn-dark btn-block', style: 'margin-top:8px' }, 'Copiar código PIX');
-    copy.addEventListener('click', () => { navigator.clipboard?.writeText(r.qrCode || '').then(() => { copy.textContent = 'Copiado! ✓'; setTimeout(() => { copy.textContent = 'Copiar código PIX'; }, 1600); }, () => {}); });
-    const status = el('div', { style: 'display:flex;align-items:center;justify-content:center;gap:10px;margin-top:16px;color:var(--muted)' },
-      el('span', { class: 'spin', style: 'width:20px;height:20px;border:3px solid #e4e9e6;border-top-color:var(--green);border-radius:50%;display:inline-block;animation:sp 1s linear infinite' }),
-      el('span', {}, 'Aguardando o pagamento…'));
-    if (!document.getElementById('sp-kf')) { const s = el('style', { id: 'sp-kf' }); s.textContent = '@keyframes sp{to{transform:rotate(360deg)}}'; document.head.append(s); }
-    view.replaceChildren(el('div', { class: 'co' },
-      el('button', { class: 'back', onclick: () => renderCheckout(plan) }, '‹ Voltar'),
-      el('div', { class: 'panel', style: 'text-align:center' },
-        el('h4', { style: 'text-align:left' }, 'Pague com PIX'),
-        el('div', { style: 'font-size:1.6rem;font-weight:800;margin-top:4px' }, money(r.amountCents)),
-        img,
-        el('p', { class: 'trust', style: 'justify-content:center' }, 'Abra o app do seu banco → PIX → Pagar com QR Code, ou use o copia-e-cola abaixo.'),
-        code, copy, status)));
-    let tries = 0;
-    const poll = async () => {
-      tries++;
-      try {
-        const d = await fetch(`/api/portal/checkout/order/${encodeURIComponent(r.ref)}`).then((x) => x.json());
-        if (d.paid || d.status === 'manual') { location.href = `/checkout/retorno.html?ref=${encodeURIComponent(r.ref)}&st=ok`; return; }
-      } catch { /* tenta de novo */ }
-      if (tries < 220) setTimeout(poll, 3000);
-      else status.replaceChildren(el('span', {}, 'Se você já pagou, pode fechar: o acesso é liberado automaticamente assim que o banco confirmar.'));
-    };
-    setTimeout(poll, 3000);
-  }
+  function showPix(r) { renderPix(r, () => renderCheckout(plan)); }
 
   view.replaceChildren(el('div', { class: 'co' },
     el('button', { class: 'back', onclick: loadPlans }, '‹ Trocar plano'),
@@ -286,4 +308,8 @@ function renderCheckout(plan) {
     el('p', { class: 'trust' }, el('span', { html: LOCK }), 'Pagamento seguro • seus dados ficam protegidos')));
 }
 
-loadPlans();
+// Ao abrir: se havia um PIX em andamento (ex.: o cliente recarregou a página),
+// retoma a tela do QR em vez de recomeçar do zero.
+const pendingPix = getPixPending();
+if (pendingPix && pendingPix.ref) renderPix(pendingPix, loadPlans);
+else loadPlans();
