@@ -259,6 +259,12 @@ const server = createServer(async (req, res) => {
 
 ensureAdmin();
 restoreServerLinkIfMissing(); // se o banco perdeu o link do servidor, restaura do backup em disco
+// E-mails automáticos (régua): varre os clientes a cada 6h e envia os avisos por tempo.
+// Fica ocioso enquanto o envio estiver desligado ou sem chave do Resend.
+import('./email.js').then(({ runAutoEmails }) => {
+  setTimeout(() => runAutoEmails().catch(() => {}), 90_000); // 1ª passada ~1,5min após subir
+  setInterval(() => runAutoEmails().catch(() => {}), 6 * 60 * 60 * 1000);
+}).catch(() => {});
 server.listen(config.port, config.host, () => {
   log(`Servidor no ar em http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}`);
   log(`Área do cliente: /   ·   Painel: /admin/   ·   API configurada: ${apiConfigured() ? 'sim' : 'NÃO (veja o .env)'}`);

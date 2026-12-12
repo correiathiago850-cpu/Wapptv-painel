@@ -7,6 +7,7 @@
 import { one, run, appSettings } from './db.js';
 import { api } from './supplier.js';
 import { normalizeLine, syncLines, cachedLines, absorbLine } from './lines.js';
+import { sendActionEmail } from './email.js';
 import { combinedByKey } from './catalog.js';
 import { seal, open } from './crypto-box.js';
 import { mpConfig } from './mercadopago.js';
@@ -117,6 +118,8 @@ export async function fulfillOrder(order, payment) {
     }
     recordPayment(order, order.line_id, payment, testMode);
     setOrder(order.id, { status: testMode ? 'test_fulfilled' : 'fulfilled', mp_payment_id: String(payment.id), mp_status: payment.status });
+    const rline = cachedLines().find((x) => x.id === Number(order.line_id));
+    if (rline) sendActionEmail('renewed', rline, { email: order.payer_email }).catch(() => {}); // e-mail de renovação (2º plano)
     return orderByRef(order.ref);
   }
 
@@ -153,6 +156,7 @@ export async function fulfillOrder(order, payment) {
       }
       setOrder(order.id, { status: 'fulfilled', line_id: line.id || null, mp_payment_id: String(payment.id), mp_status: payment.status, result: seal(JSON.stringify(cred)) });
       log('Checkout fulfill OK (teste)', order.ref, 'linha=', line.id, 'user=', line.username);
+      if (line.id) sendActionEmail('welcome', line, { email: order.payer_email, password: cred.password }).catch(() => {}); // boas-vindas (2º plano)
       await applyReferral(order, cred.username).catch(() => {});
       return orderByRef(order.ref);
     } catch (e) {
@@ -186,6 +190,7 @@ export async function fulfillOrder(order, payment) {
     }
     setOrder(order.id, { status: 'fulfilled', line_id: line.id || null, mp_payment_id: String(payment.id), mp_status: payment.status, result: seal(JSON.stringify(cred)) });
     log('Checkout fulfill OK (pago)', order.ref, 'linha=', line.id, 'user=', line.username);
+    if (line.id) sendActionEmail('welcome', line, { email: order.payer_email, password: cred.password }).catch(() => {}); // boas-vindas (2º plano)
     await applyReferral(order, cred.username).catch(() => {});
     return orderByRef(order.ref);
   } catch (e) {

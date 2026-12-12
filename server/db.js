@@ -78,6 +78,9 @@ CREATE INDEX IF NOT EXISTS checkout_orders_ref ON checkout_orders(ref);
 CREATE TABLE IF NOT EXISTS visits (
   id INTEGER PRIMARY KEY, ts TEXT NOT NULL, visitor TEXT NOT NULL, path TEXT NOT NULL DEFAULT '/');
 CREATE INDEX IF NOT EXISTS visits_ts ON visits(ts);
+CREATE TABLE IF NOT EXISTS email_log (
+  id INTEGER PRIMARY KEY, line_id INTEGER NOT NULL, stage TEXT NOT NULL, ref TEXT NOT NULL DEFAULT '', sent_at TEXT NOT NULL);
+CREATE UNIQUE INDEX IF NOT EXISTS email_log_uniq ON email_log(line_id, stage, ref);
 `);
 
 // Bancos criados antes desta versão: acrescenta colunas novas.

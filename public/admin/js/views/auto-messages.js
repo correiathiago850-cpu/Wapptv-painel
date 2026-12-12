@@ -1,7 +1,6 @@
-// Mensagens automáticas: régua de cobrança/renovação (configuração no painel).
-// O envio real (e-mail/WhatsApp) é ligado depois; aqui o admin edita tudo.
+// Mensagens automáticas: régua de boas-vindas/cobrança/renovação + envio por e-mail (Resend).
 import { h, icon, spinner, errorBox, toast } from '../ui.js';
-import { get, put } from '../api.js';
+import { get, put, post } from '../api.js';
 
 export async function renderAutoMessages() {
   const wrap = h('div', { class: 'view' });
@@ -11,24 +10,40 @@ export async function renderAutoMessages() {
   try { cfg = await get('/automessages'); }
   catch (e) { wrap.replaceChildren(errorBox(e.message)); return wrap; }
 
-  // Config global (número reserva, e-mail remetente, limites de envio)
+  // --- Envio por e-mail (Resend) ---
+  const emailOn = h('input', { type: 'checkbox', id: 'email-on' }); emailOn.checked = !!cfg.emailEnabled;
+  const senderMail = h('input', { class: 'input', type: 'email', placeholder: 'naoresponda@wapptv.tv', value: cfg.senderEmail || '' });
+  const senderName = h('input', { class: 'input', placeholder: 'Wapp TV', value: cfg.senderName || 'Wapp TV' });
+  const resendKey = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: cfg.hasResendKey ? '•••••••• (já configurada — digite para trocar)' : 're_xxxxxxxx (cole a chave do Resend)' });
   const senderWa = h('input', { class: 'input', placeholder: '+55 85 9 9999-9999', value: cfg.senderWhatsapp || '' });
-  const senderMail = h('input', { class: 'input', type: 'email', placeholder: 'nao-responda@seudominio.com', value: cfg.senderEmail || '' });
-  const perMin = h('input', { class: 'input', type: 'number', min: 1, max: 300, value: cfg.throttlePerMinute });
-  const secs = h('input', { class: 'input', type: 'number', min: 1, max: 120, value: cfg.throttleSeconds });
 
-  // Estágios (as 7 mensagens)
+  // --- Teste de e-mail ---
+  const testTo = h('input', { class: 'input', type: 'email', placeholder: 'seu@email.com' });
+  const testBtn = h('button', { class: 'btn', type: 'button', onclick: async () => {
+    if (!testTo.value.trim()) { toast('Digite um e-mail para o teste.', 'err'); return; }
+    testBtn.disabled = true; testBtn.textContent = 'Enviando…';
+    try { await post('/automessages/test', { to: testTo.value.trim() }); toast('E-mail de teste enviado! Confira a caixa de entrada (e o spam).'); }
+    catch (e) { toast(e.message, 'err'); }
+    finally { testBtn.disabled = false; testBtn.replaceChildren(icon('mail', 18), document.createTextNode(' Enviar teste')); }
+  } }, icon('mail', 18), ' Enviar teste');
+
+  // --- Etapas (as mensagens) ---
+  const subtitleOf = (k) => k === 'welcome' ? 'Enviada na hora da compra'
+    : k === 'renewed' ? 'Enviada quando o cliente renova'
+    : k === 'after30' ? 'Promoção / reconquista' : 'Lembrete por tempo';
   const stageEls = cfg.stages.map((s) => {
     const enabled = h('input', { type: 'checkbox', id: `en-${s.key}` }); enabled.checked = s.enabled;
     const chEmail = h('input', { type: 'checkbox', id: `em-${s.key}` }); chEmail.checked = s.channels.includes('email');
     const chWa = h('input', { type: 'checkbox', id: `wa-${s.key}` }); chWa.checked = s.channels.includes('whatsapp');
+    const subject = h('input', { class: 'input', maxlength: 160 }); subject.value = s.subject || '';
     const msg = h('textarea', { class: 'input', rows: '3' }); msg.value = s.message;
     return {
-      key: s.key, enabled, chEmail, chWa, msg,
+      key: s.key, enabled, chEmail, chWa, subject, msg,
       node: h('div', { class: 'panel panel-pad form-grid stage-card' },
         h('div', { class: 'stage-top' },
-          h('div', {}, h('h3', {}, s.label), h('span', { class: 'muted' }, s.key === 'after30' ? 'Mensagem de promoção / reconquista' : 'Lembrete de renovação')),
+          h('div', {}, h('h3', {}, s.label), h('span', { class: 'muted' }, subtitleOf(s.key))),
           h('label', { class: 'check', for: `en-${s.key}` }, enabled, 'Ativo')),
+        h('div', { class: 'field' }, h('label', {}, 'Assunto do e-mail'), subject),
         h('div', { class: 'field' }, h('label', {}, 'Mensagem'), msg),
         h('div', { class: 'stage-channels' },
           h('label', { class: 'check', for: `em-${s.key}` }, chEmail, 'Enviar por e-mail'),
@@ -44,12 +59,16 @@ export async function renderAutoMessages() {
         const channels = [];
         if (s.chEmail.checked) channels.push('email');
         if (s.chWa.checked) channels.push('whatsapp');
-        stages[s.key] = { enabled: s.enabled.checked, channels, message: s.msg.value };
+        stages[s.key] = { enabled: s.enabled.checked, channels, subject: s.subject.value, message: s.msg.value };
       }
-      await put('/automessages', {
-        senderWhatsapp: senderWa.value.trim(), senderEmail: senderMail.value.trim(),
-        throttlePerMinute: Number(perMin.value) || 30, throttleSeconds: Number(secs.value) || 2, stages,
-      });
+      const body = {
+        emailEnabled: emailOn.checked,
+        senderEmail: senderMail.value.trim(), senderName: senderName.value.trim() || 'Wapp TV',
+        senderWhatsapp: senderWa.value.trim(), stages,
+      };
+      if (resendKey.value.trim()) body.resendKey = resendKey.value.trim(); // só envia se digitou
+      await put('/automessages', body);
+      resendKey.value = '';
       toast('Mensagens automáticas salvas.');
     } catch (e) { toast(e.message, 'err'); }
     finally { save.disabled = false; }
@@ -57,17 +76,23 @@ export async function renderAutoMessages() {
 
   wrap.replaceChildren(h('div', { class: 'form-grid' },
     h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Mensagens automáticas'),
-      h('p', { class: 'muted' }, 'Régua que avisa o cliente perto de vencer e depois de vencer. Edite os textos; o envio por e-mail/WhatsApp é ligado em seguida.'))),
-    h('div', { class: 'note-box' }, 'Variáveis: {nome} · {dias} · {restante} · {data} (vencimento) · {ativacao} · {plano} · {usuario} · {portal} · {renovar}. O envio automático por e-mail e WhatsApp entra depois (serviço de e-mail e número reserva) — aí as variáveis são preenchidas no envio.'),
+      h('p', { class: 'muted' }, 'E-mails automáticos com design: boas-vindas na compra, lembretes de vencimento, renovação e promoção.'))),
+    h('div', { class: 'note-box' }, 'Variáveis: {nome} · {dias} (quantos faltam) · {validade} (vencimento) · {usuario} · {senha} · {portal} · {renovar}. Elas são preenchidas no envio.'),
+
     h('div', { class: 'panel panel-pad form-grid' },
-      h('h3', {}, 'Envio'),
+      h('div', { class: 'stage-top' },
+        h('div', {}, h('h3', {}, 'Envio por e-mail (Resend)'), h('span', { class: 'muted' }, 'Guarde a chave aqui — ela fica criptografada e nunca reaparece.')),
+        h('label', { class: 'check', for: 'email-on' }, emailOn, 'Ativar envio de e-mails')),
       h('div', { class: 'two-col' },
-        h('div', { class: 'field' }, h('label', {}, 'Número do WhatsApp (reserva)'), senderWa),
-        h('div', { class: 'field' }, h('label', {}, 'E-mail remetente'), senderMail)),
-      h('div', { class: 'two-col' },
-        h('div', { class: 'field' }, h('label', {}, 'Máximo por minuto'), perMin),
-        h('div', { class: 'field' }, h('label', {}, 'Intervalo entre mensagens (segundos)'), secs)),
-      h('span', { class: 'hint' }, 'Limites para o WhatsApp não bloquear (ex.: 30 por minuto, 1 a cada 2 segundos).')),
+        h('div', { class: 'field' }, h('label', {}, 'E-mail remetente'), senderMail, h('span', { class: 'hint' }, 'Ex.: naoresponda@wapptv.tv (precisa do domínio verificado no Resend).')),
+        h('div', { class: 'field' }, h('label', {}, 'Nome do remetente'), senderName)),
+      h('div', { class: 'field' }, h('label', {}, 'Chave do Resend (API Key)'), resendKey),
+      h('div', { class: 'field' }, h('label', {}, 'Enviar e-mail de teste para'),
+        h('div', { class: 'two-col' }, testTo, testBtn))),
+
+    h('div', { class: 'panel panel-pad form-grid' },
+      h('div', { class: 'field' }, h('label', {}, 'Número do WhatsApp (reserva, para depois)'), senderWa)),
+
     ...stageEls.map((s) => s.node),
     h('div', { class: 'btn-row' }, save)));
 
