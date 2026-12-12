@@ -1,5 +1,18 @@
 // Contas de teste: POST /lines/test, /lines/nexus/test e /lines/krator/test.
-import { h, icon, meter, pill, displayName, empty } from '../ui.js';
+import { h, icon, meter, pill, displayName, empty, fmtDateTime } from '../ui.js';
+
+// Tempo que falta para o teste acabar, em horas/minutos (testes são curtos: ~4h).
+function remainingShort(expIso) {
+  if (!expIso) return '';
+  const ms = Date.parse(expIso) - Date.now();
+  if (!(ms > 0)) return 'Expirado';
+  const totalMin = Math.floor(ms / 60000);
+  const hh = Math.floor(totalMin / 60);
+  const mm = totalMin % 60;
+  if (hh >= 24) return `Faltam ${Math.floor(hh / 24)}d ${hh % 24}h`;
+  if (hh >= 1) return `Faltam ${hh}h ${mm}min`;
+  return `Faltam ${mm}min`;
+}
 import { get, post, catalog } from '../api.js';
 import { DEFAULT_IPTV, DEFAULT_P2P } from './forms.js';
 import { showCredentials } from './new-customer.js';
@@ -86,7 +99,12 @@ export async function renderTrials({ navigate }) {
           h('a', { class: 'btn btn-sm', href: '#/clientes?view=trial' }, 'Ver todos')),
         list.items.length
           ? h('div', { class: 'rows' }, list.items.map((c) => h('a', { class: 'row', href: `#/clientes/${c.id}` },
-            h('div', { class: 'who' }, h('strong', {}, displayName(c)), h('span', {}, c.username)),
-            pill(c.situation), meter(c))))
+            h('div', { class: 'who' },
+              h('strong', {}, displayName(c)),
+              h('span', {}, c.username),
+              h('span', { class: 'muted', style: 'font-size:.78rem' }, `Criado: ${c.createdAt ? fmtDateTime(c.createdAt) : '—'} · Acaba: ${c.expDate ? fmtDateTime(c.expDate) : '—'}`)),
+            h('div', { style: 'text-align:right' },
+              pill(c.situation),
+              h('div', { class: 'muted', style: 'font-size:.82rem;margin-top:4px;font-weight:600' }, remainingShort(c.expDate))))))
           : empty('Nenhum teste ativo.'))));
 }
