@@ -61,8 +61,15 @@ function renderPix(r, onBack) {
     try {
       const d = await fetch(`/api/portal/checkout/order/${encodeURIComponent(r.ref)}`).then((x) => x.json());
       if (d.paid || d.status === 'manual') { done = true; if (timer) clearTimeout(timer); clearPixPending(); location.href = `/checkout/retorno.html?ref=${encodeURIComponent(r.ref)}&st=ok`; return; }
-      // Pagamento já caiu: mostra que está liberando (não parece travado).
-      if (d.status === 'processing' || d.status === 'error' || d.status === 'mismatch' || (d.mpStatus === 'approved')) {
+      // Falhou ao liberar: PARA de girar e mostra o motivo real (não deixa o cliente no escuro).
+      if (d.status === 'error' || d.status === 'mismatch') {
+        if (timer) clearTimeout(timer);
+        setStatus(d.note ? `⚠️ ${d.note}` : '⚠️ Pagamento recebido, mas houve um detalhe ao liberar seu acesso. Fale com o suporte que a gente resolve na hora.', false);
+        verifyBtn.disabled = false; verifyBtn.textContent = 'Tentar liberar de novo';
+        return; // não marca "done": o botão ainda tenta de novo
+      }
+      // Pagamento já caiu e está liberando (não parece travado).
+      if (d.status === 'processing' || d.mpStatus === 'approved') {
         setStatus('Pagamento recebido! Liberando seu acesso…');
         verifyBtn.disabled = true; verifyBtn.textContent = 'Liberando seu acesso…';
       } else if (manual) { verifyBtn.disabled = false; verifyBtn.textContent = 'Ainda não identificado — verificar de novo'; }
