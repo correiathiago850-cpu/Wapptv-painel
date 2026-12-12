@@ -15,6 +15,14 @@ import { randomBytes } from 'node:crypto';
 
 const newRef = () => 'WT' + Date.now().toString(36).toUpperCase() + randomBytes(3).toString('hex').toUpperCase();
 
+// O fornecedor aceita `months` para planos cheios (mês/trimestre/etc.) e `days`
+// só para valores específicos (ex.: 15). Converte os dias do plano no formato certo:
+// 30 dias -> {months:1}, 90 -> {months:3}; valores que não fecham um mês vão como {days}.
+function durationBody(days) {
+  const d = Math.max(1, Number(days) || 0);
+  return (d >= 30 && d % 30 === 0) ? { months: d / 30 } : { days: d };
+}
+
 // Preço final de um plano com cupom e/ou indicação aplicados (validação central).
 export function priceFor(plan, { coupon, ref } = {}) {
   let price = plan.price_cents;
@@ -92,7 +100,7 @@ export async function fulfillOrder(order, payment) {
   // Renovação de cliente existente.
   if (order.type === 'renew' && order.line_id) {
     if (!testMode) {
-      try { await api('PATCH', `/lines/v2/extend/${order.line_id}`, { body: { days: plan.days } }); }
+      try { await api('PATCH', `/lines/v2/extend/${order.line_id}`, { body: durationBody(plan.days) }); }
       catch (e) { setOrder(order.id, { status: 'error', result: `Falha ao estender: ${e.message}` }); return orderByRef(order.ref); }
       await syncLines({ force: true }).catch(() => {});
     }
@@ -118,7 +126,7 @@ export async function fulfillOrder(order, payment) {
   try {
     const body = {
       isTrial: 0, planId: Number(plan.supplier_plan_id), package_iptv: combo.iptv, package_p2p: combo.p2p,
-      access_iptv: Math.max(1, Number(plan.screens) || 1), access_nexus: 0, country: 'Brasil', days: plan.days,
+      access_iptv: Math.max(1, Number(plan.screens) || 1), access_nexus: 0, country: 'Brasil', ...durationBody(plan.days),
       ...(order.payer_whatsapp ? { whatsapp: wa(order.payer_whatsapp) } : {}),
     };
     const r = await api('POST', '/lines/v2', { body });
