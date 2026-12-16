@@ -65,15 +65,19 @@ const PHONE_SVG = `<svg viewBox="0 0 150 300" xmlns="http://www.w3.org/2000/svg"
 <circle cx="37" cy="273" r="3" fill="#2ecc71"/><circle cx="75" cy="273" r="3" fill="#44705a"/><circle cx="113" cy="273" r="3" fill="#44705a"/>
 </svg>`;
 
-// Card "gift" no topo do pagamento: plano + categorias de streaming + celular de lado.
-function heroStrip(plan) {
+// Card "gift" com as cores do app: título + categorias de streaming + celular de lado.
+// Usado no pagamento e no teste grátis (textos personalizáveis por `opts`).
+function heroStrip(plan, opts = {}) {
   const dur = plan.isTest ? '4 horas' : `${plan.days} dias`;
+  const eyebrow = opts.eyebrow || 'Acesso completo';
+  const title = opts.title || plan.name;
+  const sub = opts.sub || `${dur} · ${plan.screens} ${plan.screens > 1 ? 'telas' : 'tela'} · Full HD e 4K`;
   const chip = (ic, t) => `<span class="hero-chip">${ic}<span>${t}</span></span>`;
   return el('div', { class: 'hero-strip', html: `
     <div class="hero-left">
-      <div class="hero-eyebrow">${CHECK} Acesso completo</div>
-      <div class="hero-title">${plan.name}</div>
-      <div class="hero-sub">${dur} · ${plan.screens} ${plan.screens > 1 ? 'telas' : 'tela'} · Full HD e 4K</div>
+      <div class="hero-eyebrow">${CHECK} ${eyebrow}</div>
+      <div class="hero-title">${title}</div>
+      <div class="hero-sub">${sub}</div>
       <div class="hero-chips">${chip(PLAY_SM, 'Filmes')}${chip(PLAY_SM, 'Séries')}${chip(TV, 'Canais ao vivo')}${chip(BALL_SM, 'Esportes')}</div>
     </div>
     <div class="hero-phone">${PHONE_SVG}</div>` });
@@ -313,9 +317,14 @@ function renderFreeTrial(plan) {
   });
   view.replaceChildren(el('div', { class: 'co' },
     el('button', { class: 'back', onclick: () => loadPlans() }, '‹ Voltar'),
+    heroStrip(plan, {
+      eyebrow: 'Teste grátis',
+      title: '4 horas de acesso completo',
+      sub: 'Canais ao vivo, filmes e séries em Full HD · sem cartão',
+    }),
     el('div', { class: 'panel' },
-      el('h4', {}, 'Seu teste grátis de 4 horas'),
-      el('p', { class: 'trust', style: 'text-align:center;line-height:1.5' }, 'Veja a Wapp TV funcionando no seu aparelho: canais ao vivo, filmes e séries em Full HD. Você recebe usuário e senha na hora, aqui mesmo — sem cartão e sem compromisso.'),
+      el('h4', {}, 'Comece seu teste agora'),
+      el('p', { class: 'trust', style: 'text-align:center;line-height:1.5;margin-top:-4px' }, 'Você recebe usuário e senha na hora, aqui mesmo nesta tela. Sem compromisso.'),
       el('div', { class: 'field' }, el('label', {}, 'Nome'), name),
       el('div', { class: 'field' }, el('label', {}, 'E-mail'), email),
       el('div', { class: 'field' }, el('label', {}, 'WhatsApp (opcional)'), phone),
