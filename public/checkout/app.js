@@ -15,6 +15,8 @@ function loadMpSdk() {
     setTimeout(() => (window.MercadoPago ? resolve() : reject(new Error('timeout'))), 8000);
   });
 }
+// O banner amarelo "Pagamento seguro..." só faz sentido onde há pagamento.
+function setDemoBanner(show) { const d = document.getElementById('demoBanner'); if (d) d.style.display = show ? '' : 'none'; }
 const el = (tag, attrs = {}, ...kids) => {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -31,6 +33,51 @@ const PIX = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke=
 const CARD = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>';
 const LOCK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 const TV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="13" rx="2"/><path d="m7 3 5 4 5-4"/></svg>';
+const PLAY_SM = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
+const BALL_SM = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/></svg>';
+
+// Celular (vetor leve) mostrando a tela principal do app: destaque + fileiras de
+// "pôsteres" coloridos (filmes/séries) e canais. Desenhado, não é imagem pesada.
+const PHONE_SVG = `<svg viewBox="0 0 150 300" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="pf" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1e3a8a"/><stop offset="1" stop-color="#7c3aed"/></linearGradient>
+<linearGradient id="t1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#be123c"/><stop offset="1" stop-color="#f97316"/></linearGradient>
+<linearGradient id="t2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0f766e"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
+<linearGradient id="t3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c2d12"/><stop offset="1" stop-color="#f59e0b"/></linearGradient>
+<linearGradient id="t4" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4c1d95"/><stop offset="1" stop-color="#db2777"/></linearGradient>
+<linearGradient id="t5" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#065f46"/><stop offset="1" stop-color="#34d399"/></linearGradient>
+<linearGradient id="t6" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1e40af"/><stop offset="1" stop-color="#38bdf8"/></linearGradient>
+</defs>
+<rect x="4" y="4" width="142" height="292" rx="24" fill="#05140d" stroke="#2b3b33" stroke-width="2"/>
+<rect x="11" y="14" width="128" height="272" rx="16" fill="#0a0f0d"/>
+<rect x="60" y="19" width="30" height="4" rx="2" fill="#17241d"/>
+<text x="18" y="41" font-family="Segoe UI,Arial" font-size="13" font-weight="800" fill="#ffffff">wapp<tspan fill="#2ecc71"> tv</tspan></text>
+<circle cx="128" cy="37" r="6" fill="#16351f"/>
+<rect x="18" y="49" width="114" height="60" rx="8" fill="url(#pf)"/>
+<circle cx="34" cy="93" r="9" fill="#ffffff" fill-opacity=".92"/><path d="M31 88l8 5-8 5z" fill="#0c1512"/>
+<rect x="48" y="87" width="66" height="6" rx="3" fill="#ffffff" fill-opacity=".85"/>
+<rect x="48" y="97" width="44" height="5" rx="2.5" fill="#ffffff" fill-opacity=".5"/>
+<rect x="18" y="119" width="40" height="6" rx="3" fill="#cfe9d8" fill-opacity=".85"/>
+<rect x="18" y="131" width="34" height="48" rx="6" fill="url(#t1)"/><rect x="58" y="131" width="34" height="48" rx="6" fill="url(#t2)"/><rect x="98" y="131" width="34" height="48" rx="6" fill="url(#t3)"/>
+<rect x="18" y="191" width="54" height="6" rx="3" fill="#cfe9d8" fill-opacity=".85"/>
+<rect x="18" y="203" width="34" height="48" rx="6" fill="url(#t4)"/><rect x="58" y="203" width="34" height="48" rx="6" fill="url(#t5)"/><rect x="98" y="203" width="34" height="48" rx="6" fill="url(#t6)"/>
+<line x1="18" y1="262" x2="132" y2="262" stroke="#13251b" stroke-width="1"/>
+<circle cx="37" cy="273" r="3" fill="#2ecc71"/><circle cx="75" cy="273" r="3" fill="#44705a"/><circle cx="113" cy="273" r="3" fill="#44705a"/>
+</svg>`;
+
+// Card "gift" no topo do pagamento: plano + categorias de streaming + celular de lado.
+function heroStrip(plan) {
+  const dur = plan.isTest ? '4 horas' : `${plan.days} dias`;
+  const chip = (ic, t) => `<span class="hero-chip">${ic}<span>${t}</span></span>`;
+  return el('div', { class: 'hero-strip', html: `
+    <div class="hero-left">
+      <div class="hero-eyebrow">${CHECK} Acesso completo</div>
+      <div class="hero-title">${plan.name}</div>
+      <div class="hero-sub">${dur} · ${plan.screens} ${plan.screens > 1 ? 'telas' : 'tela'} · Full HD e 4K</div>
+      <div class="hero-chips">${chip(PLAY_SM, 'Filmes')}${chip(PLAY_SM, 'Séries')}${chip(TV, 'Canais ao vivo')}${chip(BALL_SM, 'Esportes')}</div>
+    </div>
+    <div class="hero-phone">${PHONE_SVG}</div>` });
+}
 
 // Guarda o PIX em andamento para sobreviver a um recarregamento da página.
 const PIX_PENDING = 'wapptv_pix_pendente';
@@ -48,6 +95,7 @@ function getAccess() { try { const a = JSON.parse(localStorage.getItem(ACCESS_DO
 function renderSuccess(d) {
   saveAccess(d);
   clearPixPending();
+  setDemoBanner(false);
   const c = d.credentials || {};
   const row = (label, val) => el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px dashed #cfe7da' },
     el('span', { style: 'color:#5c6b64;font-size:.85rem' }, label),
@@ -71,6 +119,7 @@ async function getPublic() { if (_pub) return _pub; try { _pub = await fetch('/a
 // Pagou, mas o acesso NÃO foi gerado (ex.: fornecedor sem créditos). Mostra uma
 // mensagem tranquilizadora + botão de WhatsApp pro suporte liberar manualmente.
 async function renderSupportNeeded(d) {
+  setDemoBanner(false);
   subtitle.textContent = 'Quase lá!';
   const pub = await getPublic();
   const digits = String(pub.supportWhatsapp || '').replace(/\D/g, '');
@@ -166,6 +215,7 @@ async function loadPlans() {
 }
 
 function renderPlans(plans) {
+  setDemoBanner(true);
   subtitle.textContent = 'Escolha seu plano e comece a assistir';
   const paid = plans.filter((p) => !p.isTest);
   const tests = plans.filter((p) => p.isTest);
@@ -201,8 +251,8 @@ function renderPlans(plans) {
     const freeTest = t.isTest && (t.priceCents || 0) === 0;
     const toast = el('div', { class: 'test-toast' },
       el('div', { class: 'tt-info' },
-        el('div', { class: 'tt-title' }, freeTest ? '🎁 Teste grátis!' : 'Prefere experimentar antes?'),
-        el('div', { class: 'tt-sub' }, freeTest ? 'Teste de 4 horas sem pagar nada' : `Faça um teste de 4 horas por ${money(t.priceCents)}`)),
+        el('div', { class: 'tt-title' }, freeTest ? 'Veja funcionando antes de assinar' : 'Prefere experimentar antes?'),
+        el('div', { class: 'tt-sub' }, freeTest ? '4 horas de acesso completo, de graça e sem cartão' : `Faça um teste de 4 horas por ${money(t.priceCents)}`)),
       el('button', { class: freeTest ? 'btn btn-green' : 'btn btn-dark', onclick: () => renderCheckout(t) }, freeTest ? 'Fazer teste grátis' : 'Fazer teste'),
       el('button', { class: 'test-toast-x', 'aria-label': 'Fechar', onclick: removeTestToast }, '✕'));
     document.body.append(toast);
@@ -238,6 +288,7 @@ function highlightPlanFromUrl() {
 // Tela do TESTE GRÁTIS (plano de teste com preço 0): sem pagamento, libera na hora.
 function renderFreeTrial(plan) {
   removeTestToast();
+  setDemoBanner(false);
   subtitle.textContent = 'Teste grátis';
   const name = el('input', { class: 'input', placeholder: 'Seu nome completo' });
   const email = el('input', { class: 'input', type: 'email', placeholder: 'voce@email.com' });
@@ -263,8 +314,8 @@ function renderFreeTrial(plan) {
   view.replaceChildren(el('div', { class: 'co' },
     el('button', { class: 'back', onclick: () => loadPlans() }, '‹ Voltar'),
     el('div', { class: 'panel' },
-      el('h4', {}, '🎁 Teste grátis de 4 horas'),
-      el('p', { class: 'trust' }, 'Experimente a Wapp TV sem pagar nada. Você recebe usuário e senha na hora, aqui mesmo na tela.'),
+      el('h4', {}, 'Seu teste grátis de 4 horas'),
+      el('p', { class: 'trust', style: 'text-align:center;line-height:1.5' }, 'Veja a Wapp TV funcionando no seu aparelho: canais ao vivo, filmes e séries em Full HD. Você recebe usuário e senha na hora, aqui mesmo — sem cartão e sem compromisso.'),
       el('div', { class: 'field' }, el('label', {}, 'Nome'), name),
       el('div', { class: 'field' }, el('label', {}, 'E-mail'), email),
       el('div', { class: 'field' }, el('label', {}, 'WhatsApp (opcional)'), phone),
@@ -275,6 +326,7 @@ function renderFreeTrial(plan) {
 function renderCheckout(plan) {
   removeTestToast();
   if (plan.isTest && (plan.priceCents || 0) === 0) return renderFreeTrial(plan);
+  setDemoBanner(true);
   subtitle.textContent = 'Finalize sua assinatura';
   let method = 'pix';
 
@@ -429,6 +481,7 @@ function renderCheckout(plan) {
 
   view.replaceChildren(el('div', { class: 'co' },
     el('button', { class: 'back', onclick: loadPlans }, '‹ Trocar plano'),
+    heroStrip(plan),
     el('div', { class: 'summary' },
       el('div', {}, el('div', { class: 's-name' }, plan.name), el('div', { class: 's-sub' }, `${plan.isTest ? '4 horas de acesso' : `${plan.days} dias de acesso`} · ${plan.screens} ${plan.screens > 1 ? 'telas' : 'tela'}`)),
       priceEl),

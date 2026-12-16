@@ -60,6 +60,22 @@
   .summary .s-name{font-weight:700}
   .summary .s-sub{color:var(--muted);font-size:.9rem}
   .summary .s-price{font-size:1.5rem;font-weight:800}
+  /* gift card no topo do pagamento (plano + streamings + celular) */
+  .hero-strip{display:flex;gap:14px;align-items:center;background:linear-gradient(135deg,#0c1512,#123d24 55%,#16a34a);
+    border-radius:16px;padding:16px 18px;color:#fff;overflow:hidden;position:relative;box-shadow:0 10px 30px rgba(12,21,18,.2)}
+  .hero-strip::after{content:"";position:absolute;right:-40px;top:-40px;width:160px;height:160px;border-radius:50%;background:rgba(255,255,255,.06)}
+  .hero-left{flex:1;min-width:0;position:relative;z-index:1}
+  .hero-eyebrow{font-size:.68rem;font-weight:800;letter-spacing:.07em;color:#7ff0a8;text-transform:uppercase;display:flex;align-items:center;gap:6px}
+  .hero-eyebrow svg{width:13px;height:13px}
+  .hero-title{font-size:1.35rem;font-weight:800;margin:4px 0 2px;letter-spacing:-.01em}
+  .hero-sub{font-size:.8rem;color:#cfe9d8}
+  .hero-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:11px}
+  .hero-chip{display:inline-flex;align-items:center;gap:5px;background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.18);
+    color:#fff;font-size:.72rem;font-weight:700;padding:4px 9px;border-radius:20px}
+  .hero-chip svg{width:12px;height:12px;flex:none}
+  .hero-phone{flex:none;width:118px;position:relative;z-index:1}
+  .hero-phone svg{display:block;width:118px;height:auto;transform:rotate(-7deg);filter:drop-shadow(0 12px 22px rgba(0,0,0,.4))}
+  @media (max-width:480px){.hero-phone,.hero-phone svg{width:92px}.hero-title{font-size:1.12rem}.hero-strip{padding:14px}}
   .panel{background:var(--card);border:1.5px solid var(--line);border-radius:var(--radius);padding:20px;display:flex;flex-direction:column;gap:14px}
   .panel h4{font-size:1.05rem}
   .field{display:flex;flex-direction:column;gap:6px}
@@ -103,7 +119,7 @@
 </style>
 </head>
 <body>
-  <div class="demo">Pagamento seguro com PIX, cartão ou boleto. Acesso liberado automaticamente após a confirmação.</div>
+  <div class="demo" id="demoBanner">Pagamento seguro com PIX, cartão ou boleto. Acesso liberado automaticamente após a confirmação.</div>
   <div class="wrap">
     <div class="top">
       <div class="brand">
