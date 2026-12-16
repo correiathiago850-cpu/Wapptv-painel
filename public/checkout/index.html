@@ -6,8 +6,9 @@
 <title>Assinar — Wapp TV</title>
 <style>
   :root{
-    --bg:#f5f7f6; --card:#ffffff; --ink:#0c1512; --muted:#5c6b64; --line:#e4e9e6;
-    --green:#22c55e; --green-ink:#0a3d20; --black:#0c1512;
+    color-scheme:dark;
+    --bg:#0b1324; --bg-2:#0e182d; --card:#1c293e; --card-hi:#243452; --ink:#eaf1fb; --muted:#9fb0cc; --line:#2c3c58;
+    --green:#22c55e; --green-dark:#16a34a; --green-ink:#eafff1; --black:#0b1324;
     --radius:16px;
   }
   *{margin:0;padding:0;box-sizing:border-box;font-family:'Segoe UI',Roboto,-apple-system,Arial,sans-serif;-webkit-font-smoothing:antialiased}
@@ -16,11 +17,11 @@
   .wrap{max-width:860px;margin:0 auto}
   /* topo / marca */
   .top{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:28px 0 18px}
-  .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:1.5rem;color:var(--black)}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:1.5rem;color:var(--ink)}
   .brand b{color:var(--green)}
   .brand svg{width:34px;height:34px}
   .top p{color:var(--muted)}
-  .demo{max-width:860px;margin:0 auto 10px;background:#fff8e1;border:1px solid #f0d98a;color:#7a5b00;
+  .demo{max-width:860px;margin:0 auto 10px;background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.3);color:#bbf7d0;
     border-radius:12px;padding:10px 14px;font-size:.9rem;text-align:center}
   /* planos */
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-top:8px}
@@ -29,7 +30,7 @@
   .plan:hover{transform:translateY(-3px);box-shadow:0 14px 34px rgba(12,21,18,.12)}
   .plan.pop{border-color:var(--green);box-shadow:0 10px 30px rgba(34,197,94,.14)}
   /* banner da imagem do plano */
-  .plan-img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;background:#eef2f0}
+  .plan-img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;background:var(--bg-2)}
   .plan-img-ph{width:100%;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;
     background:linear-gradient(135deg,#0c1512,#22c55e);color:#fff}
   .plan-img-ph svg{width:52px;height:52px;opacity:.95}
@@ -38,7 +39,7 @@
     background:var(--green);color:#fff;font-size:.72rem;font-weight:800;letter-spacing:.3px;padding:5px 12px;border-radius:20px;box-shadow:0 4px 12px rgba(12,21,18,.25)}
   .plan h3{font-size:1.2rem}
   .plan .price{display:flex;align-items:baseline;gap:6px}
-  .plan .price b{font-size:2rem;color:var(--black);letter-spacing:-.02em}
+  .plan .price b{font-size:2rem;color:var(--ink);letter-spacing:-.02em}
   .plan .price span{color:var(--muted);font-size:.95rem}
   .plan .screens{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;
     background:rgba(34,197,94,.1);color:var(--green-ink);font-size:.86rem;font-weight:700;padding:5px 12px;border-radius:20px}
@@ -50,9 +51,9 @@
     display:inline-flex;align-items:center;justify-content:center;gap:8px}
   .btn-green{background:var(--green);color:#fff}
   .btn-green:hover{background:#16a34a}
-  .btn-ghost{background:#fff;border:1.5px solid var(--line);color:var(--ink)}
+  .btn-ghost{background:var(--card-hi);border:1.5px solid var(--line);color:var(--ink)}
   .btn-block{width:100%}
-  .btn-dark{background:var(--black);color:#fff}
+  .btn-dark{background:var(--card-hi);border:1.5px solid var(--line);color:var(--ink)}
   /* checkout */
   .co{max-width:520px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
   .back{display:inline-flex;align-items:center;gap:6px;color:var(--muted);background:none;border:none;cursor:pointer;font-size:.95rem;align-self:flex-start}
@@ -82,11 +83,12 @@
   .panel h4{font-size:1.05rem}
   .field{display:flex;flex-direction:column;gap:6px}
   .field label{font-size:.88rem;color:var(--muted);font-weight:600}
-  .input{border:1.5px solid var(--line);border-radius:12px;padding:12px 14px;font-size:1rem;background:#fff;color:var(--ink);width:100%}
+  .input{border:1.5px solid var(--line);border-radius:12px;padding:12px 14px;font-size:1rem;background:var(--bg-2);color:var(--ink);width:100%}
+  .input::placeholder{color:#64769a}
   .input:focus{outline:none;border-color:var(--green)}
   .pays{display:flex;gap:10px}
-  .pay{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:14px;cursor:pointer;text-align:center;font-weight:700;background:#fff;display:flex;flex-direction:column;align-items:center;gap:6px}
-  .pay svg{color:var(--black)}
+  .pay{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:14px;cursor:pointer;text-align:center;font-weight:700;background:var(--bg-2);display:flex;flex-direction:column;align-items:center;gap:6px}
+  .pay svg{color:var(--ink)}
   .pay.sel{border-color:var(--green);background:rgba(34,197,94,.08);color:var(--green-ink)}
   .pay.sel svg{color:var(--green)}
   .pay small{font-weight:500;color:var(--muted);font-size:.78rem}
@@ -106,15 +108,15 @@
   .test-toast .tt-title{font-weight:800}
   .test-toast .tt-sub{color:var(--muted);font-size:.9rem}
   .test-toast .btn{white-space:nowrap;padding:11px 16px}
-  .test-toast-x{background:#eef1f0;border:none;color:var(--muted);width:30px;height:30px;border-radius:50%;cursor:pointer;flex:none;font-size:.8rem}
+  .test-toast-x{background:var(--card-hi);border:none;color:var(--muted);width:30px;height:30px;border-radius:50%;cursor:pointer;flex:none;font-size:.8rem}
   .coupon-row{display:flex;gap:10px}
   .coupon-row .input{flex:1}
   .coupon-row .btn{white-space:nowrap}
   .coupon-msg{font-size:.88rem;margin-top:4px}
   .coupon-msg.ok{color:var(--green)}
-  .coupon-msg.err{color:#c0392b}
+  .coupon-msg.err{color:#fca5a5}
   .s-price .old-price{color:var(--muted);text-decoration:line-through;font-size:1rem;font-weight:600;margin-right:8px}
-  .method-box{border:1.5px dashed var(--line);border-radius:12px;padding:18px;text-align:center;color:var(--muted);font-size:.92rem;background:#fafbfa}
+  .method-box{border:1.5px dashed var(--line);border-radius:12px;padding:18px;text-align:center;color:var(--muted);font-size:.92rem;background:var(--bg-2)}
   .card-row{display:flex;gap:10px}
   .trust{display:flex;align-items:center;justify-content:center;gap:8px;color:var(--muted);font-size:.82rem}
   .hidden{display:none!important}

@@ -110,8 +110,8 @@ function renderSuccess(d) {
       el('h4', { style: 'margin-top:8px' }, d.type === 'trial' ? 'Teste grátis liberado! 🎉' : (d.type === 'new' ? 'Assinatura confirmada!' : (d.type === 'renew' ? 'Renovação confirmada!' : 'Acesso liberado!'))),
       el('p', { class: 'trust', style: 'justify-content:center' }, c.username ? 'Sua conta está pronta. Guarde seus dados de acesso:' : 'Seu acesso foi liberado com sucesso.'),
       c.username ? el('div', { style: 'text-align:left;background:#f0f7f3;border:1px solid #cfe7da;border-radius:12px;padding:12px;margin:12px 0' }, row('Usuário', c.username), row('Senha', c.password)) : null,
-      c.username ? el('p', { class: 'trust', style: 'justify-content:center;font-size:.82rem;color:#5c6b64' }, 'No portal, entre com o usuário e a senha acima.') : null,
-      el('p', { class: 'trust', style: 'justify-content:center;font-size:.8rem;color:#5c6b64' }, '📌 Esta tela fica salva aqui — pode recarregar sem medo de perder seus dados.'),
+      c.username ? el('p', { class: 'trust', style: 'justify-content:center;font-size:.82rem;color:#9fb0cc' }, 'No portal, entre com o usuário e a senha acima.') : null,
+      el('p', { class: 'trust', style: 'justify-content:center;font-size:.8rem;color:#9fb0cc' }, '📌 Esta tela fica salva aqui — pode recarregar sem medo de perder seus dados.'),
       el('a', { class: 'btn btn-green btn-block', href: '/area-cliente/', target: '_blank', rel: 'noopener', style: 'margin-top:4px' }, 'Entrar no portal (abre em nova aba)'),
       el('button', { class: 'back', style: 'margin-top:12px', onclick: () => { clearAccess(); loadPlans(); } }, 'Concluir'))));
 }
@@ -329,7 +329,7 @@ function renderFreeTrial(plan) {
       el('div', { class: 'field' }, el('label', {}, 'E-mail'), email),
       el('div', { class: 'field' }, el('label', {}, 'WhatsApp (opcional)'), phone),
       err, btn,
-      el('p', { class: 'trust', style: 'font-size:.78rem;color:#5c6b64;margin-top:10px;justify-content:center' }, 'Limite de 1 teste grátis por dispositivo.'))));
+      el('p', { class: 'trust', style: 'font-size:.78rem;color:#9fb0cc;margin-top:10px;justify-content:center' }, 'Limite de 1 teste grátis por dispositivo.'))));
 }
 
 function renderCheckout(plan) {
