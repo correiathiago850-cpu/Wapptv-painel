@@ -6,4 +6,4 @@ Disallow: /area-cliente
 Disallow: /app
 Disallow: /api
 
-Sitemap: https://wapptv.tv/sitemap.xml
+Sitemap: https://www.wapptv.tv/sitemap.xml
