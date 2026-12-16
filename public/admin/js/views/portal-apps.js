@@ -1,20 +1,26 @@
 import { h, icon, toast, empty } from '../ui.js';
 import { get, put } from '../api.js';
 
-// Reduz a imagem escolhida para no máx. 96px e devolve um data URL (callback).
+// Reduz a imagem escolhida para no máx. 140px e devolve um data URL (callback).
+// Com avisos claros se a imagem não puder ser lida (ex.: formato HEIC do iPhone).
 function pickLogo(onReady) {
-  const file = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', style: 'display:none' });
+  const file = h('input', { type: 'file', accept: 'image/*', style: 'display:none' });
   file.onchange = () => {
     const f = file.files && file.files[0]; if (!f) return;
     const reader = new FileReader();
+    reader.onerror = () => toast('Não foi possível ler essa imagem. Tente outra foto (JPG ou PNG).', 'err');
     reader.onload = () => {
       const img = new Image();
+      img.onerror = () => toast('Formato de imagem não suportado. Use uma foto JPG ou PNG (evite HEIC do iPhone).', 'err');
       img.onload = () => {
-        const max = 96; const scale = Math.min(1, max / Math.max(img.width, img.height));
-        const w = Math.round(img.width * scale); const hh = Math.round(img.height * scale);
+        const max = 140; const scale = Math.min(1, max / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale)); const hh = Math.max(1, Math.round(img.height * scale));
         const cv = document.createElement('canvas'); cv.width = w; cv.height = hh;
         cv.getContext('2d').drawImage(img, 0, 0, w, hh);
-        onReady(cv.toDataURL('image/png'));
+        let out = cv.toDataURL('image/png');
+        if (out.length > 180000) out = cv.toDataURL('image/jpeg', 0.85); // foto detalhada: JPEG fica menor
+        onReady(out);
+        toast('Logo carregada. Não esqueça de clicar em "Salvar".');
       };
       img.src = reader.result;
     };
@@ -50,6 +56,8 @@ export async function renderPortalApps() {
         h('div', { class: 'field', style: 'flex:1 1 260px;min-width:220px' }, h('label', {}, 'TVs que funcionam'), tvsIn),
         h('div', { class: 'btn-row' }, pick, clr), file));
     }
+  } else {
+    actList.append(h('p', { class: 'muted' }, 'A lista de aplicativos do fornecedor não carregou agora. Verifique a API do fornecedor e recarregue a página — sem a lista, não há onde anexar as logos.'));
   }
   const saveLogos = h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
     saveLogos.disabled = true;

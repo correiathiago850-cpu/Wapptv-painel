@@ -1,7 +1,7 @@
 // Envio de e-mails automáticos com design, via Resend.
 // A chave do Resend fica guardada CRIPTOGRAFADA em getSetting('automsg').resend_key_enc
 // (nunca é devolvida pela API nem vai pro código). As 7 etapas (régua) ficam na mesma config.
-import { getSetting, run, one } from './db.js';
+import { getSetting, run, one, all } from './db.js';
 import { open } from './crypto-box.js';
 import { log, nowIso, daysLeft, DAY } from './util.js';
 import { cachedLines } from './lines.js';
@@ -367,6 +367,117 @@ export async function runAutoEmails() {
     }
   } catch (e) { log('runAutoEmails erro:', e.message); }
   finally { autoRunning = false; if (sent) log('Auto-emails enviados:', sent); }
+}
+
+// ---------- E-MAILS PARA QUEM FEZ SÓ O TESTE GRÁTIS (reconquista) ----------
+// O teste grátis dura 4h. Enviamos: 1h antes de acabar, ao acabar, 24h depois e 7 dias depois.
+// Cada e-mail traz um CUPOM configurável no painel pro cliente usar e assinar.
+const TRIAL_DURATION_H = 4;
+export const TRIAL_STAGES = [
+  { key: 'trial_before1h', label: '1 hora antes de acabar', hoursFromExpiry: -1 },
+  { key: 'trial_expired', label: 'Quando o teste acaba', hoursFromExpiry: 0 },
+  { key: 'trial_after24h', label: '24 horas depois', hoursFromExpiry: 24 },
+  { key: 'trial_after7d', label: '7 dias depois', hoursFromExpiry: 168 },
+];
+export const TRIAL_DEFAULT_SUBJECT = {
+  trial_before1h: 'Seu teste está acabando ⏳',
+  trial_expired: 'Seu teste acabou — continue assistindo! 📺',
+  trial_after24h: 'Que tal voltar pra Wapp TV? 💚',
+  trial_after7d: 'Uma oferta especial pra você 🎁',
+};
+export const TRIAL_DEFAULT_MSG = {
+  trial_before1h: 'Oi {nome}! Seu teste grátis da Wapp TV acaba em cerca de 1 hora.\nGostou da experiência? Garanta já o seu acesso e não pare de assistir aos seus canais, filmes e séries favoritos.\nUse o código {cupom} no checkout e aproveite!',
+  trial_expired: 'Oi {nome}! Seu teste grátis acabou, mas a diversão não precisa parar. 😊\nAssine agora e volte a assistir tudo em alta definição, sem travamento.\nUse o código {cupom} no checkout.',
+  trial_after24h: 'Oi {nome}! Passou 1 dia desde o seu teste na Wapp TV.\nQue tal voltar? Com o código {cupom} você assina com uma condição especial. É rápido, fácil e sem complicação.',
+  trial_after7d: 'Oi {nome}! Preparamos uma oferta pra você voltar pra Wapp TV.\nUse o código {cupom} e aproveite. Estamos te esperando de volta! 💚',
+};
+
+export function trialConfig() {
+  const s = getSetting('automsg', {}) || {};
+  const saved = (s.trial_stages && typeof s.trial_stages === 'object') ? s.trial_stages : {};
+  return {
+    enabled: s.trial_enabled === true, // começa DESLIGADO (precisa ligar + cupom no painel)
+    promoCode: s.trial_promo_code || '',
+    stages: TRIAL_STAGES.map((st) => {
+      const d = saved[st.key] || {};
+      return {
+        key: st.key, label: st.label, hoursFromExpiry: st.hoursFromExpiry,
+        enabled: d.enabled !== false,
+        subject: (typeof d.subject === 'string' && d.subject.trim()) ? d.subject : TRIAL_DEFAULT_SUBJECT[st.key],
+        message: (typeof d.message === 'string' && d.message.trim()) ? d.message : TRIAL_DEFAULT_MSG[st.key],
+      };
+    }),
+  };
+}
+
+function fillTrial(text, name, cupom) {
+  return String(text || '').replace(/\{nome\}/gi, name || '').replace(/\{cupom\}/gi, cupom || '');
+}
+
+// Monta e envia um e-mail de teste (reconquista) usando o template com design.
+async function sendTrialStage(stage, ft, cfg, emCfg) {
+  const order = ft.order_ref ? one('SELECT payer_name FROM checkout_orders WHERE ref=?', ft.order_ref) : null;
+  const name = (order && order.payer_name) || (ft.email || '').split('@')[0] || 'cliente';
+  const subject = fillTrial(stage.subject, name, cfg.promoCode);
+  const message = fillTrial(stage.message, name, cfg.promoCode);
+  const links = getSetting('app', {}) || {};
+  const checkoutUrl = links.create_url || links.renew_url || 'https://wapptv.tv/checkout/';
+  const html = renderTemplate({
+    title: subject,
+    message,
+    creds: null,
+    ctaLabel: 'Assinar agora',
+    ctaUrl: checkoutUrl,
+    footerNote: cfg.promoCode ? `Seu código de desconto: ${cfg.promoCode}` : '',
+  });
+  return sendEmail(ft.email, subject, html, emCfg.senderRenewal);
+}
+
+// Varredura dos testes grátis: envia cada etapa uma única vez, no horário certo.
+let trialRunning = false;
+export async function runTrialEmails() {
+  const cfg = trialConfig();
+  if (trialRunning || !cfg.enabled) return;
+  const emCfg = emailConfig();
+  if (!emCfg.enabled) return;
+  trialRunning = true;
+  let sent = 0;
+  try {
+    const now = Date.now();
+    const rows = all("SELECT * FROM free_trials WHERE email IS NOT NULL AND email != ''");
+    for (const ft of rows) {
+      const created = Date.parse(ft.created_at);
+      if (!created) continue;
+      const expiry = created + TRIAL_DURATION_H * 3600_000;
+      // Converteu? (assinou um plano pago com o mesmo e-mail depois do teste) → não manda win-back.
+      const converted = ft.email ? one("SELECT id FROM checkout_orders WHERE payer_email=? AND type='new' AND status='fulfilled' AND created_at >= ?", ft.email, ft.created_at) : null;
+      for (const st of cfg.stages) {
+        if (!st.enabled) continue;
+        const threshold = expiry + st.hoursFromExpiry * 3600_000;
+        if (now < threshold) continue; // ainda não chegou a hora
+        if (now - threshold > 6 * 3600_000) continue; // alvo passou há muito (não reenvia retroativo)
+        if (st.key === 'trial_before1h' && now >= expiry) continue; // tarde demais p/ "1h antes"
+        if (converted) continue; // já virou cliente: não manda e-mail de reconquista
+        const ref = `ft${ft.id}`;
+        if (alreadySent(0, st.key, ref)) continue;
+        const r = await sendTrialStage(st, ft, cfg, emCfg);
+        if (r.ok) { markSent(0, st.key, ref); sent++; }
+      }
+    }
+  } catch (e) { log('runTrialEmails erro:', e.message); }
+  finally { trialRunning = false; if (sent) log('E-mails de teste enviados:', sent); }
+}
+
+// Envia um e-mail de TESTE (reconquista) de exemplo, pra conferir o visual.
+export async function sendTrialTestEmail(to, stageKey) {
+  const cfg = trialConfig();
+  const st = cfg.stages.find((s) => s.key === stageKey) || cfg.stages[0];
+  const emCfg = emailConfig();
+  const subject = fillTrial(st.subject, 'Cliente', cfg.promoCode || 'EXEMPLO10');
+  const message = fillTrial(st.message, 'Cliente', cfg.promoCode || 'EXEMPLO10');
+  const links = getSetting('app', {}) || {};
+  const html = renderTemplate({ title: subject, message, creds: null, ctaLabel: 'Assinar agora', ctaUrl: links.create_url || 'https://wapptv.tv/checkout/', footerNote: `Seu código de desconto: ${cfg.promoCode || 'EXEMPLO10'}` });
+  return sendEmail(to, `${subject} (teste)`, html, emCfg.senderRenewal);
 }
 
 // Envia um e-mail de TESTE: mostra o e-mail de boas-vindas REAL, com dados de exemplo,

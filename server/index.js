@@ -261,9 +261,12 @@ ensureAdmin();
 restoreServerLinkIfMissing(); // se o banco perdeu o link do servidor, restaura do backup em disco
 // E-mails automáticos (régua): varre os clientes a cada 6h e envia os avisos por tempo.
 // Fica ocioso enquanto o envio estiver desligado ou sem chave do Resend.
-import('./email.js').then(({ runAutoEmails }) => {
+import('./email.js').then(({ runAutoEmails, runTrialEmails }) => {
   setTimeout(() => runAutoEmails().catch(() => {}), 90_000); // 1ª passada ~1,5min após subir
   setInterval(() => runAutoEmails().catch(() => {}), 6 * 60 * 60 * 1000);
+  // Testes grátis duram 4h: a varredura precisa ser bem mais frequente (a cada 20 min).
+  setTimeout(() => runTrialEmails().catch(() => {}), 120_000);
+  setInterval(() => runTrialEmails().catch(() => {}), 20 * 60 * 1000);
 }).catch(() => {});
 server.listen(config.port, config.host, () => {
   log(`Servidor no ar em http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}`);

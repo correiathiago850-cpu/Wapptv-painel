@@ -13,7 +13,7 @@ function remainingShort(expIso) {
   if (hh >= 1) return `Faltam ${hh}h ${mm}min`;
   return `Faltam ${mm}min`;
 }
-import { get, post, catalog } from '../api.js';
+import { get, post, put, catalog } from '../api.js';
 import { DEFAULT_IPTV, DEFAULT_P2P } from './forms.js';
 import { showCredentials } from './new-customer.js';
 
@@ -90,8 +90,16 @@ export async function renderTrials({ navigate }) {
     }
   });
 
-  // Painel do TESTE GRÁTIS (checkout/site): quantos IPs usaram + botão para liberar de novo.
+  // Painel do TESTE GRÁTIS (checkout/site): limite por IP configurável + zerar.
   const ftCount = h('b', {}, String(ft.count || 0));
+  const ftMax = h('input', { class: 'input', type: 'number', min: '1', max: '50', value: String(ft.maxPerIp ?? 1), style: 'max-width:90px' });
+  const ftWindow = h('input', { class: 'input', type: 'number', min: '0', max: '365', value: String(ft.windowDays ?? 30), style: 'max-width:90px' });
+  const ftSave = h('button', { type: 'button', class: 'btn btn-sm btn-primary' }, 'Salvar limite');
+  ftSave.addEventListener('click', async () => {
+    ftSave.disabled = true;
+    try { const r = await put('/free-trials/config', { maxPerIp: Number(ftMax.value), windowDays: Number(ftWindow.value) }); ftMax.value = String(r.maxPerIp); ftWindow.value = String(r.windowDays); ftSave.textContent = 'Salvo! ✓'; setTimeout(() => { ftSave.textContent = 'Salvar limite'; ftSave.disabled = false; }, 1500); }
+    catch (ex) { window.alert(ex.message); ftSave.disabled = false; }
+  });
   const ftBtn = h('button', { type: 'button', class: 'btn btn-sm' }, 'Zerar (liberar IPs)');
   ftBtn.addEventListener('click', async () => {
     if (!window.confirm('Liberar o teste grátis para TODOS os IPs novamente?')) return;
@@ -101,8 +109,12 @@ export async function renderTrials({ navigate }) {
   });
   const ftPanel = h('section', { class: 'panel' },
     h('div', { class: 'panel-head' }, h('h2', {}, 'Teste grátis (site/checkout)')),
-    h('p', { class: 'muted', style: 'margin:0 0 12px' }, 'Dispositivos (IPs) que já usaram o teste grátis: ', ftCount, '. Cada IP pode fazer 1 teste grátis. "Zerar" libera todos a testarem de novo.'),
-    ftBtn);
+    h('p', { class: 'muted', style: 'margin:0 0 12px' }, 'IPs que já usaram o teste grátis: ', ftCount, '.'),
+    h('div', { class: 'two-col', style: 'gap:12px' },
+      h('div', { class: 'field' }, h('label', {}, 'Testes grátis por IP'), ftMax),
+      h('div', { class: 'field' }, h('label', {}, 'A cada quantos dias (0 = sempre)'), ftWindow)),
+    h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap;margin-top:6px' }, ftSave, ftBtn),
+    h('p', { class: 'hint', style: 'margin-top:8px' }, 'Ex.: 1 teste a cada 30 dias. Para testar o sistema à vontade, aumente o número ou use "Zerar".'));
 
   return h('div', {},
     h('div', { class: 'page-head' }, h('h1', {}, 'Contas de teste')),

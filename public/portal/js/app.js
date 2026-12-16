@@ -7,6 +7,9 @@ import { get, post, patch, setUnauthorizedHandler } from './api.js';
 const root = document.getElementById('app');
 const state = { me: null, pub: null, meAt: 0 };
 
+// Imagens não baixáveis: bloqueia o menu de "salvar imagem" (segurar/clique direito/arrastar).
+(() => { const stop = (e) => { if (e.target && e.target.tagName === 'IMG') e.preventDefault(); }; document.addEventListener('contextmenu', stop, { capture: true }); document.addEventListener('dragstart', stop, { capture: true }); })();
+
 // Reaproveita o /me recém-carregado por alguns segundos para o portal não pedir
 // os mesmos dados duas vezes ao abrir (boot + tela inicial). Depois de qualquer
 // alteração (trocar pacote, salvar dados) chamamos invalidateMe() para buscar de novo.

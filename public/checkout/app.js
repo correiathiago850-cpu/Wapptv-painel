@@ -63,6 +63,29 @@ function renderSuccess(d) {
       el('button', { class: 'back', style: 'margin-top:12px', onclick: () => { clearAccess(); loadPlans(); } }, 'Concluir'))));
 }
 
+// Configurações públicas (nº de suporte, etc.), buscadas uma vez e guardadas.
+let _pub = null;
+async function getPublic() { if (_pub) return _pub; try { _pub = await fetch('/api/portal/public').then((x) => x.json()); } catch { _pub = {}; } return _pub; }
+
+// Pagou, mas o acesso NÃO foi gerado (ex.: fornecedor sem créditos). Mostra uma
+// mensagem tranquilizadora + botão de WhatsApp pro suporte liberar manualmente.
+async function renderSupportNeeded(d) {
+  subtitle.textContent = 'Quase lá!';
+  const pub = await getPublic();
+  const digits = String(pub.supportWhatsapp || '').replace(/\D/g, '');
+  const text = encodeURIComponent(`Olá! Fiz um pagamento no site mas ainda não recebi meu acesso. Código do meu pedido: ${d.ref}`);
+  const waLink = digits ? `https://wa.me/${digits}?text=${text}` : null;
+  view.replaceChildren(el('div', { class: 'co' },
+    el('div', { class: 'panel', style: 'text-align:center' },
+      el('div', { style: 'font-size:2.4rem;line-height:1' }, '✅'),
+      el('h4', { style: 'margin-top:8px' }, 'Pagamento confirmado!'),
+      el('p', { class: 'trust', style: 'justify-content:center' }, 'Recebemos o seu pagamento, mas não conseguimos gerar o seu usuário e senha automaticamente. Fica tranquilo(a): é só falar com o nosso suporte que a gente libera o seu acesso rapidinho! 💚'),
+      el('div', { style: 'background:#f0f7f3;border:1px solid #cfe7da;border-radius:12px;padding:10px;margin:14px 0;font-size:.9rem' }, 'Código do seu pedido: ', el('b', {}, d.ref)),
+      waLink
+        ? el('a', { class: 'btn btn-green btn-block', href: waLink, target: '_blank', rel: 'noopener' }, '💬 Falar com o suporte no WhatsApp')
+        : el('p', { class: 'trust', style: 'justify-content:center' }, 'Fale com o nosso suporte pelo WhatsApp informado no site.'))));
+}
+
 // Tela do PIX (QR + copia-e-cola) com verificação automática E manual. Reaproveitada
 // tanto no fluxo normal quanto ao retomar um pagamento após recarregar a página.
 function renderPix(r, onBack) {
@@ -88,13 +111,14 @@ function renderPix(r, onBack) {
     if (manual) { verifyBtn.disabled = true; verifyBtn.textContent = 'Verificando…'; }
     try {
       const d = await fetch(`/api/portal/checkout/order/${encodeURIComponent(r.ref)}?t=${Date.now()}`, { cache: 'no-store' }).then((x) => x.json());
-      if (d.paid || d.status === 'manual') { done = true; if (timer) clearTimeout(timer); clearPixPending(); showSuccess(d); return; }
-      // Falhou ao liberar: PARA de girar e mostra o motivo real (não deixa o cliente no escuro).
-      if (d.status === 'error' || d.status === 'mismatch') {
+      if (d.paid) { done = true; if (timer) clearTimeout(timer); clearPixPending(); showSuccess(d); return; }
+      // Pagou, mas não gerou o acesso (ex.: fornecedor sem créditos): tela de suporte com WhatsApp.
+      if (d.needsSupport) { done = true; if (timer) clearTimeout(timer); renderSupportNeeded(d); return; }
+      if (d.status === 'mismatch') {
         if (timer) clearTimeout(timer);
-        setStatus(d.note ? `⚠️ ${d.note}` : '⚠️ Pagamento recebido, mas houve um detalhe ao liberar seu acesso. Fale com o suporte que a gente resolve na hora.', false);
-        verifyBtn.disabled = false; verifyBtn.textContent = 'Tentar liberar de novo';
-        return; // não marca "done": o botão ainda tenta de novo
+        setStatus(d.note ? `⚠️ ${d.note}` : '⚠️ Houve um detalhe no pagamento. Fale com o suporte que a gente resolve.', false);
+        verifyBtn.disabled = false; verifyBtn.textContent = 'Verificar de novo';
+        return;
       }
       // Pagamento já caiu e está liberando (não parece travado).
       if (d.status === 'processing' || d.mpStatus === 'approved') {

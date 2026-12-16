@@ -113,7 +113,7 @@ export async function fulfillOrder(order, payment) {
   if (order.type === 'renew' && order.line_id) {
     if (!testMode) {
       try { await api('PATCH', `/lines/v2/extend/${order.line_id}`, { body: durationBody(plan.days) }); }
-      catch (e) { setOrder(order.id, { status: 'error', result: `Falha ao estender: ${e.message}` }); return orderByRef(order.ref); }
+      catch (e) { setOrder(order.id, { status: 'error', result: seal(JSON.stringify({ note: `Pagamento aprovado, mas a renovação falhou: ${e.message}` })) }); return orderByRef(order.ref); }
       syncLines({ force: true }).catch(() => {}); // em 2º plano: nao bloqueia a liberacao
     }
     recordPayment(order, order.line_id, payment, testMode);
@@ -223,10 +223,23 @@ function mpMethod(payment) {
 
 // Dados que o cliente vê na tela de retorno. Mostra o login recém-criado (é a conta
 // do próprio cliente, logo após a compra). O "ref" é um token difícil de adivinhar.
-// Teste GRÁTIS: este IP já usou?
-export function freeTrialUsedByIp(ip) {
+// Configuração do teste grátis (editável no painel): máximo por IP e período (dias).
+export function freeTrialConfig() {
+  const s = appSettings();
+  return {
+    maxPerIp: Math.max(1, Number(s.free_trial_max_per_ip) || 1),
+    windowDays: Math.max(0, Number(s.free_trial_window_days ?? 30)), // 0 = permanente (nunca reseta)
+  };
+}
+// Teste GRÁTIS: este IP já atingiu o limite no período configurado?
+export function freeTrialBlocked(ip) {
   if (!ip) return false;
-  return !!one('SELECT id FROM free_trials WHERE ip=?', String(ip));
+  const { maxPerIp, windowDays } = freeTrialConfig();
+  let sql = 'SELECT COUNT(*) c FROM free_trials WHERE ip=?';
+  const args = [String(ip)];
+  if (windowDays > 0) { sql += ' AND created_at >= ?'; args.push(new Date(Date.now() - windowDays * 86_400_000).toISOString()); }
+  const used = (one(sql, ...args) || {}).c || 0;
+  return used >= maxPerIp;
 }
 
 // Libera um teste GRÁTIS (sem pagamento). Cria a conta de teste no fornecedor,
@@ -264,13 +277,20 @@ export async function fulfillFreeTrial(order, ip) {
 
 export function orderPublic(order) {
   const paid = ['fulfilled', 'test_fulfilled'].includes(order.status);
-  let credentials = null; let note = null;
+  // Pagou, mas não gerou o acesso (ex.: fornecedor sem créditos, ou pacote não configurado).
+  const needsSupport = ['error', 'manual'].includes(order.status);
+  let credentials = null;
   if (order.result) {
-    try { const r = JSON.parse(open(order.result) || '{}'); if (r.username) credentials = { username: r.username, password: r.password }; if (r.note) note = r.note; }
-    catch { /* ignora */ }
+    try { const r = JSON.parse(open(order.result) || '{}'); if (r.username) credentials = { username: r.username, password: r.password }; }
+    catch { /* ignora: o motivo técnico real fica só no painel (aba Pedidos) */ }
   }
+  // O cliente NÃO vê o erro técnico do fornecedor — só uma mensagem amigável.
+  // O motivo real continua salvo no pedido (visível no painel do admin).
+  const note = needsSupport
+    ? 'Seu pagamento foi confirmado, mas não conseguimos gerar seu usuário e senha automaticamente. Fica tranquilo: nosso suporte libera o seu acesso rapidinho! 💚'
+    : (order.status === 'mismatch' ? 'O valor pago foi menor que o do pedido. Fale com o suporte para a gente resolver.' : null);
   return {
     ref: order.ref, status: order.status, mpStatus: order.mp_status || null, planName: order.plan_name, amountCents: order.amount_cents,
-    paid, type: order.type, test: (order.mode === 'test'), credentials, note,
+    paid, needsSupport, type: order.type, test: (order.mode === 'test'), credentials, note,
   };
 }

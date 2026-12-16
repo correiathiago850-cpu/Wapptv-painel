@@ -1,4 +1,6 @@
 /* Área do cliente — tema escuro, mobile-first (base compartilhada com o painel) */
+/* Imagens não baixáveis: desativa o menu de "salvar imagem" ao segurar/clicar com o direito. */
+img { -webkit-touch-callout: none !important; -webkit-user-select: none; -moz-user-select: none; user-select: none; -webkit-user-drag: none; }
 :root {
   --bg: #09131d;
   --surface: #121b2a;

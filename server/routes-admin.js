@@ -15,7 +15,7 @@ import { financeStats, dayStartIso, dayEndIso } from './finance.js';
 import { seal, open } from './crypto-box.js';
 import { testConnection as mpTestConnection, getPayment } from './mercadopago.js';
 import { fulfillOrder, orderByRef } from './checkout.js';
-import { autoConfig, sendTestEmail, welcomeConfig, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT } from './email.js';
+import { autoConfig, sendTestEmail, welcomeConfig, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
 
 // ---------- Visões ----------
 const profileOf = (id) => one('SELECT name, email, phone, internal_notes FROM profiles WHERE line_id = ?', id) || {};
@@ -297,8 +297,22 @@ export const adminRoutes = {
     audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'visits.reset', ok: true, ip: ctx.ip });
     return { ok: true, removed: n };
   },
-  // Testes grátis: quantos IPs já usaram + botão para liberar todos de novo.
-  'GET /free-trials': () => ({ count: (one('SELECT COUNT(*) c FROM free_trials') || {}).c || 0 }),
+  // Testes grátis: quantos IPs já usaram, limite configurável, e botão para liberar todos.
+  'GET /free-trials': () => {
+    const s = appSettings();
+    return {
+      count: (one('SELECT COUNT(*) c FROM free_trials') || {}).c || 0,
+      maxPerIp: Math.max(1, Number(s.free_trial_max_per_ip) || 1),
+      windowDays: Math.max(0, Number(s.free_trial_window_days ?? 30)),
+    };
+  },
+  'PUT /free-trials/config': (ctx) => {
+    const b = ctx.body || {};
+    const maxPerIp = intIn(b.maxPerIp ?? 1, 1, 50, 'Máximo por IP');
+    const windowDays = intIn(b.windowDays ?? 30, 0, 365, 'Período (dias)');
+    setSetting('app', { ...appSettings(), free_trial_max_per_ip: maxPerIp, free_trial_window_days: windowDays });
+    return { maxPerIp, windowDays };
+  },
   'POST /free-trials/reset': (ctx) => {
     const n = run('DELETE FROM free_trials').changes;
     audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'free_trials.reset', ok: true, ip: ctx.ip });
@@ -445,7 +459,7 @@ export const adminRoutes = {
   // ---------- Logo + TVs dos apps de ativação (indexadas pelo código do app) ----------
   'GET /app-logos': () => ({ logos: appSettings().app_logos || {}, tvs: appSettings().app_tvs || {} }),
   'PUT /app-logos': (ctx) => {
-    const okLogo = (s) => { const v = String(s || ''); return /^data:image\/(png|jpeg|jpg|webp|gif);base64,/.test(v) && v.length < 200000 ? v : ''; };
+    const okLogo = (s) => { const v = String(s || ''); return /^data:image\/(png|jpeg|jpg|webp|gif);base64,/.test(v) && v.length < 600000 ? v : ''; };
     const inLogos = ctx.body?.logos && typeof ctx.body.logos === 'object' ? ctx.body.logos : {};
     const inTvs = ctx.body?.tvs && typeof ctx.body.tvs === 'object' ? ctx.body.tvs : {};
     const logos = {}; const tvs = {};
@@ -542,6 +556,31 @@ export const adminRoutes = {
   'POST /compra-message/test': async (ctx) => {
     const to = str(ctx.body?.to, 160, 'E-mail') || fail(400, 'Informe um e-mail para o teste.');
     const r = await sendTestEmail(to, typeof ctx.body?.message === 'string' ? ctx.body.message : undefined);
+    if (!r.ok) fail(400, r.reason || 'Não foi possível enviar (confira a chave do Resend, o remetente e se o domínio está verificado).');
+    return { ok: true, id: r.id };
+  },
+
+  // ---------- Mensagens para quem fez SÓ O TESTE grátis (reconquista) ----------
+  'GET /trial-messages': () => {
+    const cfg = trialConfig();
+    return { ...cfg, defaults: TRIAL_STAGES.map((s) => ({ key: s.key, label: s.label, subject: TRIAL_DEFAULT_SUBJECT[s.key], message: TRIAL_DEFAULT_MSG[s.key] })) };
+  },
+  'PUT /trial-messages': (ctx) => {
+    const b = ctx.body || {};
+    const prev = getSetting('automsg', {}) || {};
+    const stages = {};
+    const inStages = (b.stages && typeof b.stages === 'object') ? b.stages : {};
+    for (const st of TRIAL_STAGES) {
+      const v = inStages[st.key] || {};
+      stages[st.key] = { enabled: v.enabled !== false, subject: str(v.subject, 160, 'Assunto') || '', message: str(v.message, 2000, 'Mensagem') || '' };
+    }
+    setSetting('automsg', { ...prev, trial_enabled: b.enabled === true, trial_promo_code: str(b.promoCode, 40, 'Código') || '', trial_stages: stages });
+    const cfg = trialConfig();
+    return { ...cfg, defaults: TRIAL_STAGES.map((s) => ({ key: s.key, label: s.label, subject: TRIAL_DEFAULT_SUBJECT[s.key], message: TRIAL_DEFAULT_MSG[s.key] })) };
+  },
+  'POST /trial-messages/test': async (ctx) => {
+    const to = str(ctx.body?.to, 160, 'E-mail') || fail(400, 'Informe um e-mail para o teste.');
+    const r = await sendTrialTestEmail(to, str(ctx.body?.stage, 40) || 'trial_expired');
     if (!r.ok) fail(400, r.reason || 'Não foi possível enviar (confira a chave do Resend, o remetente e se o domínio está verificado).');
     return { ok: true, id: r.id };
   },
