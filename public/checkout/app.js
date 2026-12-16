@@ -54,7 +54,7 @@ function renderSuccess(d) {
   view.replaceChildren(el('div', { class: 'co' },
     el('div', { class: 'panel', style: 'text-align:center' },
       el('div', { style: 'font-size:2.4rem;line-height:1' }, '🎉'),
-      el('h4', { style: 'margin-top:8px' }, d.type === 'new' ? 'Assinatura confirmada!' : (d.type === 'renew' ? 'Renovação confirmada!' : 'Acesso liberado!')),
+      el('h4', { style: 'margin-top:8px' }, d.type === 'trial' ? 'Teste grátis liberado! 🎉' : (d.type === 'new' ? 'Assinatura confirmada!' : (d.type === 'renew' ? 'Renovação confirmada!' : 'Acesso liberado!'))),
       el('p', { class: 'trust', style: 'justify-content:center' }, c.username ? 'Sua conta está pronta. Guarde seus dados de acesso:' : 'Seu acesso foi liberado com sucesso.'),
       c.username ? el('div', { style: 'text-align:left;background:#f0f7f3;border:1px solid #cfe7da;border-radius:12px;padding:12px;margin:12px 0' }, row('Usuário', c.username), row('Senha', c.password)) : null,
       c.username ? el('p', { class: 'trust', style: 'justify-content:center;font-size:.82rem;color:#5c6b64' }, 'No portal, entre com o usuário e a senha acima.') : null,
@@ -130,6 +130,10 @@ async function loadPlans() {
     const r = await fetch('/api/portal/public-plans').then((x) => x.json());
     const plans = r.items || [];
     if (!plans.length) { view.replaceChildren(el('p', { class: 'trust' }, 'Nenhum plano disponível no momento.')); return; }
+    // Vindo do site com "?trial=1": abre direto o teste grátis, se existir um.
+    const wantsTrial = new URLSearchParams(location.search).get('trial') === '1';
+    const freeTest = plans.find((p) => p.isTest && (p.priceCents || 0) === 0);
+    if (wantsTrial && freeTest) { renderFreeTrial(freeTest); return; }
     renderPlans(plans);
   } catch {
     view.replaceChildren(el('p', { class: 'trust' }, 'Não foi possível carregar os planos.'));
@@ -160,11 +164,12 @@ function renderPlans(plans) {
   removeTestToast();
   if (tests.length) {
     const t = tests[0];
+    const freeTest = t.isTest && (t.priceCents || 0) === 0;
     const toast = el('div', { class: 'test-toast' },
       el('div', { class: 'tt-info' },
-        el('div', { class: 'tt-title' }, 'Prefere experimentar antes?'),
-        el('div', { class: 'tt-sub' }, `Faça um teste de 4 horas por ${money(t.priceCents)}`)),
-      el('button', { class: 'btn btn-dark', onclick: () => renderCheckout(t) }, 'Fazer teste'),
+        el('div', { class: 'tt-title' }, freeTest ? '🎁 Teste grátis!' : 'Prefere experimentar antes?'),
+        el('div', { class: 'tt-sub' }, freeTest ? 'Teste de 4 horas sem pagar nada' : `Faça um teste de 4 horas por ${money(t.priceCents)}`)),
+      el('button', { class: freeTest ? 'btn btn-green' : 'btn btn-dark', onclick: () => renderCheckout(t) }, freeTest ? 'Fazer teste grátis' : 'Fazer teste'),
       el('button', { class: 'test-toast-x', 'aria-label': 'Fechar', onclick: removeTestToast }, '✕'));
     document.body.append(toast);
     requestAnimationFrame(() => toast.classList.add('show'));
@@ -196,8 +201,46 @@ function highlightPlanFromUrl() {
   }, 180);
 }
 
+// Tela do TESTE GRÁTIS (plano de teste com preço 0): sem pagamento, libera na hora.
+function renderFreeTrial(plan) {
+  removeTestToast();
+  subtitle.textContent = 'Teste grátis';
+  const name = el('input', { class: 'input', placeholder: 'Seu nome completo' });
+  const email = el('input', { class: 'input', type: 'email', placeholder: 'voce@email.com' });
+  const phone = el('input', { class: 'input', inputmode: 'tel', placeholder: '(85) 9 9999-9999 (opcional)' });
+  const err = el('div', { class: 'coupon-msg err', style: 'display:none' });
+  const show = (m) => { err.style.display = 'block'; err.textContent = m; };
+  const btn = el('button', { class: 'btn btn-green btn-block' }, 'Liberar meu teste grátis');
+  btn.addEventListener('click', async () => {
+    err.style.display = 'none';
+    if (!name.value.trim() || !email.value.trim()) { show('Preencha seu nome e e-mail.'); return; }
+    btn.disabled = true; const old = btn.textContent; btn.textContent = 'Liberando…';
+    try {
+      const ref = new URLSearchParams(location.search).get('ref') || undefined;
+      const r = await fetch('/api/portal/checkout/free-trial', {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-requested-with': 'fetch' },
+        body: JSON.stringify({ planId: plan.id, name: name.value.trim(), email: email.value.trim(), whatsapp: phone.value.trim() || undefined, ref }),
+      }).then((x) => x.json());
+      if (r.credentials && r.credentials.username) { renderSuccess({ ...r, type: 'trial' }); return; }
+      show(r.error || r.note || 'Não foi possível liberar o teste agora. Tente de novo.');
+    } catch (e) { show(`Erro de conexão: ${e.message || e}. Tente de novo.`); }
+    btn.disabled = false; btn.textContent = old;
+  });
+  view.replaceChildren(el('div', { class: 'co' },
+    el('button', { class: 'back', onclick: () => loadPlans() }, '‹ Voltar'),
+    el('div', { class: 'panel' },
+      el('h4', {}, '🎁 Teste grátis de 4 horas'),
+      el('p', { class: 'trust' }, 'Experimente a Wapp TV sem pagar nada. Você recebe usuário e senha na hora, aqui mesmo na tela.'),
+      el('div', { class: 'field' }, el('label', {}, 'Nome'), name),
+      el('div', { class: 'field' }, el('label', {}, 'E-mail'), email),
+      el('div', { class: 'field' }, el('label', {}, 'WhatsApp (opcional)'), phone),
+      err, btn,
+      el('p', { class: 'trust', style: 'font-size:.78rem;color:#5c6b64;margin-top:10px;justify-content:center' }, 'Limite de 1 teste grátis por dispositivo.'))));
+}
+
 function renderCheckout(plan) {
   removeTestToast();
+  if (plan.isTest && (plan.priceCents || 0) === 0) return renderFreeTrial(plan);
   subtitle.textContent = 'Finalize sua assinatura';
   let method = 'pix';
 

@@ -57,6 +57,9 @@ CREATE TABLE IF NOT EXISTS sale_plans (
   supplier_plan_id INTEGER, package_key TEXT, active INTEGER NOT NULL DEFAULT 1,
   welcome_msg TEXT NOT NULL DEFAULT '', welcome_subject TEXT NOT NULL DEFAULT '',
   sort INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS free_trials (
+  id INTEGER PRIMARY KEY, ip TEXT NOT NULL, email TEXT, whatsapp TEXT, username TEXT, order_ref TEXT, created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_free_trials_ip ON free_trials(ip);
 CREATE TABLE IF NOT EXISTS coupons (
   id INTEGER PRIMARY KEY, code TEXT NOT NULL UNIQUE, type TEXT NOT NULL DEFAULT 'percent',
   value INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1,

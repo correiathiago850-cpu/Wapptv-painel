@@ -18,7 +18,7 @@ import { DEFAULT_IPTV, DEFAULT_P2P } from './forms.js';
 import { showCredentials } from './new-customer.js';
 
 export async function renderTrials({ navigate }) {
-  const [cat, list] = await Promise.all([catalog(), get('/customers?view=trial&perPage=15&orderBy=createdAt.DESC')]);
+  const [cat, list, ft] = await Promise.all([catalog(), get('/customers?view=trial&perPage=15&orderBy=createdAt.DESC'), get('/free-trials').catch(() => ({ count: 0 }))]);
   const err = h('div', { class: 'hidden', role: 'alert' });
   let kind = 'common';
 
@@ -90,10 +90,25 @@ export async function renderTrials({ navigate }) {
     }
   });
 
+  // Painel do TESTE GRÁTIS (checkout/site): quantos IPs usaram + botão para liberar de novo.
+  const ftCount = h('b', {}, String(ft.count || 0));
+  const ftBtn = h('button', { type: 'button', class: 'btn btn-sm' }, 'Zerar (liberar IPs)');
+  ftBtn.addEventListener('click', async () => {
+    if (!window.confirm('Liberar o teste grátis para TODOS os IPs novamente?')) return;
+    ftBtn.disabled = true;
+    try { await post('/free-trials/reset', {}); ftCount.textContent = '0'; ftBtn.textContent = 'Liberado! ✓'; setTimeout(() => { ftBtn.textContent = 'Zerar (liberar IPs)'; ftBtn.disabled = false; }, 1600); }
+    catch (ex) { window.alert(ex.message); ftBtn.disabled = false; }
+  });
+  const ftPanel = h('section', { class: 'panel' },
+    h('div', { class: 'panel-head' }, h('h2', {}, 'Teste grátis (site/checkout)')),
+    h('p', { class: 'muted', style: 'margin:0 0 12px' }, 'Dispositivos (IPs) que já usaram o teste grátis: ', ftCount, '. Cada IP pode fazer 1 teste grátis. "Zerar" libera todos a testarem de novo.'),
+    ftBtn);
+
   return h('div', {},
     h('div', { class: 'page-head' }, h('h1', {}, 'Contas de teste')),
     h('div', { class: 'grid grid-main' },
       form,
+      ftPanel,
       h('section', { class: 'panel' },
         h('div', { class: 'panel-head' }, h('h2', {}, 'Testes recentes'), h('span', { class: 'spacer' }),
           h('a', { class: 'btn btn-sm', href: '#/clientes?view=trial' }, 'Ver todos')),

@@ -223,6 +223,45 @@ function mpMethod(payment) {
 
 // Dados que o cliente vê na tela de retorno. Mostra o login recém-criado (é a conta
 // do próprio cliente, logo após a compra). O "ref" é um token difícil de adivinhar.
+// Teste GRÁTIS: este IP já usou?
+export function freeTrialUsedByIp(ip) {
+  if (!ip) return false;
+  return !!one('SELECT id FROM free_trials WHERE ip=?', String(ip));
+}
+
+// Libera um teste GRÁTIS (sem pagamento). Cria a conta de teste no fornecedor,
+// registra o IP (1 por IP) e envia o e-mail de boas-vindas. Idempotente por pedido.
+export async function fulfillFreeTrial(order, ip) {
+  if (['fulfilled', 'test_fulfilled', 'manual'].includes(order.status)) return order;
+  const stale = new Date(Date.now() - 90_000).toISOString();
+  const claim = run("UPDATE checkout_orders SET status='processing', updated_at=? WHERE id=? AND (status IN ('pending','error') OR (status='processing' AND updated_at < ?))", nowIso(), order.id, stale);
+  if (!claim.changes) return orderByRef(order.ref);
+  order = orderByRef(order.ref);
+  const plan = one('SELECT * FROM sale_plans WHERE id=?', order.plan_id);
+  if (!plan || !plan.is_test) { setOrder(order.id, { status: 'error', result: 'Plano de teste inválido.' }); return orderByRef(order.ref); }
+  const combo = plan.package_key ? combinedByKey(plan.package_key) : null;
+  if (!combo) {
+    setOrder(order.id, { status: 'manual', result: seal(JSON.stringify({ note: 'Configure o PACOTE DE CANAIS no plano de teste para liberar o teste grátis automático.' })) });
+    return orderByRef(order.ref);
+  }
+  try {
+    const body = { testDuration: 4, package_iptv: combo.iptv, package_p2p: combo.p2p };
+    const r = await api('POST', '/lines/test', { body });
+    const line = normalizeLine(r.data?.line || r.data?.data || r.data || {});
+    try { absorbLine(r.data); } catch { /* cache best-effort */ }
+    const cred = { username: line.username || '(ver no painel)', password: line.password || '(ver no painel)' };
+    try { run('INSERT INTO free_trials(ip, email, whatsapp, username, order_ref, created_at) VALUES(?,?,?,?,?,?)', String(ip || ''), order.payer_email || '', order.payer_whatsapp || '', cred.username, order.ref, nowIso()); } catch { /* não bloqueia a liberação */ }
+    setOrder(order.id, { status: 'test_fulfilled', result: seal(JSON.stringify(cred)) });
+    if (line.id) sendActionEmail('welcome', line, { email: order.payer_email, isTrial: true, planName: plan.name, welcomeMsg: plan.welcome_msg, welcomeSubject: plan.welcome_subject }).catch(() => {});
+    await applyReferral(order, cred.username).catch(() => {});
+    log('Teste grátis liberado', order.ref, 'ip=', ip);
+    return orderByRef(order.ref);
+  } catch (e) {
+    setOrder(order.id, { status: 'error', result: `Falha ao criar o teste grátis: ${e.message}` });
+    return orderByRef(order.ref);
+  }
+}
+
 export function orderPublic(order) {
   const paid = ['fulfilled', 'test_fulfilled'].includes(order.status);
   let credentials = null; let note = null;

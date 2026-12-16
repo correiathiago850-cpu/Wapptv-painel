@@ -12,7 +12,7 @@ import { createSession, destroySession, destroySessionsOf, sessionCookie, loginA
 import { seal, open } from './crypto-box.js';
 import { fail, situation, daysLeft, str, wa, nowIso, log } from './util.js';
 import { mpConfig, createPreference, createPixPayment, createCardPayment, getPayment } from './mercadopago.js';
-import { createOrder, fulfillOrder, orderByRef, orderPublic } from './checkout.js';
+import { createOrder, fulfillOrder, orderByRef, orderPublic, fulfillFreeTrial, freeTrialUsedByIp } from './checkout.js';
 
 // Confirmação do pagamento em SEGUNDO PLANO: a tela do checkout consulta o pedido
 // a cada 2-3s e precisa de resposta INSTANTÂNEA. As chamadas ao Mercado Pago e ao
@@ -365,6 +365,21 @@ export const portalRoutes = {
       run('UPDATE checkout_orders SET mp_payment_id = ?, mp_status = ?, updated_at = ? WHERE id = ?', String(pix.paymentId), pix.status, nowIso(), order.id);
       return { ref: order.ref, amountCents: order.amount_cents, qrBase64: pix.qrBase64, qrCode: pix.qrCode };
     } catch (e) { fail(502, `Não foi possível gerar o PIX: ${e.message}`); }
+  },
+
+  // TESTE GRÁTIS (sem pagamento), limitado a 1 por IP. Cria o teste na hora e devolve o acesso.
+  'POST /checkout/free-trial': async (ctx) => {
+    const b = ctx.body || {};
+    const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(b.planId));
+    if (!plan) fail(400, 'Plano indisponível.');
+    if (!plan.is_test || (plan.price_cents || 0) > 0) fail(400, 'Este plano não é um teste grátis.');
+    if (!str(b.name, 120) || !str(b.email, 160)) fail(400, 'Preencha seu nome e e-mail para liberar o teste.');
+    if (freeTrialUsedByIp(ctx.ip)) fail(409, 'Este dispositivo já usou o teste grátis. Para continuar assistindo, é só escolher um plano. 😊');
+    const order = createOrder({ type: 'new', plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp }, ref: b.ref });
+    const done = await fulfillFreeTrial(order, ctx.ip);
+    const pub = orderPublic(done);
+    if (!pub.paid) fail(502, pub.note || 'Não foi possível liberar o teste agora. Tente de novo ou fale com o suporte.');
+    return { ...pub, freeTrial: true };
   },
 
   // Renovação por quem já é cliente (logado). Estende a própria linha ao pagar.

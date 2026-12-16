@@ -297,6 +297,13 @@ export const adminRoutes = {
     audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'visits.reset', ok: true, ip: ctx.ip });
     return { ok: true, removed: n };
   },
+  // Testes grátis: quantos IPs já usaram + botão para liberar todos de novo.
+  'GET /free-trials': () => ({ count: (one('SELECT COUNT(*) c FROM free_trials') || {}).c || 0 }),
+  'POST /free-trials/reset': (ctx) => {
+    const n = run('DELETE FROM free_trials').changes;
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'free_trials.reset', ok: true, ip: ctx.ip });
+    return { ok: true, removed: n };
+  },
   // Diagnóstico do checkout: últimos pedidos com status e motivo. Permite ver o que
   // aconteceu após cada pagamento SEM precisar comprar de novo.
   'GET /checkout-orders': () => {
