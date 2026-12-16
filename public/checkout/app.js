@@ -92,14 +92,16 @@ function heroStrip(plan, opts = {}) {
   const eyebrow = opts.eyebrow || 'Acesso completo';
   const title = opts.title || plan.name;
   const sub = opts.sub || `${dur} · ${plan.screens} ${plan.screens > 1 ? 'telas' : 'tela'} · Full HD e 4K`;
-  const app = (a) => `<span class="hero-app"><i style="background:${a.dot}"></i>${a.name}</span>`;
+  const chip = (ic, t) => `<span class="hero-chip">${ic}<span>${t}</span></span>`;
+  const appv = (a) => `<span class="hero-appv"><i style="background:${a.dot}"></i>${a.name}</span>`;
   return el('div', { class: 'hero-strip', html: `
     <div class="hero-left">
       <div class="hero-eyebrow">${CHECK} ${eyebrow}</div>
       <div class="hero-title">${title}</div>
       <div class="hero-sub">${sub}</div>
-      <div class="hero-apps"><span class="lbl">Conteúdos de</span>${REF_APPS.map(app).join('')}</div>
+      <div class="hero-chips">${chip(PLAY_SM, 'Filmes')}${chip(PLAY_SM, 'Séries')}${chip(TV, 'Canais ao vivo')}${chip(BALL_SM, 'Esportes')}</div>
     </div>
+    <div class="hero-apps-col"><span class="al">Conteúdos de</span>${REF_APPS.map(appv).join('')}</div>
     <div class="hero-phone">${PHONE_SVG}</div>` });
 }
 
