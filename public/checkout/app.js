@@ -30,6 +30,7 @@ const CHECK = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" strok
 const PIX = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 12l8 9 8-9z"/></svg>';
 const CARD = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></svg>';
 const LOCK = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+const TV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="13" rx="2"/><path d="m7 3 5 4 5-4"/></svg>';
 
 // Guarda o PIX em andamento para sobreviver a um recarregamento da página.
 const PIX_PENDING = 'wapptv_pix_pendente';
@@ -172,13 +173,22 @@ function renderPlans(plans) {
   const grid = el('div', { class: 'grid' });
   for (const p of paid) {
     const feats = (p.features || []).map((f) => el('li', {}, el('span', { html: CHECK }), f));
+    const banner = p.image
+      ? el('img', { class: 'plan-img', src: p.image, alt: p.name, loading: 'lazy' })
+      : el('div', { class: 'plan-img-ph' }, el('span', { html: TV }));
+    const off = p.oldPriceCents > p.priceCents ? Math.round((1 - p.priceCents / p.oldPriceCents) * 100) : 0;
     grid.append(el('div', { class: 'plan' + (p.badge ? ' pop' : ''), id: 'plan-' + p.id },
       p.badge ? el('span', { class: 'badge' }, p.badge) : null,
-      el('h3', {}, p.name),
-      el('div', { class: 'price' }, (p.oldPriceCents > p.priceCents ? el('s', { style: 'opacity:.55;font-weight:400;margin-right:6px' }, money(p.oldPriceCents)) : null), el('b', {}, money(p.priceCents)), el('span', {}, `/ ${p.days} dias`)),
-      el('div', { class: 'screens' }, el('span', { html: CHECK }), `${p.screens} ${p.screens > 1 ? 'telas' : 'tela'} inclusa${p.screens > 1 ? 's' : ''}`),
-      el('ul', {}, ...feats),
-      el('button', { class: 'btn btn-green btn-block', onclick: () => renderCheckout(p) }, 'Assinar')));
+      banner,
+      el('div', { class: 'plan-body' },
+        el('h3', {}, p.name),
+        el('div', { class: 'price' },
+          (p.oldPriceCents > p.priceCents ? el('s', { style: 'opacity:.55;font-weight:400;margin-right:6px' }, money(p.oldPriceCents)) : null),
+          el('b', {}, money(p.priceCents)), el('span', {}, `/ ${p.days} dias`),
+          (off > 0 ? el('span', { style: 'margin-left:auto;background:#e8f7ee;color:#0a3d20;font-weight:800;font-size:.75rem;padding:3px 9px;border-radius:20px' }, `-${off}%`) : null)),
+        el('div', { class: 'screens' }, el('span', { html: CHECK }), `${p.screens} ${p.screens > 1 ? 'telas' : 'tela'} inclusa${p.screens > 1 ? 's' : ''}`),
+        el('ul', {}, ...feats),
+        el('button', { class: 'btn btn-green btn-block', onclick: () => renderCheckout(p) }, 'Assinar agora'))));
   }
 
   view.replaceChildren(grid);

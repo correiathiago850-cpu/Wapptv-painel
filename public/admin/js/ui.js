@@ -127,6 +127,44 @@ export function formModal(title, fields, { submitLabel = 'Salvar', danger = fals
       inputs[f.name] = input;
       form.append(h('label', { class: 'check', for: `f-${f.name}` }, input, f.label));
       continue;
+    } else if (f.type === 'image') {
+      // Upload de imagem do celular: guarda a foto no próprio campo (data URL),
+      // redimensiona sozinha e mostra pré-visualização. O valor vai no envio como texto.
+      const holder = h('input', { type: 'hidden', name: f.name, id: `f-${f.name}` });
+      holder.value = f.value || '';
+      const preview = h('img', { style: `max-width:220px;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px;border:1px solid var(--line);margin-top:8px;display:${holder.value ? 'block' : 'none'}` });
+      if (holder.value) preview.src = holder.value;
+      const msg = h('span', { class: 'hint', style: 'color:#c0392b;display:none' });
+      const file = h('input', { type: 'file', accept: 'image/*', class: 'input' });
+      const clearBtn = h('button', { type: 'button', class: 'btn btn-sm', style: `margin-top:8px;display:${holder.value ? 'inline-flex' : 'none'}`,
+        onclick: () => { holder.value = ''; preview.removeAttribute('src'); preview.style.display = 'none'; clearBtn.style.display = 'none'; file.value = ''; } }, 'Remover imagem');
+      file.addEventListener('change', () => {
+        msg.style.display = 'none';
+        const f0 = file.files && file.files[0];
+        if (!f0) return;
+        const reader = new FileReader();
+        reader.onerror = () => { msg.textContent = 'Não consegui ler o arquivo. Tente outra imagem.'; msg.style.display = 'block'; };
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => { msg.textContent = 'Formato de imagem não suportado. Use uma foto JPG ou PNG (às vezes fotos do iPhone vêm em HEIC — abra e salve como JPG antes).'; msg.style.display = 'block'; };
+          img.onload = () => {
+            const maxW = 900;
+            const scale = Math.min(1, maxW / img.width);
+            const w = Math.max(1, Math.round(img.width * scale));
+            const hh = Math.max(1, Math.round(img.height * scale));
+            const cv = document.createElement('canvas'); cv.width = w; cv.height = hh;
+            cv.getContext('2d').drawImage(img, 0, 0, w, hh);
+            let data = cv.toDataURL('image/jpeg', 0.82);
+            if (data.length > 480000) data = cv.toDataURL('image/jpeg', 0.62);
+            holder.value = data; preview.src = data; preview.style.display = 'block'; clearBtn.style.display = 'inline-flex';
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(f0);
+      });
+      inputs[f.name] = holder;
+      form.append(h('div', { class: 'field' }, h('label', {}, f.label), file, f.hint ? h('span', { class: 'hint' }, f.hint) : null, msg, preview, clearBtn));
+      continue;
     } else {
       input = h('input', { class: 'input', type: f.type || 'text', name: f.name, id: `f-${f.name}`, required: f.required, min: f.min, max: f.max, step: f.step, placeholder: f.placeholder, autocomplete: f.autocomplete || 'off', inputmode: f.inputmode });
       if (f.value !== undefined && f.value !== null) input.value = f.value;

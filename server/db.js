@@ -93,6 +93,7 @@ try { db.exec('ALTER TABLE referrals ADD COLUMN bonus_applied INTEGER NOT NULL D
 try { db.exec('ALTER TABLE sale_plans ADD COLUMN old_price_cents INTEGER NOT NULL DEFAULT 0'); } catch { /* já existe */ }
 try { db.exec("ALTER TABLE sale_plans ADD COLUMN welcome_msg TEXT NOT NULL DEFAULT ''"); } catch { /* já existe */ }
 try { db.exec("ALTER TABLE sale_plans ADD COLUMN welcome_subject TEXT NOT NULL DEFAULT ''"); } catch { /* já existe */ }
+try { db.exec("ALTER TABLE sale_plans ADD COLUMN image TEXT NOT NULL DEFAULT ''"); } catch { /* já existe */ }
 
 export const one = (sql, ...a) => db.prepare(sql).get(...a) ?? null;
 export const all = (sql, ...a) => db.prepare(sql).all(...a);

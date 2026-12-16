@@ -7,12 +7,28 @@ export async function renderTrialMessages() {
   const wrap = h('div', { class: 'view' });
   wrap.replaceChildren(spinner());
 
-  let cfg;
-  try { cfg = await get('/trial-messages'); }
-  catch (e) { wrap.replaceChildren(errorBox(e.message)); return wrap; }
+  let cfg; let coupons = [];
+  try {
+    cfg = await get('/trial-messages');
+    try { const c = await get('/coupons'); coupons = (c.items || []).filter((x) => x.active); } catch { coupons = []; }
+  } catch (e) { wrap.replaceChildren(errorBox(e.message)); return wrap; }
 
   const enabled = h('input', { type: 'checkbox' }); enabled.checked = cfg.enabled === true;
-  const promo = h('input', { class: 'input', placeholder: 'Ex.: VOLTA10', value: cfg.promoCode || '' });
+
+  // Cupom: escolhido de uma LISTA dos cupons ativos (aba "Cupons"). O painel liga o
+  // e-mail ao cupom pelo CÓDIGO escolhido aqui — tem que ser um cupom que existe lá.
+  const discTxt = (c) => (c.type === 'percent' ? `${c.value}% OFF` : `R$ ${(c.value / 100).toFixed(2).replace('.', ',')} OFF`);
+  const promo = h('select', { class: 'input' },
+    h('option', { value: '' }, '— Nenhum (não coloca cupom no e-mail) —'),
+    ...coupons.map((c) => h('option', { value: c.code }, `${c.code} · ${discTxt(c)}`)));
+  // Se o código salvo não está na lista (cupom apagado/inativo), ainda mostra ele.
+  if (cfg.promoCode && !coupons.some((c) => c.code === cfg.promoCode)) {
+    promo.append(h('option', { value: cfg.promoCode }, `${cfg.promoCode} · (não encontrado em Cupons)`));
+  }
+  promo.value = cfg.promoCode || '';
+  const noCoupons = !coupons.length
+    ? h('span', { class: 'hint', style: 'color:#c0392b' }, 'Você ainda não tem cupons ativos. Crie um na aba "Cupons" e volte aqui para escolhê-lo.')
+    : null;
 
   // Campos por etapa
   const stageEls = (cfg.stages || []).map((st) => {
@@ -39,7 +55,7 @@ export async function renderTrialMessages() {
     try {
       const stages = {};
       stageEls.forEach((s) => { stages[s.key] = { enabled: s.on.checked, subject: s.subject.value.trim(), message: s.message.value }; });
-      await put('/trial-messages', { enabled: enabled.checked, promoCode: promo.value.trim(), stages });
+      await put('/trial-messages', { enabled: enabled.checked, promoCode: promo.value, stages });
       toast('Mensagens de teste salvas!');
     } catch (e) { toast(e.message, 'err'); }
     finally { saveBtn.disabled = false; saveBtn.textContent = 'Salvar'; }
@@ -57,8 +73,9 @@ export async function renderTrialMessages() {
 
     h('div', { class: 'panel panel-pad form-grid' },
       h('label', { class: 'switch' }, enabled, h('span', {}, 'Ativar e-mails de reconquista do teste')),
-      h('div', { class: 'field' }, h('label', {}, 'Código de desconto (cupom)'), promo,
-        h('span', { class: 'hint' }, 'Crie o cupom na aba "Cupons" e coloque o mesmo código aqui. Ele entra nos e-mails como {cupom}.')),
+      h('div', { class: 'field' }, h('label', {}, 'Cupom de desconto'), promo,
+        h('span', { class: 'hint' }, 'Escolha um dos seus cupons (criados na aba "Cupons"). O código escolhido entra nos e-mails no lugar de {cupom}. É assim que o painel sabe qual cupom usar.'),
+        noCoupons),
       saveBtn),
 
     legend,

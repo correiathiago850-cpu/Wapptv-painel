@@ -126,7 +126,16 @@ function planView(r) {
     supplierPlanId: r.supplier_plan_id ?? null, packageKey: r.package_key || null,
     active: !!r.active, sort: r.sort,
     welcomeMsg: r.welcome_msg || '', welcomeSubject: r.welcome_subject || '',
+    image: r.image || '',
   };
+}
+// Imagem do plano (banner no checkout). Aceita data:image até ~500KB ou uma URL http(s). Pública (não é segredo).
+function okPlanImg(s) {
+  const v = String(s || '').trim();
+  if (!v) return '';
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,/.test(v) && v.length < 500000) return v;
+  if (/^https:\/\/\S{1,300}$/.test(v)) return v;
+  return '';
 }
 function planInput(b) {
   const name = str(b.name, 60, 'Nome') || fail(400, 'Informe o nome do plano.');
@@ -151,6 +160,7 @@ function planInput(b) {
     sort: intIn(b.sort ?? 0, 0, 9999, 'Ordem'),
     welcome_msg: str(b.welcomeMsg, 2000, 'Mensagem de compra') || '',
     welcome_subject: str(b.welcomeSubject, 160, 'Assunto da compra') || '',
+    image: okPlanImg(b.image),
   };
 }
 
@@ -351,17 +361,17 @@ export const adminRoutes = {
   }),
   'POST /plans': (ctx) => {
     const p = planInput(ctx.body);
-    const r = run(`INSERT INTO sale_plans(name, price_cents, old_price_cents, days, screens, is_test, badge, features, supplier_plan_id, package_key, active, welcome_msg, welcome_subject, sort, created_at)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-    p.name, p.price_cents, p.old_price_cents, p.days, p.screens, p.is_test, p.badge, p.features, p.supplier_plan_id, p.package_key, p.active, p.welcome_msg, p.welcome_subject, p.sort, nowIso());
+    const r = run(`INSERT INTO sale_plans(name, price_cents, old_price_cents, days, screens, is_test, badge, features, supplier_plan_id, package_key, active, welcome_msg, welcome_subject, image, sort, created_at)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    p.name, p.price_cents, p.old_price_cents, p.days, p.screens, p.is_test, p.badge, p.features, p.supplier_plan_id, p.package_key, p.active, p.welcome_msg, p.welcome_subject, p.image, p.sort, nowIso());
     return { plan: planView(one('SELECT * FROM sale_plans WHERE id = ?', r.lastInsertRowid)) };
   },
   'PUT /plans/:id': (ctx) => {
     const id = Number(ctx.params.id);
     if (!one('SELECT id FROM sale_plans WHERE id = ?', id)) fail(404, 'Plano não encontrado.');
     const p = planInput(ctx.body);
-    run(`UPDATE sale_plans SET name=?, price_cents=?, old_price_cents=?, days=?, screens=?, is_test=?, badge=?, features=?, supplier_plan_id=?, package_key=?, active=?, welcome_msg=?, welcome_subject=?, sort=? WHERE id=?`,
-      p.name, p.price_cents, p.old_price_cents, p.days, p.screens, p.is_test, p.badge, p.features, p.supplier_plan_id, p.package_key, p.active, p.welcome_msg, p.welcome_subject, p.sort, id);
+    run(`UPDATE sale_plans SET name=?, price_cents=?, old_price_cents=?, days=?, screens=?, is_test=?, badge=?, features=?, supplier_plan_id=?, package_key=?, active=?, welcome_msg=?, welcome_subject=?, image=?, sort=? WHERE id=?`,
+      p.name, p.price_cents, p.old_price_cents, p.days, p.screens, p.is_test, p.badge, p.features, p.supplier_plan_id, p.package_key, p.active, p.welcome_msg, p.welcome_subject, p.image, p.sort, id);
     return { plan: planView(one('SELECT * FROM sale_plans WHERE id = ?', id)) };
   },
   'DELETE /plans/:id': (ctx) => {

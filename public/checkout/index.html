@@ -24,11 +24,18 @@
     border-radius:12px;padding:10px 14px;font-size:.9rem;text-align:center}
   /* planos */
   .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-top:8px}
-  .plan{background:var(--card);border:1.5px solid var(--line);border-radius:var(--radius);padding:22px;
-    display:flex;flex-direction:column;gap:14px;position:relative;box-shadow:0 6px 20px rgba(12,21,18,.05)}
+  .plan{background:var(--card);border:1.5px solid var(--line);border-radius:var(--radius);padding:0;overflow:hidden;
+    display:flex;flex-direction:column;position:relative;box-shadow:0 6px 20px rgba(12,21,18,.05);transition:transform .15s ease,box-shadow .15s ease}
+  .plan:hover{transform:translateY(-3px);box-shadow:0 14px 34px rgba(12,21,18,.12)}
   .plan.pop{border-color:var(--green);box-shadow:0 10px 30px rgba(22,163,74,.14)}
-  .plan .badge{position:absolute;top:-11px;left:50%;transform:translateX(-50%);
-    background:var(--green);color:#fff;font-size:.72rem;font-weight:800;letter-spacing:.3px;padding:4px 12px;border-radius:20px}
+  /* banner da imagem do plano */
+  .plan-img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;background:#eef2f0}
+  .plan-img-ph{width:100%;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;
+    background:linear-gradient(135deg,#0c1512,#16a34a);color:#fff}
+  .plan-img-ph svg{width:52px;height:52px;opacity:.95}
+  .plan-body{padding:22px;display:flex;flex-direction:column;gap:14px}
+  .plan .badge{position:absolute;top:12px;left:12px;z-index:2;
+    background:var(--green);color:#fff;font-size:.72rem;font-weight:800;letter-spacing:.3px;padding:5px 12px;border-radius:20px;box-shadow:0 4px 12px rgba(12,21,18,.25)}
   .plan h3{font-size:1.2rem}
   .plan .price{display:flex;align-items:baseline;gap:6px}
   .plan .price b{font-size:2rem;color:var(--black);letter-spacing:-.02em}
