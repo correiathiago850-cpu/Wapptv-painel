@@ -16,6 +16,7 @@ import { seal, open } from './crypto-box.js';
 import { testConnection as mpTestConnection, getPayment } from './mercadopago.js';
 import { fulfillOrder, orderByRef } from './checkout.js';
 import { autoConfig, sendTestEmail, welcomeConfig, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
+import { refConfig, balance as refBalance, verifyCommission, verifyClientCommissions, adminSetCommission, markPayoutPaid, rejectPayout } from './referrals.js';
 
 // ---------- Visões ----------
 const profileOf = (id) => one('SELECT name, email, phone, internal_notes FROM profiles WHERE line_id = ?', id) || {};
@@ -992,6 +993,11 @@ export const adminRoutes = {
     if (b.allow_client_package_change !== undefined) next.allow_client_package_change = Boolean(b.allow_client_package_change);
     if (b.referral_discount_percent !== undefined) next.referral_discount_percent = intIn(b.referral_discount_percent, 0, 100, 'Desconto da indicação');
     if (b.referral_bonus_days !== undefined) next.referral_bonus_days = intIn(b.referral_bonus_days, 0, 3650, 'Dias de bônus da indicação');
+    // Programa "Indique e Ganhe" (comissão em dinheiro)
+    if (b.referral_program_enabled !== undefined) next.referral_program_enabled = Boolean(b.referral_program_enabled);
+    if (b.referral_commission_cents !== undefined) next.referral_commission_cents = intIn(b.referral_commission_cents, 0, 100000, 'Comissão por indicação');
+    if (b.referral_min_payout_cents !== undefined) next.referral_min_payout_cents = intIn(b.referral_min_payout_cents, 0, 1000000, 'Saque mínimo');
+    if (b.referral_day_rate_cents !== undefined) next.referral_day_rate_cents = intIn(b.referral_day_rate_cents, 100, 1000000, 'Valor por mês (troca por dias)');
     for (const key of ['server_url', 'server_url_backup']) {
       if (b[key] !== undefined) {
         const v = String(b[key] || '').trim();
@@ -1189,7 +1195,86 @@ export const adminRoutes = {
     result: (await call(ctx, { action: 'migration.history', method: 'GET', path: '/migrations/v2/history' })).data,
     local: all('SELECT id, items, state, created_at, updated_at FROM migration_batches ORDER BY created_at DESC LIMIT 50'),
   }),
+
+  // ===== Gestão de Indicações (programa "Indique e Ganhe") =====
+  'GET /indicacoes': () => {
+    const codes = all('SELECT line_id, code FROM referral_codes ORDER BY line_id');
+    const clients = codes.map((rc) => {
+      const l = cachedLine(rc.line_id);
+      const agg = one(`SELECT COUNT(*) total,
+          SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) pending,
+          SUM(CASE WHEN status IN('valid','redeemed') THEN 1 ELSE 0 END) approved,
+          SUM(CASE WHEN status='invalid' THEN 1 ELSE 0 END) invalid
+        FROM referral_commissions WHERE referrer_line_id=?`, rc.line_id) || {};
+      const bal = refBalance(rc.line_id);
+      return {
+        lineId: rc.line_id, code: rc.code,
+        name: l ? (profileOf(l.id).name || l.username) : `#${rc.line_id}`, username: l ? l.username : '',
+        total: agg.total || 0, pending: agg.pending || 0, approved: agg.approved || 0, invalid: agg.invalid || 0,
+        availableCents: bal.availableCents, paidCents: bal.paidCents, reservedCents: bal.reservedCents,
+      };
+    }).filter((c) => c.total > 0 || c.availableCents > 0 || c.paidCents > 0);
+    const payouts = all("SELECT * FROM referral_payouts WHERE status IN('review','processing') ORDER BY id DESC").map(payoutView);
+    return { clients, payouts, config: refConfig() };
+  },
+  'GET /indicacoes/:lineId': (ctx) => {
+    const lineId = Number(ctx.params.lineId);
+    const l = cachedLine(lineId);
+    const commissions = all('SELECT * FROM referral_commissions WHERE referrer_line_id=? ORDER BY id DESC', lineId).map(commissionView);
+    const payouts = all('SELECT * FROM referral_payouts WHERE line_id=? ORDER BY id DESC', lineId).map(payoutView);
+    const pk = one('SELECT key_type, key_masked FROM pix_keys WHERE line_id=?', lineId);
+    return {
+      lineId, code: (one('SELECT code FROM referral_codes WHERE line_id=?', lineId) || {}).code || '',
+      name: l ? (profileOf(l.id).name || l.username) : `#${lineId}`, username: l ? l.username : '',
+      balance: refBalance(lineId), commissions, payouts, pixKey: pk ? { type: pk.key_type, masked: pk.key_masked } : null,
+    };
+  },
+  // Verificar UMA comissão (consulta Mercado Pago + fornecedor).
+  'POST /indicacoes/commission/:id/verify': async (ctx) => ({ ok: true, ...(await verifyCommission(Number(ctx.params.id))) }),
+  // Verificar TODAS as indicações pendentes/válidas de um cliente.
+  'POST /indicacoes/verify-client/:lineId': async (ctx) => {
+    const lineId = Number(ctx.params.lineId);
+    const results = await verifyClientCommissions(lineId);
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'referral.verify', ok: true, detail: `cliente #${lineId}: ${results.length} verificada(s)`, ip: ctx.ip });
+    return { ok: true, results, balance: refBalance(lineId) };
+  },
+  // Ajuste manual (aprovar/recusar à mão).
+  'POST /indicacoes/commission/:id/status': (ctx) => {
+    const r = adminSetCommission(Number(ctx.params.id), String(ctx.body.status || ''), 'Ajuste manual do administrador');
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'referral.commission.manual', ok: true, detail: `#${ctx.params.id} -> ${r.status}`, ip: ctx.ip });
+    return { ok: true, ...r };
+  },
+  // Saques: marcar como pago (exige confirmação no frontend) / recusar.
+  'POST /payouts/:id/pay': (ctx) => {
+    const r = markPayoutPaid(Number(ctx.params.id), ctx.adminName, ctx.body.proof);
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'referral.payout.paid', ok: true, detail: `saque #${ctx.params.id}`, ip: ctx.ip });
+    return { ok: true, ...r };
+  },
+  'POST /payouts/:id/reject': (ctx) => {
+    const r = rejectPayout(Number(ctx.params.id), ctx.adminName, ctx.body.reason);
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'referral.payout.reject', ok: true, detail: `saque #${ctx.params.id}`, ip: ctx.ip });
+    return { ok: true, ...r };
+  },
 };
+
+// Visões da gestão de indicações (não expõem dados sensíveis desnecessários).
+function commissionView(c) {
+  return {
+    id: c.id, code: c.code, orderRef: c.order_ref,
+    buyer: c.buyer_label || c.buyer_username || 'Indicação', buyerUsername: c.buyer_username || '',
+    amountCents: c.amount_cents, orderAmountCents: c.order_amount_cents,
+    status: c.status, note: c.verify_note || '', createdAt: c.created_at, validatedAt: c.validated_at,
+  };
+}
+function payoutView(p) {
+  const l = cachedLine(p.line_id);
+  return {
+    id: p.id, lineId: p.line_id, clientName: l ? (profileOf(l.id).name || l.username) : `#${p.line_id}`, clientUsername: l ? l.username : '',
+    kind: p.kind, amountCents: p.amount_cents, days: p.days, status: p.status,
+    pixMasked: p.pix_key_masked || '', adminName: p.admin_name || '', proof: p.proof || '', note: p.note || '',
+    createdAt: p.created_at, updatedAt: p.updated_at,
+  };
+}
 
 // A documentação diverge entre /app-activations/{id} e /lines/app-activations/{id}.
 // Tenta o primeiro; se der 404, usa o segundo, e lembra qual funcionou.

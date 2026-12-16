@@ -138,6 +138,15 @@ function finalize(c, status, note) {
   return { status, note };
 }
 
+// Ajuste manual do admin (aprovar/recusar à mão) — usa a mesma lógica de ledger.
+export function adminSetCommission(id, status, note) {
+  const c = one('SELECT * FROM referral_commissions WHERE id=?', Number(id));
+  if (!c) fail(404, 'Comissão não encontrada.');
+  if (['paid', 'redeemed'].includes(c.status)) fail(400, 'Essa comissão já foi resgatada.');
+  if (!['valid', 'invalid', 'pending'].includes(status)) fail(400, 'Status inválido.');
+  return finalize(c, status, note || 'Ajuste manual do administrador');
+}
+
 export async function verifyClientCommissions(lineId) {
   const rows = all("SELECT id FROM referral_commissions WHERE referrer_line_id=? AND status IN ('pending','valid')", Number(lineId));
   const out = [];
