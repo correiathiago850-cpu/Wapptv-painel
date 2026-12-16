@@ -1,6 +1,6 @@
 // Área do cliente: login, início, pagamentos, suporte e conta.
 import {
-  h, icon, spinner, errorBox, meter, pill, fmtDate, fmtDateTime, fmtMoney, METHODS, toast, empty, copyText, modal,
+  h, icon, spinner, errorBox, meter, pill, fmtDate, fmtDateTime, fmtMoney, METHODS, toast, empty, copyText, modal, confirmModal,
 } from './ui.js';
 import { get, post, patch, setUnauthorizedHandler } from './api.js';
 
@@ -27,6 +27,7 @@ const NAV = [
   // Para reativar, basta voltar esta linha: ['#/conteudos', 'Conteúdos', 'tv', /^\/conteudos/],
   ['#/aplicativos', 'Apps & TV', 'tv', /^\/aplicativos/],
   ['#/pagamentos', 'Pagamentos', 'wallet', /^\/pagamentos/],
+  ['#/indique', 'Indique e Ganhe', 'userPlus', /^\/indique/],
   ['#/suporte', 'Suporte', 'chat', /^\/suporte/],
   ['#/conta', 'Conta', 'settings', /^\/conta/],
 ];
@@ -494,32 +495,10 @@ async function pageAccount() {
     });
   }
 
-  // Indique e ganhe
-  let refCard = null;
-  try {
-    const ref = await get('/me/referral');
-    const base = ref.createUrl || (location.origin + '/checkout/');
-    const link = base + (base.includes('?') ? '&' : '?') + 'ref=' + encodeURIComponent(ref.code);
-    const shareMsg = `Vem pra Wapp TV! 📺 Assine usando o meu código de indicação ${ref.code}. ${link}`;
-    const waShare = `https://wa.me/?text=${encodeURIComponent(shareMsg)}`;
-    refCard = h('section', { class: 'panel panel-pad form-grid' },
-      h('h2', {}, 'Indique e ganhe'),
-      h('p', { class: 'muted' }, 'Compartilhe seu código. Quando alguém assinar por indicação sua, você ganha bônus.'),
-      h('div', { class: 'ref-code' },
-        h('div', { class: 'ref-code-box' }, h('span', { class: 'muted' }, 'Seu código'), h('code', { class: 'ref-code-val' }, ref.code)),
-        h('button', { class: 'btn btn-sm', onclick: () => copyText(ref.code) }, icon('copy', 16), 'Copiar')),
-      h('div', { class: 'btn-row' },
-        h('a', { class: 'btn btn-primary', href: waShare, target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', 18), 'Compartilhar'),
-        h('button', { class: 'btn', onclick: () => copyText(link) }, icon('copy', 18), 'Copiar link')),
-      h('div', { class: 'ref-stats' },
-        h('div', {}, h('strong', { class: 'num' }, String(ref.confirmed)), h('span', { class: 'muted' }, ' indicações')),
-        h('div', {}, h('strong', { class: 'num' }, String(ref.daysEarned)), h('span', { class: 'muted' }, ' dias ganhos'))),
-      ref.items.length
-        ? h('div', { class: 'rows' }, ref.items.map((it) => h('div', { class: 'row' },
-          h('div', { class: 'who' }, h('strong', {}, it.label), h('span', { class: 'num' }, fmtDate(it.createdAt))),
-          h('span', { class: `pill ${it.status === 'confirmed' ? 'active' : 'expiring'}` }, it.status === 'confirmed' ? 'Confirmada' : 'Pendente'))))
-        : null);
-  } catch { refCard = null; }
+  // Atalho para a aba "Indique e Ganhe" (o programa completo fica lá).
+  const refCard = h('a', { class: 'panel panel-pad row', href: '#/indique', style: 'text-decoration:none' },
+    h('div', { class: 'who' }, h('strong', {}, 'Indique e Ganhe 🎁'), h('span', { class: 'muted' }, 'Ganhe R$ por cada amigo que assinar')),
+    icon('chevron', 20));
 
   return h('div', { class: 'form-grid' },
     h('h1', {}, 'Minha conta'),
@@ -534,6 +513,161 @@ async function pageAccount() {
     refCard,
     dataForm, pwForm,
     h('button', { class: 'btn', onclick: logout }, icon('logout', 18), 'Sair'));
+}
+
+// ---------- Indique e Ganhe ----------
+const PIX_TYPES = [['cpf_cnpj', 'CPF/CNPJ'], ['email', 'E-mail'], ['phone', 'Telefone'], ['random', 'Chave aleatória']];
+const parseReais = (s) => Math.round((parseFloat(String(s).replace(/[^\d,.-]/g, '').replace(/\./g, '').replace(',', '.')) || 0) * 100);
+function daysLabel(n) {
+  const mo = Math.floor(n / 30); const rem = n - mo * 30;
+  const parts = [];
+  if (mo > 0) parts.push(`${mo} ${mo > 1 ? 'meses' : 'mês'}`);
+  if (rem > 0) parts.push(`${rem} dias`);
+  return parts.join(' e ') || `${n} dias`;
+}
+const COMM_STATUS = {
+  pending: ['Aguardando validação', 'expiring'],
+  valid: ['Aprovada', 'active'],
+  redeemed: ['Resgatada', 'active'],
+  invalid: ['Recusada', 'expired'],
+  paid: ['Paga', 'active'],
+};
+
+async function pageIndique() {
+  const d = await get('/me/indique');
+  if (!d.enabled) return h('div', { class: 'form-grid' }, h('h1', {}, 'Indique e Ganhe'), errorBox('O programa de indicações está indisponível no momento.'));
+  const b = d.balance;
+  const brl = (c) => fmtMoney(c);
+  const base = d.createUrl || (location.origin + '/checkout/');
+  const link = base + (base.includes('?') ? '&' : '?') + 'ref=' + encodeURIComponent(d.code);
+  const shareMsg = `Vem pra Wapp TV! 📺 Assine com o meu código ${d.code} e ganhe ${d.discountPercent}% de desconto. ${link}`;
+  const waShare = `https://wa.me/?text=${encodeURIComponent(shareMsg)}`;
+  const reload = () => route();
+
+  // ----- Resumo financeiro -----
+  const stat = (label, val) => h('div', { style: 'background:var(--card-2,rgba(255,255,255,.04));border:1px solid var(--line);border-radius:12px;padding:12px;text-align:center' },
+    h('div', { class: 'num', style: 'font-size:1.25rem;font-weight:800' }, val),
+    h('div', { class: 'muted', style: 'font-size:.78rem;margin-top:2px' }, label));
+  const resumo = h('section', { class: 'panel panel-pad form-grid' },
+    h('h2', {}, 'Resumo financeiro'),
+    h('div', { style: 'background:linear-gradient(135deg,#123d24,#22c55e);border-radius:14px;padding:16px;color:#fff;display:flex;justify-content:space-between;align-items:center' },
+      h('span', { style: 'opacity:.9' }, 'Saldo disponível'),
+      h('strong', { style: 'font-size:1.8rem' }, brl(b.availableCents))),
+    h('div', { style: 'display:grid;grid-template-columns:repeat(3,1fr);gap:10px' },
+      stat('Indicações', String(b.totalCount)),
+      stat('Aguardando', String(b.pendingCount)),
+      stat('Aprovadas', String(b.approvedCount)),
+      stat('Recusadas', String(b.rejectedCount)),
+      stat('Já recebido', brl(b.paidCents)),
+      stat('Em análise', brl(b.reservedCents))),
+    h('p', { class: 'muted', style: 'font-size:.85rem' }, `Comissão de ${brl(d.commissionCents)} por compra válida · saque mínimo em dinheiro ${brl(d.minPayoutCents)}.`));
+
+  // ----- Código + compartilhar -----
+  const codigo = h('section', { class: 'panel panel-pad form-grid' },
+    h('h2', {}, 'Seu código de indicação'),
+    h('div', { class: 'ref-code' },
+      h('div', { class: 'ref-code-box' }, h('span', { class: 'muted' }, 'Código'), h('code', { class: 'ref-code-val' }, d.code)),
+      h('button', { class: 'btn btn-sm', onclick: () => copyText(d.code) }, icon('copy', 16), 'Copiar')),
+    h('div', { class: 'btn-row' },
+      h('a', { class: 'btn btn-primary', href: waShare, target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', 18), 'Compartilhar no WhatsApp'),
+      h('button', { class: 'btn', onclick: () => copyText(link) }, icon('copy', 18), 'Copiar link')),
+    h('p', { class: 'muted', style: 'font-size:.82rem' }, 'Quem abrir seu link já entra no checkout com seu código aplicado e ganha o desconto.'));
+
+  // ----- Resgate: Pix ou dias -----
+  const resgate = h('section', { class: 'panel panel-pad form-grid' },
+    h('h2', {}, 'Usar meu saldo'),
+    h('div', { class: 'btn-row' },
+      h('button', { class: 'btn btn-primary', onclick: openPix }, icon('wallet', 18), 'Solicitar por Pix'),
+      h('button', { class: 'btn', onclick: openDays }, icon('clock', 18), 'Trocar por dias')),
+    h('div', { class: 'row', style: 'justify-content:space-between' },
+      h('div', { class: 'who' }, h('strong', {}, 'Chave Pix'), h('span', { class: 'muted' }, d.pixKey ? `${PIX_TYPES.find((t) => t[0] === d.pixKey.type)?.[1] || ''}: ${d.pixKey.masked}` : 'Não cadastrada')),
+      h('button', { class: 'btn btn-sm', onclick: () => openPixKey() }, icon('key', 16), d.pixKey ? 'Alterar' : 'Cadastrar')));
+
+  // ----- Histórico -----
+  const histRows = d.history.length
+    ? h('div', { class: 'rows' }, d.history.map((it) => {
+      const [label, cls] = COMM_STATUS[it.status] || [it.status, ''];
+      return h('div', { class: 'row' },
+        h('div', { class: 'who' }, h('strong', {}, it.buyer), h('span', { class: 'muted num' }, `${fmtDate(it.createdAt)} · ${brl(it.amountCents)}`)),
+        h('span', { class: `pill ${cls}` }, label));
+    }))
+    : empty('Você ainda não tem indicações. Compartilhe seu código!');
+  const historico = h('section', { class: 'panel panel-pad form-grid' }, h('h2', {}, 'Histórico de indicações'), histRows);
+
+  // ----- Como funciona -----
+  const como = h('section', { class: 'panel panel-pad form-grid' },
+    h('h2', {}, 'Como funciona o Indique e Ganhe?'),
+    h('ol', { style: 'margin:0;padding-left:18px;line-height:1.7' },
+      h('li', {}, 'Compartilhe seu código exclusivo com amigos e familiares.'),
+      h('li', {}, `Quando alguém assinar usando seu código, essa pessoa ganha ${d.discountPercent}% de desconto.`),
+      h('li', {}, `Depois da compra confirmada e da assinatura ativada, você ganha ${brl(d.commissionCents)} de comissão.`),
+      h('li', {}, 'Continue indicando e acumulando recompensas.'),
+      h('li', {}, `Ao atingir ${brl(d.minPayoutCents)} de saldo, você pode solicitar o pagamento via Pix.`),
+      h('li', {}, 'Ou use seu saldo para trocar por dias de assinatura, na hora.')),
+    h('p', { class: 'muted', style: 'font-size:.85rem' }, 'As solicitações de Pix passam por uma análise para confirmar que as compras foram realmente aprovadas. Depois da aprovação, o pagamento é feito manualmente. Seu histórico fica sempre disponível aqui.'));
+
+  // ====== Modais ======
+  function openPixKey(then) {
+    const typeSel = h('select', { class: 'input' }, PIX_TYPES.map(([v, l]) => h('option', { value: v }, l)));
+    if (d.pixKey) typeSel.value = d.pixKey.type;
+    const keyInp = h('input', { class: 'input', placeholder: 'Sua chave Pix' });
+    const err = h('div', { class: 'coupon-msg err', style: 'display:none' });
+    const save = h('button', { class: 'btn btn-primary btn-block' }, 'Salvar chave Pix');
+    save.onclick = async () => {
+      err.style.display = 'none'; save.disabled = true;
+      try { await post('/me/pix-key', { type: typeSel.value, key: keyInp.value.trim() }); m.close(); toast('Chave Pix salva.'); then ? then() : reload(); }
+      catch (e) { err.style.display = 'block'; err.textContent = e.message; save.disabled = false; }
+    };
+    const m = modal('Cadastrar chave Pix', h('div', { class: 'form-grid' },
+      h('p', { class: 'muted', style: 'font-size:.86rem' }, 'Sua chave fica protegida (criptografada). Nunca pedimos senha do GOV.BR.'),
+      h('div', { class: 'field' }, h('label', {}, 'Tipo'), typeSel),
+      h('div', { class: 'field' }, h('label', {}, 'Chave'), keyInp),
+      err, save));
+  }
+
+  function openPix() {
+    if (!d.pixKey) { toast('Cadastre sua chave Pix primeiro.', 'err'); openPixKey(() => openPix()); return; }
+    if (b.availableCents < d.minPayoutCents) { toast(`Saldo mínimo para saque: ${brl(d.minPayoutCents)}.`, 'err'); return; }
+    const amount = h('input', { class: 'input', inputmode: 'decimal', value: (b.availableCents / 100).toFixed(2).replace('.', ',') });
+    const err = h('div', { class: 'coupon-msg err', style: 'display:none' });
+    const send = h('button', { class: 'btn btn-primary btn-block' }, 'Solicitar saque');
+    send.onclick = async () => {
+      err.style.display = 'none'; send.disabled = true;
+      try { await post('/me/payout/pix', { amountCents: parseReais(amount.value) }); m.close(); toast('Solicitação enviada! Está em análise.'); reload(); }
+      catch (e) { err.style.display = 'block'; err.textContent = e.message; send.disabled = false; }
+    };
+    const m = modal('Solicitar por Pix', h('div', { class: 'form-grid' },
+      h('p', { class: 'muted', style: 'font-size:.86rem' }, `Saldo disponível: ${brl(b.availableCents)}. Chave: ${d.pixKey.masked}.`),
+      h('div', { class: 'field' }, h('label', {}, 'Valor (R$)'), amount),
+      h('p', { class: 'muted', style: 'font-size:.82rem' }, 'O valor fica reservado e sua solicitação entra "em análise". O pagamento é feito manualmente após a conferência.'),
+      err, send));
+  }
+
+  function openDays() {
+    const options = [15, 30, 45, 60, 75, 90, 120, 180].map((n) => ({ n, cost: Math.round((n / 30) * d.dayRateCents) }));
+    const btns = options.map((o) => {
+      const can = o.cost <= b.availableCents;
+      const bt = h('button', { class: `btn ${can ? '' : 'btn-ghost'}`, disabled: can ? undefined : 'disabled', style: 'justify-content:space-between;width:100%;opacity:' + (can ? '1' : '.5') },
+        h('span', {}, daysLabel(o.n)), h('span', { class: 'num' }, brl(o.cost)));
+      if (can) bt.onclick = async () => {
+        if (!(await confirmModal('Trocar por dias', `Trocar ${brl(o.cost)} do seu saldo por ${daysLabel(o.n)} de assinatura?`, { confirmLabel: 'Trocar' }))) return;
+        bt.disabled = true;
+        try {
+          const r = await post('/me/payout/days', { days: o.n });
+          m.close();
+          if (r.status === 'paid') toast(`${o.n} dias adicionados na sua conta! 🎉`);
+          else toast('Processando pagamento… assim que liberar, os dias entram na sua conta.');
+          reload();
+        } catch (e) { toast(e.message, 'err'); bt.disabled = false; }
+      };
+      return bt;
+    });
+    modal('Trocar saldo por dias', h('div', { class: 'form-grid' },
+      h('p', { class: 'muted', style: 'font-size:.86rem' }, `Saldo disponível: ${brl(b.availableCents)}. Escolha o período — o valor é descontado do seu saldo e os dias entram na sua conta pela nossa central.`),
+      ...btns));
+  }
+
+  return h('div', { class: 'form-grid' }, h('h1', {}, 'Indique e Ganhe'), resumo, codigo, resgate, historico, como);
 }
 
 // ---------- Roteamento ----------
@@ -555,6 +689,7 @@ async function route() {
     else if (path === '/conteudos') { location.hash = '#/'; return; } // aba desativada por enquanto
     else if (path === '/aplicativos') view = await pageApps();
     else if (path === '/pagamentos') view = await pagePayments();
+    else if (path === '/indique') view = await pageIndique();
     else if ((m = path.match(/^\/suporte\/(\d+)$/))) view = await pageTicket(m[1]);
     else if (path === '/suporte') view = await pageSupport();
     else if (path === '/conta') view = await pageAccount();

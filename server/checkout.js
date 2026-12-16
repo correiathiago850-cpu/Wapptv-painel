@@ -11,6 +11,7 @@ import { sendActionEmail } from './email.js';
 import { combinedByKey } from './catalog.js';
 import { seal, open } from './crypto-box.js';
 import { mpConfig } from './mercadopago.js';
+import { recordReferralCommission } from './referrals.js';
 import { wa, log, nowIso } from './util.js';
 import { randomBytes } from 'node:crypto';
 
@@ -68,22 +69,22 @@ function setOrder(id, fields) {
   run(`UPDATE checkout_orders SET ${keys.map((k) => `${k}=?`).join(', ')}, updated_at=? WHERE id=?`, ...keys.map((k) => fields[k]), nowIso(), id);
 }
 
-// Dá o bônus de indicação ao cliente que indicou (idempotente por pedido).
+// Registra a indicação quando o indicado compra. A RECOMPENSA agora é em DINHEIRO
+// (programa "Indique e Ganhe"): nasce uma comissão PENDENTE, validada depois pelo
+// admin. Mantemos também a linha em `referrals` para o histórico/ranking existente,
+// mas sem estender dias automaticamente (o cliente escolhe Pix ou troca por dias).
 async function applyReferral(order, newLabel) {
   if (!order.ref_code) return;
   const rc = one('SELECT line_id FROM referral_codes WHERE code=?', order.ref_code);
   if (!rc) return;
-  const bonus = Math.max(0, Number(appSettings().referral_bonus_days) || 0);
-  const rr = run(
-    `INSERT INTO referrals(referrer_line_id, code, referred_label, status, reward_days, created_at, confirmed_at, bonus_applied)
-     VALUES(?,?,?, 'confirmed', ?, ?, ?, 0)`,
-    rc.line_id, order.ref_code, newLabel || 'Indicação', bonus, nowIso(), nowIso());
-  if (bonus > 0 && (appSettings().payment_gateway === 'mercadopago')) {
-    try {
-      await api('PATCH', `/lines/v2/extend/${rc.line_id}`, { body: { days: bonus } });
-      run('UPDATE referrals SET bonus_applied=1 WHERE id=?', Number(rr.lastInsertRowid));
-    } catch (e) { log('Bônus de indicação não aplicado agora (webhook):', e.message); }
-  }
+  const fresh = orderByRef(order.ref) || order; // pega o status final já gravado (fulfilled)
+  try {
+    run(`INSERT INTO referrals(referrer_line_id, code, referred_label, status, reward_days, created_at, confirmed_at, bonus_applied)
+         VALUES(?,?,?, 'confirmed', 0, ?, ?, 1)`,
+      rc.line_id, order.ref_code, newLabel || 'Indicação', nowIso(), nowIso());
+  } catch (e) { log('referrals (histórico) não gravado:', e.message); }
+  // Comissão em dinheiro — só em compra REAL e paga (a própria função barra teste/grátis/autoindicação).
+  try { recordReferralCommission(fresh, newLabel, fresh.line_id); } catch (e) { log('comissão não registrada:', e.message); }
 }
 
 // Libera o acesso para um pagamento aprovado. Idempotente: se já liberou, não repete.

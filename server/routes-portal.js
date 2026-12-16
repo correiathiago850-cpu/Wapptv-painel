@@ -13,6 +13,7 @@ import { seal, open } from './crypto-box.js';
 import { fail, situation, daysLeft, str, wa, nowIso, log } from './util.js';
 import { mpConfig, createPreference, createPixPayment, createCardPayment, getPayment } from './mercadopago.js';
 import { createOrder, fulfillOrder, orderByRef, orderPublic, fulfillFreeTrial, freeTrialBlocked } from './checkout.js';
+import { refConfig, balance, clientHistory, clientPayouts, getPixKeyMasked, setPixKey, requestPixPayout, requestDaysPayout } from './referrals.js';
 
 // Confirmação do pagamento em SEGUNDO PLANO: a tela do checkout consulta o pedido
 // a cada 2-3s e precisa de resposta INSTANTÂNEA. As chamadas ao Mercado Pago e ao
@@ -530,6 +531,42 @@ export const portalRoutes = {
     const confirmed = items.filter((x) => x.status === 'confirmed').length;
     const daysEarned = items.filter((x) => x.status === 'confirmed').reduce((s, x) => s + (x.rewardDays || 0), 0);
     return { code, createUrl: pubSettings().createUrl || '', items, confirmed, daysEarned };
+  },
+
+  // ---------- Indique e Ganhe (programa de comissões em dinheiro) ----------
+  'GET /me/indique': (ctx) => {
+    const l = me(ctx);
+    const code = ensureReferralCode(l.id);
+    const cfg = refConfig();
+    const pub = pubSettings();
+    return {
+      enabled: cfg.enabled,
+      code,
+      createUrl: pub.createUrl || '',
+      supportWhatsapp: pub.supportWhatsapp || '',
+      commissionCents: cfg.commissionCents,
+      discountPercent: cfg.discountPercent,
+      minPayoutCents: cfg.minPayoutCents,
+      dayRateCents: cfg.dayRateCents,
+      balance: balance(l.id),
+      history: clientHistory(l.id),
+      payouts: clientPayouts(l.id),
+      pixKey: getPixKeyMasked(l.id),
+    };
+  },
+  'POST /me/pix-key': (ctx) => {
+    const l = me(ctx);
+    return { pixKey: setPixKey(l.id, String(ctx.body.type || ''), ctx.body.key) };
+  },
+  'POST /me/payout/pix': (ctx) => {
+    const l = me(ctx);
+    const p = requestPixPayout(l.id, Math.round(Number(ctx.body.amountCents) || 0));
+    return { ok: true, payout: { id: p.id, amountCents: p.amount_cents, status: p.status }, balance: balance(l.id) };
+  },
+  'POST /me/payout/days': async (ctx) => {
+    const l = me(ctx);
+    const r = await requestDaysPayout(l.id, Math.round(Number(ctx.body.days) || 0));
+    return { ...r, balance: balance(l.id) };
   },
 
   'GET /tickets': (ctx) => ({ items: all('SELECT id, subject, status, created_at, updated_at FROM tickets WHERE line_id = ? ORDER BY updated_at DESC', me(ctx).id) }),
