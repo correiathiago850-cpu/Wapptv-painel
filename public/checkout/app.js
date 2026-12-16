@@ -36,49 +36,69 @@ const TV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-wi
 const PLAY_SM = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>';
 const BALL_SM = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/></svg>';
 
-// Celular (vetor leve) mostrando a tela principal do app: destaque + fileiras de
-// "pôsteres" coloridos (filmes/séries) e canais. Desenhado, não é imagem pesada.
+// Celular (vetor leve) com cara de app de streaming: barra de topo com busca e perfil,
+// um destaque grande com botão "assistir", fileiras de pôsteres com play e menu embaixo.
 const PHONE_SVG = `<svg viewBox="0 0 150 300" xmlns="http://www.w3.org/2000/svg">
 <defs>
-<linearGradient id="pf" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1e3a8a"/><stop offset="1" stop-color="#7c3aed"/></linearGradient>
-<linearGradient id="t1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#be123c"/><stop offset="1" stop-color="#f97316"/></linearGradient>
-<linearGradient id="t2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0f766e"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
-<linearGradient id="t3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c2d12"/><stop offset="1" stop-color="#f59e0b"/></linearGradient>
-<linearGradient id="t4" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4c1d95"/><stop offset="1" stop-color="#db2777"/></linearGradient>
-<linearGradient id="t5" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#065f46"/><stop offset="1" stop-color="#34d399"/></linearGradient>
-<linearGradient id="t6" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1e40af"/><stop offset="1" stop-color="#38bdf8"/></linearGradient>
+<linearGradient id="pf" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4338ca"/><stop offset="55%" stop-color="#9333ea"/><stop offset="1" stop-color="#db2777"/></linearGradient>
+<linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".55"/></linearGradient>
+<linearGradient id="t1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e11d48"/><stop offset="1" stop-color="#fb923c"/></linearGradient>
+<linearGradient id="t2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0891b2"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
+<linearGradient id="t3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b45309"/><stop offset="1" stop-color="#facc15"/></linearGradient>
+<linearGradient id="t4" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6d28d9"/><stop offset="1" stop-color="#ec4899"/></linearGradient>
+<linearGradient id="t5" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#047857"/><stop offset="1" stop-color="#34d399"/></linearGradient>
+<linearGradient id="t6" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1d4ed8"/><stop offset="1" stop-color="#60a5fa"/></linearGradient>
 </defs>
-<rect x="4" y="4" width="142" height="292" rx="24" fill="#05140d" stroke="#2b3b33" stroke-width="2"/>
-<rect x="11" y="14" width="128" height="272" rx="16" fill="#0a0f0d"/>
-<rect x="60" y="19" width="30" height="4" rx="2" fill="#17241d"/>
-<text x="18" y="41" font-family="Segoe UI,Arial" font-size="13" font-weight="800" fill="#ffffff">wapp<tspan fill="#2ecc71"> tv</tspan></text>
-<circle cx="128" cy="37" r="6" fill="#16351f"/>
-<rect x="18" y="49" width="114" height="60" rx="8" fill="url(#pf)"/>
-<circle cx="34" cy="93" r="9" fill="#ffffff" fill-opacity=".92"/><path d="M31 88l8 5-8 5z" fill="#0c1512"/>
-<rect x="48" y="87" width="66" height="6" rx="3" fill="#ffffff" fill-opacity=".85"/>
-<rect x="48" y="97" width="44" height="5" rx="2.5" fill="#ffffff" fill-opacity=".5"/>
-<rect x="18" y="119" width="40" height="6" rx="3" fill="#cfe9d8" fill-opacity=".85"/>
-<rect x="18" y="131" width="34" height="48" rx="6" fill="url(#t1)"/><rect x="58" y="131" width="34" height="48" rx="6" fill="url(#t2)"/><rect x="98" y="131" width="34" height="48" rx="6" fill="url(#t3)"/>
-<rect x="18" y="191" width="54" height="6" rx="3" fill="#cfe9d8" fill-opacity=".85"/>
-<rect x="18" y="203" width="34" height="48" rx="6" fill="url(#t4)"/><rect x="58" y="203" width="34" height="48" rx="6" fill="url(#t5)"/><rect x="98" y="203" width="34" height="48" rx="6" fill="url(#t6)"/>
-<line x1="18" y1="262" x2="132" y2="262" stroke="#13251b" stroke-width="1"/>
-<circle cx="37" cy="273" r="3" fill="#2ecc71"/><circle cx="75" cy="273" r="3" fill="#44705a"/><circle cx="113" cy="273" r="3" fill="#44705a"/>
+<rect x="4" y="4" width="142" height="292" rx="24" fill="#05070e" stroke="#243452" stroke-width="2"/>
+<rect x="11" y="14" width="128" height="272" rx="16" fill="#0b1324"/>
+<rect x="60" y="19" width="30" height="4" rx="2" fill="#1b2740"/>
+<text x="17" y="42" font-family="Segoe UI,Arial" font-size="13" font-weight="800" fill="#ffffff">wapp<tspan fill="#22c55e"> tv</tspan></text>
+<circle cx="116" cy="37" r="6.5" fill="none" stroke="#5b6b8c" stroke-width="1.6"/><line x1="120.5" y1="41.5" x2="124" y2="45" stroke="#5b6b8c" stroke-width="1.6" stroke-linecap="round"/>
+<circle cx="132" cy="37" r="7" fill="#22c55e" fill-opacity=".85"/>
+<rect x="17" y="50" width="116" height="66" rx="9" fill="url(#pf)"/>
+<rect x="17" y="50" width="116" height="66" rx="9" fill="url(#fade)"/>
+<rect x="25" y="92" width="48" height="16" rx="8" fill="#ffffff"/><path d="M33 96l6 4-6 4z" fill="#0b1324"/><rect x="43" y="98" width="22" height="4" rx="2" fill="#0b1324" fill-opacity=".8"/>
+<rect x="82" y="94" width="42" height="14" rx="7" fill="#ffffff" fill-opacity=".18" stroke="#ffffff" stroke-opacity=".4"/>
+<rect x="25" y="58" width="52" height="6" rx="3" fill="#ffffff" fill-opacity=".9"/>
+<rect x="25" y="68" width="34" height="4" rx="2" fill="#ffffff" fill-opacity=".55"/>
+<rect x="17" y="124" width="42" height="6" rx="3" fill="#dbe6fb"/>
+<g><rect x="17" y="135" width="35" height="50" rx="7" fill="url(#t1)"/><rect x="17" y="135" width="35" height="50" rx="7" fill="url(#fade)"/><circle cx="26" cy="177" r="5.5" fill="#fff" fill-opacity=".9"/><path d="M24 174.5l4 2.5-4 2.5z" fill="#0b1324"/></g>
+<g><rect x="57" y="135" width="35" height="50" rx="7" fill="url(#t2)"/><rect x="57" y="135" width="35" height="50" rx="7" fill="url(#fade)"/><circle cx="66" cy="177" r="5.5" fill="#fff" fill-opacity=".9"/><path d="M64 174.5l4 2.5-4 2.5z" fill="#0b1324"/></g>
+<g><rect x="97" y="135" width="35" height="50" rx="7" fill="url(#t3)"/><rect x="97" y="135" width="35" height="50" rx="7" fill="url(#fade)"/><circle cx="106" cy="177" r="5.5" fill="#fff" fill-opacity=".9"/><path d="M104 174.5l4 2.5-4 2.5z" fill="#0b1324"/></g>
+<rect x="17" y="196" width="56" height="6" rx="3" fill="#dbe6fb"/>
+<g><rect x="17" y="207" width="35" height="50" rx="7" fill="url(#t4)"/><rect x="17" y="207" width="35" height="50" rx="7" fill="url(#fade)"/><circle cx="26" cy="249" r="5.5" fill="#fff" fill-opacity=".9"/><path d="M24 246.5l4 2.5-4 2.5z" fill="#0b1324"/></g>
+<g><rect x="57" y="207" width="35" height="50" rx="7" fill="url(#t5)"/><rect x="57" y="207" width="35" height="50" rx="7" fill="url(#fade)"/><circle cx="66" cy="249" r="5.5" fill="#fff" fill-opacity=".9"/><path d="M64 246.5l4 2.5-4 2.5z" fill="#0b1324"/></g>
+<g><rect x="97" y="207" width="35" height="50" rx="7" fill="url(#t6)"/><rect x="97" y="207" width="35" height="50" rx="7" fill="url(#fade)"/><circle cx="106" cy="249" r="5.5" fill="#fff" fill-opacity=".9"/><path d="M104 246.5l4 2.5-4 2.5z" fill="#0b1324"/></g>
+<rect x="11" y="267" width="128" height="19" fill="#070b16"/>
+<path d="M29 277l5-4 5 4v4h-10z" fill="none" stroke="#22c55e" stroke-width="1.6" stroke-linejoin="round"/>
+<circle cx="63" cy="277" r="4" fill="none" stroke="#5b6b8c" stroke-width="1.6"/><line x1="66" y1="280" x2="68.5" y2="282.5" stroke="#5b6b8c" stroke-width="1.6" stroke-linecap="round"/>
+<rect x="88" y="273" width="12" height="8" rx="1.5" fill="none" stroke="#5b6b8c" stroke-width="1.6"/><path d="M91 270l3 3 3-3" fill="none" stroke="#5b6b8c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="121" cy="275" r="3" fill="none" stroke="#5b6b8c" stroke-width="1.6"/><path d="M116 282c1-3 9-3 10 0" fill="none" stroke="#5b6b8c" stroke-width="1.6" stroke-linecap="round"/>
 </svg>`;
 
-// Card "gift" com as cores do app: título + categorias de streaming + celular de lado.
+// Apps de streaming como REFERÊNCIA (só o nome em texto + bolinha de cor — não são os
+// logos reais, por causa de direito de marca). Mostra o tipo de conteúdo disponível.
+const REF_APPS = [
+  { name: 'Netflix', dot: '#e50914' },
+  { name: 'Globoplay', dot: '#ff5a1f' },
+  { name: 'Prime Vídeo', dot: '#1aa7e0' },
+  { name: 'HBO Max', dot: '#8b5cf6' },
+];
+
+// Card "gift" com as cores do app: título + apps de referência + celular de lado.
 // Usado no pagamento e no teste grátis (textos personalizáveis por `opts`).
 function heroStrip(plan, opts = {}) {
   const dur = plan.isTest ? '4 horas' : `${plan.days} dias`;
   const eyebrow = opts.eyebrow || 'Acesso completo';
   const title = opts.title || plan.name;
   const sub = opts.sub || `${dur} · ${plan.screens} ${plan.screens > 1 ? 'telas' : 'tela'} · Full HD e 4K`;
-  const chip = (ic, t) => `<span class="hero-chip">${ic}<span>${t}</span></span>`;
+  const app = (a) => `<span class="hero-app"><i style="background:${a.dot}"></i>${a.name}</span>`;
   return el('div', { class: 'hero-strip', html: `
     <div class="hero-left">
       <div class="hero-eyebrow">${CHECK} ${eyebrow}</div>
       <div class="hero-title">${title}</div>
       <div class="hero-sub">${sub}</div>
-      <div class="hero-chips">${chip(PLAY_SM, 'Filmes')}${chip(PLAY_SM, 'Séries')}${chip(TV, 'Canais ao vivo')}${chip(BALL_SM, 'Esportes')}</div>
+      <div class="hero-apps"><span class="lbl">Conteúdos de</span>${REF_APPS.map(app).join('')}</div>
     </div>
     <div class="hero-phone">${PHONE_SVG}</div>` });
 }
