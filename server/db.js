@@ -85,6 +85,62 @@ CREATE INDEX IF NOT EXISTS visits_ts ON visits(ts);
 CREATE TABLE IF NOT EXISTS email_log (
   id INTEGER PRIMARY KEY, line_id INTEGER NOT NULL, stage TEXT NOT NULL, ref TEXT NOT NULL DEFAULT '', sent_at TEXT NOT NULL);
 CREATE UNIQUE INDEX IF NOT EXISTS email_log_uniq ON email_log(line_id, stage, ref);
+
+-- Programa "Indique e Ganhe": comissão em dinheiro por compra válida.
+-- UMA comissão por pedido (order_ref UNIQUE). status: pending|valid|invalid|paid|redeemed
+CREATE TABLE IF NOT EXISTS referral_commissions (
+  id INTEGER PRIMARY KEY,
+  referrer_line_id INTEGER NOT NULL,
+  code TEXT NOT NULL,
+  order_ref TEXT NOT NULL UNIQUE,
+  buyer_username TEXT,
+  buyer_label TEXT,
+  buyer_email TEXT,
+  buyer_whatsapp TEXT,
+  amount_cents INTEGER NOT NULL DEFAULT 0,
+  order_amount_cents INTEGER NOT NULL DEFAULT 0,
+  discount_cents INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'pending',
+  verify_note TEXT,
+  payout_id INTEGER,
+  created_at TEXT NOT NULL, validated_at TEXT, settled_at TEXT);
+CREATE INDEX IF NOT EXISTS idx_rc_referrer ON referral_commissions(referrer_line_id);
+CREATE INDEX IF NOT EXISTS idx_rc_status ON referral_commissions(status);
+
+-- Solicitações de saque. kind: pix|days. status: review|processing|paid|rejected
+CREATE TABLE IF NOT EXISTS referral_payouts (
+  id INTEGER PRIMARY KEY,
+  line_id INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL DEFAULT 0,
+  days INTEGER NOT NULL DEFAULT 0,
+  pix_key_masked TEXT,
+  pix_key_enc TEXT,
+  status TEXT NOT NULL DEFAULT 'review',
+  admin_name TEXT, proof TEXT, note TEXT,
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_payout_line ON referral_payouts(line_id);
+CREATE INDEX IF NOT EXISTS idx_payout_status ON referral_payouts(status);
+
+-- Chave Pix do cliente (criptografada). Um registro por cliente.
+CREATE TABLE IF NOT EXISTS pix_keys (
+  line_id INTEGER PRIMARY KEY,
+  key_type TEXT NOT NULL,
+  key_enc TEXT NOT NULL,
+  key_masked TEXT NOT NULL,
+  updated_at TEXT NOT NULL);
+
+-- Histórico financeiro IMUTÁVEL (nunca editado/apagado). delta_cents: + crédito, - débito.
+-- kind: commission|payout_pix|payout_days|reversal|adjust
+CREATE TABLE IF NOT EXISTS referral_ledger (
+  id INTEGER PRIMARY KEY,
+  line_id INTEGER NOT NULL,
+  delta_cents INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  ref_id INTEGER,
+  note TEXT,
+  created_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_ledger_line ON referral_ledger(line_id);
 `);
 
 // Bancos criados antes desta versão: acrescenta colunas novas.
@@ -145,7 +201,15 @@ export const DEFAULT_SETTINGS = {
   // Desconto (%) que o código de indicação dá para quem usa (novo assinante).
   referral_discount_percent: 10,
   // Dias de bônus que o cliente que indicou ganha por cada indicação confirmada.
+  // (Legado — o programa novo paga comissão em dinheiro, abaixo.)
   referral_bonus_days: 15,
+  // Programa "Indique e Ganhe" (comissão em dinheiro):
+  referral_program_enabled: true,     // liga/desliga a aba no portal
+  referral_commission_cents: 1000,    // R$ 10,00 por compra válida
+  referral_min_payout_cents: 5000,    // saque mínimo em dinheiro (R$ 50,00)
+  // Taxa de conversão saldo→dias (troca por tempo). R$ por 30 dias de recompensa.
+  // Padrão R$ 20,00/mês => R$ 50,00 compra 75 dias (2 meses e 15 dias).
+  referral_day_rate_cents: 2000,
   // Logo (data URL) e TVs compatíveis por aplicativo de ativação do fornecedor,
   // indexadas pelo código do app.
   app_logos: {},
