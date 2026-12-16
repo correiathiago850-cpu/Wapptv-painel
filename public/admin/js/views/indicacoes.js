@@ -23,20 +23,25 @@ export async function renderIndicacoes({ navigate }) {
   const cfg = data.config || {};
 
   // ---------- Configuração (regras e valores) ----------
+  const money = (c, def) => ((c ?? def) / 100).toFixed(2).replace('.', ',');
   const enabled = h('input', { type: 'checkbox' }); enabled.checked = cfg.enabled !== false;
   const pct = h('input', { class: 'input', type: 'number', min: 0, max: 100, value: cfg.discountPercent ?? 10, style: 'max-width:110px' });
-  const comm = h('input', { class: 'input', inputmode: 'decimal', value: ((cfg.commissionCents ?? 1000) / 100).toFixed(2).replace('.', ','), style: 'max-width:120px' });
-  const minp = h('input', { class: 'input', inputmode: 'decimal', value: ((cfg.minPayoutCents ?? 5000) / 100).toFixed(2).replace('.', ','), style: 'max-width:120px' });
-  const rate = h('input', { class: 'input', inputmode: 'decimal', value: ((cfg.dayRateCents ?? 2000) / 100).toFixed(2).replace('.', ','), style: 'max-width:120px' });
+  const comm1 = h('input', { class: 'input', inputmode: 'decimal', value: money(cfg.commissionCents, 1000), style: 'max-width:120px' });
+  const comm3 = h('input', { class: 'input', inputmode: 'decimal', value: money(cfg.commission3mCents, 1500), style: 'max-width:120px' });
+  const comm6 = h('input', { class: 'input', inputmode: 'decimal', value: money(cfg.commission6mCents, 2000), style: 'max-width:120px' });
+  const comm12 = h('input', { class: 'input', inputmode: 'decimal', value: money(cfg.commission12mCents, 3000), style: 'max-width:120px' });
+  const minp = h('input', { class: 'input', inputmode: 'decimal', value: money(cfg.minPayoutCents, 5000), style: 'max-width:120px' });
   const cfgSave = h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
     cfgSave.disabled = true;
     try {
       await put('/settings', {
         referral_program_enabled: enabled.checked,
         referral_discount_percent: Number(pct.value) || 0,
-        referral_commission_cents: parseReais(comm.value),
+        referral_commission_cents: parseReais(comm1.value),
+        referral_commission_3m_cents: parseReais(comm3.value),
+        referral_commission_6m_cents: parseReais(comm6.value),
+        referral_commission_12m_cents: parseReais(comm12.value),
         referral_min_payout_cents: parseReais(minp.value),
-        referral_day_rate_cents: parseReais(rate.value),
       });
       toast('Regras salvas.');
     } catch (e) { toast(e.message, 'err'); } finally { cfgSave.disabled = false; }
@@ -44,11 +49,15 @@ export async function renderIndicacoes({ navigate }) {
   const cfgPanel = h('section', { class: 'panel panel-pad form-grid' },
     h('h3', {}, 'Regras do programa'),
     h('label', { class: 'switch' }, enabled, h('span', {}, 'Programa "Indique e Ganhe" ativo')),
+    h('div', { class: 'field' }, h('label', {}, 'Desconto para quem usa o código (%)'), pct, h('span', { class: 'hint' }, 'No checkout, só em planos de 1 mês ou mais.')),
+    h('h4', { style: 'margin:4px 0 0' }, 'Comissão por compra (conforme o plano)'),
     h('div', { class: 'form-grid two' },
-      h('div', { class: 'field' }, h('label', {}, 'Desconto para quem usa o código (%)'), pct, h('span', { class: 'hint' }, 'No checkout, só em planos de 1 mês ou mais.')),
-      h('div', { class: 'field' }, h('label', {}, 'Comissão por compra válida (R$)'), comm, h('span', { class: 'hint' }, 'Quem indicou ganha isto por cada compra aprovada.')),
-      h('div', { class: 'field' }, h('label', {}, 'Saque mínimo em dinheiro (R$)'), minp),
-      h('div', { class: 'field' }, h('label', {}, 'Valor por mês na troca por dias (R$)'), rate, h('span', { class: 'hint' }, 'Ex.: R$ 20 → R$ 50 compram 75 dias.'))),
+      h('div', { class: 'field' }, h('label', {}, '1 mês (R$)'), comm1),
+      h('div', { class: 'field' }, h('label', {}, '3 meses (R$)'), comm3),
+      h('div', { class: 'field' }, h('label', {}, '6 meses (R$)'), comm6),
+      h('div', { class: 'field' }, h('label', {}, '1 ano (R$)'), comm12)),
+    h('div', { class: 'field' }, h('label', {}, 'Saque mínimo em dinheiro (R$)'), minp),
+    h('p', { class: 'hint' }, 'A troca por dias usa os preços reais dos seus planos (1 mês, 3 meses, 1 ano…). Os 15 dias saem pela metade do valor do plano mensal. Nada a configurar aqui.'),
     h('div', {}, cfgSave));
 
   // ---------- Saques pendentes ----------

@@ -12,20 +12,51 @@ import { cachedLine, cachedLineByUsername, fetchLineWithPassword, syncLines } fr
 import { getPayment } from './mercadopago.js';
 import { seal, open } from './crypto-box.js';
 import { nowIso, log, fail } from './util.js';
+import { sendReferralReversedEmail } from './email.js';
 
 // ---------- Configuração (editável no painel) ----------
 export function refConfig() {
   const s = appSettings();
   return {
     enabled: s.referral_program_enabled !== false,
-    commissionCents: Math.max(0, Number(s.referral_commission_cents) || 0),
+    commissionCents: Math.max(0, Number(s.referral_commission_cents) || 0),       // 1 mês (base)
+    commission3mCents: Math.max(0, Number(s.referral_commission_3m_cents) || 0),  // 3 meses
+    commission6mCents: Math.max(0, Number(s.referral_commission_6m_cents) || 0),  // 6 meses
+    commission12mCents: Math.max(0, Number(s.referral_commission_12m_cents) || 0),// 1 ano
     discountPercent: Math.max(0, Math.min(100, Number(s.referral_discount_percent) || 0)),
     minPayoutCents: Math.max(0, Number(s.referral_min_payout_cents) || 0),
-    dayRateCents: Math.max(1, Number(s.referral_day_rate_cents) || 2000), // R$ por 30 dias
   };
 }
-// Quanto custa (em R$) comprar N dias de recompensa.
-export const costForDays = (days) => Math.round((Math.max(0, Number(days) || 0) / 30) * refConfig().dayRateCents);
+// Comissão conforme a DURAÇÃO do plano comprado (quanto maior, maior a comissão).
+export function commissionForDays(days) {
+  const c = refConfig(); const d = Number(days) || 0;
+  if (d >= 360) return c.commission12mCents || c.commissionCents;
+  if (d >= 180) return c.commission6mCents || c.commissionCents;
+  if (d >= 90) return c.commission3mCents || c.commissionCents;
+  return c.commissionCents;
+}
+// Rótulo amigável a partir dos dias (30 => "1 mês", 90 => "3 meses", 365 => "1 ano").
+function planLabelDays(d) {
+  d = Number(d) || 0;
+  if (d >= 360 && d % 365 === 0) { const y = d / 365; return y === 1 ? '1 ano' : `${y} anos`; }
+  if (d >= 360) return '1 ano';
+  if (d % 30 === 0) { const m = d / 30; return m === 1 ? '1 mês' : `${m} meses`; }
+  return `${d} dias`;
+}
+// Opções de troca por dias, com os PREÇOS REAIS dos planos ativos.
+// 15 dias é derivado do plano mensal (metade do valor de 1 mês).
+export function daySwapOptions() {
+  const plans = all("SELECT days, price_cents FROM sale_plans WHERE active=1 AND is_test=0 AND price_cents>0 ORDER BY days ASC");
+  const opts = [];
+  if (plans.length) {
+    const monthly = plans.find((p) => p.days >= 28 && p.days <= 31) || plans[0];
+    const cost15 = Math.max(1, Math.round((monthly.price_cents * 15) / monthly.days));
+    opts.push({ days: 15, cost: cost15, label: '15 dias' });
+  }
+  const seen = new Set([15]);
+  for (const p of plans) { const dd = Number(p.days) || 0; if (dd < 15 || seen.has(dd)) continue; seen.add(dd); opts.push({ days: dd, cost: p.price_cents, label: planLabelDays(dd) }); }
+  return opts.sort((a, b) => a.days - b.days);
+}
 
 // ---------- Saldo (derivado do histórico imutável) ----------
 // disponível = soma do ledger (créditos validados − débitos pagos) − valor reservado
@@ -54,7 +85,9 @@ export function balance(lineId) {
 export function recordReferralCommission(order, buyerUsername, buyerLineId) {
   try {
     const cfg = refConfig();
-    if (!cfg.enabled || cfg.commissionCents <= 0) return;
+    if (!cfg.enabled) return;
+    const commissionCents = commissionForDays(order && order.days);
+    if (commissionCents <= 0) return;
     if (!order || !order.ref_code) return;
     if ((order.mode || 'test') === 'test') return;            // modo teste do MP não gera comissão
     if ((Number(order.amount_cents) || 0) <= 0) return;       // compra grátis não gera comissão
@@ -76,7 +109,7 @@ export function recordReferralCommission(order, buyerUsername, buyerLineId) {
          VALUES(?,?,?,?,?,?,?,?,?,?, 'pending', ?)`,
       referrer, order.ref_code, order.ref, buyerUsername || null, buyerUsername || order.payer_name || 'Indicação',
       order.payer_email || null, order.payer_whatsapp || null,
-      cfg.commissionCents, Number(order.amount_cents) || 0, 0, nowIso());
+      commissionCents, Number(order.amount_cents) || 0, 0, nowIso());
     log('Comissão de indicação registrada (pendente)', order.ref, '->', referrer);
   } catch (e) { log('recordReferralCommission falhou (não bloqueia a compra):', e.message); }
 }
@@ -104,7 +137,12 @@ export async function verifyCommission(id) {
     try {
       const pay = await getPayment(order.mp_payment_id);
       const st = String(pay.status || '').toLowerCase();
-      if (['refunded', 'charged_back', 'cancelled'].includes(st)) return finalize(c, 'invalid', `Mercado Pago: pagamento ${st} (estornado/cancelado).`);
+      if (['refunded', 'charged_back', 'cancelled'].includes(st)) {
+        const wasCredited = c.status === 'valid' || c.status === 'redeemed';
+        const r = finalize(c, 'invalid', `Mercado Pago: pagamento ${st} (estornado/cancelado).`);
+        if (wasCredited) notifyReversed(c);
+        return r;
+      }
       if (st !== 'approved') return finalize(c, 'pending', `Mercado Pago: pagamento ainda "${st || 'desconhecido'}". Aguardando aprovação.`);
       payNote = 'Pagamento aprovado no Mercado Pago';
     } catch (e) { return finalize(c, 'pending', `Não foi possível consultar o Mercado Pago agora: ${e.message}`); }
@@ -145,6 +183,26 @@ export function adminSetCommission(id, status, note) {
   if (['paid', 'redeemed'].includes(c.status)) fail(400, 'Essa comissão já foi resgatada.');
   if (!['valid', 'invalid', 'pending'].includes(status)) fail(400, 'Status inválido.');
   return finalize(c, status, note || 'Ajuste manual do administrador');
+}
+
+// Avisa por e-mail o cliente que indicou que a comissão foi retirada por reembolso.
+function notifyReversed(c) {
+  try {
+    const prof = one('SELECT name, email FROM profiles WHERE line_id=?', c.referrer_line_id) || {};
+    if (prof.email) sendReferralReversedEmail(prof.email, prof.name, c.amount_cents).catch(() => {});
+  } catch { /* não bloqueia */ }
+}
+
+// Varredura automática de reembolsos: reconfere comissões já creditadas (últimos 120
+// dias) no Mercado Pago e retira as que foram estornadas/canceladas. Roda em 2º plano.
+export async function scanRefunds() {
+  if (!refConfig().enabled) return;
+  const since = new Date(Date.now() - 120 * 864e5).toISOString();
+  const rows = all(`SELECT rc.id FROM referral_commissions rc
+    JOIN checkout_orders o ON o.ref = rc.order_ref
+    WHERE rc.status IN('valid','redeemed') AND rc.created_at >= ? AND o.mp_payment_id IS NOT NULL AND o.mp_payment_id <> ''
+    ORDER BY rc.id DESC LIMIT 40`, since);
+  for (const r of rows) { try { await verifyCommission(r.id); } catch { /* continua */ } }
 }
 
 export async function verifyClientCommissions(lineId) {
@@ -198,25 +256,22 @@ export function requestPixPayout(lineId, amountCents) {
 }
 
 // ---------- Troca por DIAS (via API oficial do fornecedor) ----------
-// O fornecedor só aceita extensão de 15 dias OU meses inteiros. Combinamos:
-// meses = floor(dias/30); resto deve ser 0 ou 15.
+// O fornecedor aceita extensão de 15 dias OU meses inteiros. Para um período em dias,
+// mandamos 15 dias (quando for 15) ou o nº de meses equivalente (igual à criação do plano).
 function extendSteps(days) {
-  days = Math.max(0, Math.round(Number(days) || 0));
-  const months = Math.floor(days / 30);
-  const rem = days - months * 30;
-  if (rem !== 0 && rem !== 15) fail(400, 'A troca aceita apenas múltiplos de 1 mês e/ou 15 dias (ex.: 15 dias, 1 mês, 2 meses e 15 dias).');
-  const steps = [];
-  if (months > 0) steps.push({ months });
-  if (rem === 15) steps.push({ days: 15 });
-  if (!steps.length) fail(400, 'Escolha um período válido.');
-  return steps;
+  days = Math.max(1, Math.round(Number(days) || 0));
+  if (days === 15) return [{ days: 15 }];
+  return [{ months: Math.max(1, Math.round(days / 30)) }];
 }
 export async function requestDaysPayout(lineId, days) {
   lineId = Number(lineId);
   days = Math.max(0, Math.round(Number(days) || 0));
   if (days <= 0) fail(400, 'Escolha quantos dias quer resgatar.');
-  const steps = extendSteps(days); // valida o período
-  const cost = costForDays(days);
+  // O custo vem do PREÇO REAL do plano correspondente (ou dos 15 dias derivados).
+  const opt = daySwapOptions().find((o) => o.days === days);
+  if (!opt) fail(400, 'Período indisponível para troca.');
+  const cost = opt.cost;
+  const steps = extendSteps(days);
   const bal = balance(lineId);
   if (cost <= 0) fail(400, 'Período inválido.');
   if (cost > bal.availableCents) fail(400, 'Saldo insuficiente para esse período.');

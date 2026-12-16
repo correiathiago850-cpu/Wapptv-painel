@@ -995,9 +995,11 @@ export const adminRoutes = {
     if (b.referral_bonus_days !== undefined) next.referral_bonus_days = intIn(b.referral_bonus_days, 0, 3650, 'Dias de bônus da indicação');
     // Programa "Indique e Ganhe" (comissão em dinheiro)
     if (b.referral_program_enabled !== undefined) next.referral_program_enabled = Boolean(b.referral_program_enabled);
-    if (b.referral_commission_cents !== undefined) next.referral_commission_cents = intIn(b.referral_commission_cents, 0, 100000, 'Comissão por indicação');
+    if (b.referral_commission_cents !== undefined) next.referral_commission_cents = intIn(b.referral_commission_cents, 0, 100000, 'Comissão 1 mês');
+    if (b.referral_commission_3m_cents !== undefined) next.referral_commission_3m_cents = intIn(b.referral_commission_3m_cents, 0, 100000, 'Comissão 3 meses');
+    if (b.referral_commission_6m_cents !== undefined) next.referral_commission_6m_cents = intIn(b.referral_commission_6m_cents, 0, 100000, 'Comissão 6 meses');
+    if (b.referral_commission_12m_cents !== undefined) next.referral_commission_12m_cents = intIn(b.referral_commission_12m_cents, 0, 100000, 'Comissão 1 ano');
     if (b.referral_min_payout_cents !== undefined) next.referral_min_payout_cents = intIn(b.referral_min_payout_cents, 0, 1000000, 'Saque mínimo');
-    if (b.referral_day_rate_cents !== undefined) next.referral_day_rate_cents = intIn(b.referral_day_rate_cents, 100, 1000000, 'Valor por mês (troca por dias)');
     for (const key of ['server_url', 'server_url_backup']) {
       if (b[key] !== undefined) {
         const v = String(b[key] || '').trim();

@@ -205,10 +205,13 @@ export const DEFAULT_SETTINGS = {
   referral_bonus_days: 15,
   // Programa "Indique e Ganhe" (comissão em dinheiro):
   referral_program_enabled: true,     // liga/desliga a aba no portal
-  referral_commission_cents: 1000,    // R$ 10,00 por compra válida
-  referral_min_payout_cents: 5000,    // saque mínimo em dinheiro (R$ 50,00)
-  // Taxa de conversão saldo→dias (troca por tempo). R$ por 30 dias de recompensa.
-  // Padrão R$ 20,00/mês => R$ 50,00 compra 75 dias (2 meses e 15 dias).
+  // Comissão por compra válida, conforme a DURAÇÃO do plano comprado:
+  referral_commission_cents: 1000,     // 1 mês (base)  -> R$ 10,00
+  referral_commission_3m_cents: 1500,  // 3 meses       -> R$ 15,00
+  referral_commission_6m_cents: 2000,  // 6 meses       -> R$ 20,00
+  referral_commission_12m_cents: 3000, // 1 ano         -> R$ 30,00
+  referral_min_payout_cents: 5000,     // saque mínimo em dinheiro (R$ 50,00)
+  // (legado) taxa fixa saldo→dias; hoje a troca usa os PREÇOS REAIS dos planos.
   referral_day_rate_cents: 2000,
   // Logo (data URL) e TVs compatíveis por aplicativo de ativação do fornecedor,
   // indexadas pelo código do app.

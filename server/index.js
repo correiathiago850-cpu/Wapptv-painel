@@ -268,6 +268,11 @@ import('./email.js').then(({ runAutoEmails, runTrialEmails }) => {
   setTimeout(() => runTrialEmails().catch(() => {}), 120_000);
   setInterval(() => runTrialEmails().catch(() => {}), 20 * 60 * 1000);
 }).catch(() => {});
+// Reembolsos: reconfere comissões já creditadas e retira as estornadas (a cada 6h).
+import('./referrals.js').then(({ scanRefunds }) => {
+  setTimeout(() => scanRefunds().catch(() => {}), 180_000); // 1ª passada ~3min após subir
+  setInterval(() => scanRefunds().catch(() => {}), 6 * 60 * 60 * 1000);
+}).catch(() => {});
 server.listen(config.port, config.host, () => {
   log(`Servidor no ar em http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}`);
   log(`Área do cliente: /   ·   Painel: /admin/   ·   API configurada: ${apiConfigured() ? 'sim' : 'NÃO (veja o .env)'}`);

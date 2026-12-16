@@ -560,7 +560,7 @@ async function pageIndique() {
       stat('Recusadas', String(b.rejectedCount)),
       stat('Já recebido', brl(b.paidCents)),
       stat('Em análise', brl(b.reservedCents))),
-    h('p', { class: 'muted', style: 'font-size:.85rem' }, `Comissão de ${brl(d.commissionCents)} por compra válida · saque mínimo em dinheiro ${brl(d.minPayoutCents)}.`));
+    h('p', { class: 'muted', style: 'font-size:.85rem' }, `Comissão de ${brl((d.commissionTiers && d.commissionTiers.base) || d.commissionCents)} a ${brl((d.commissionTiers && d.commissionTiers.m12) || d.commissionCents)} por compra válida (conforme o plano) · saque mínimo em dinheiro ${brl(d.minPayoutCents)}.`));
 
   // ----- Código + compartilhar -----
   const codigo = h('section', { class: 'panel panel-pad form-grid' },
@@ -600,7 +600,7 @@ async function pageIndique() {
     h('ol', { style: 'margin:0;padding-left:18px;line-height:1.7' },
       h('li', {}, 'Compartilhe seu código exclusivo com amigos e familiares.'),
       h('li', {}, `Quando alguém assinar usando seu código, essa pessoa ganha ${d.discountPercent}% de desconto.`),
-      h('li', {}, `Depois da compra confirmada e da assinatura ativada, você ganha ${brl(d.commissionCents)} de comissão.`),
+      h('li', {}, `Depois da compra confirmada e da assinatura ativada, você ganha a comissão (de ${brl((d.commissionTiers && d.commissionTiers.base) || d.commissionCents)} a ${brl((d.commissionTiers && d.commissionTiers.m12) || d.commissionCents)}, conforme o tempo do plano que a pessoa assinar).`),
       h('li', {}, 'Continue indicando e acumulando recompensas.'),
       h('li', {}, `Ao atingir ${brl(d.minPayoutCents)} de saldo, você pode solicitar o pagamento via Pix.`),
       h('li', {}, 'Ou use seu saldo para trocar por dias de assinatura, na hora.')),
@@ -644,26 +644,27 @@ async function pageIndique() {
   }
 
   function openDays() {
-    const options = [15, 30, 45, 60, 75, 90, 120, 180].map((n) => ({ n, cost: Math.round((n / 30) * d.dayRateCents) }));
+    const options = d.dayOptions || [];
+    if (!options.length) { toast('Nenhum plano disponível para troca no momento.', 'err'); return; }
     const btns = options.map((o) => {
       const can = o.cost <= b.availableCents;
       const bt = h('button', { class: `btn ${can ? '' : 'btn-ghost'}`, disabled: can ? undefined : 'disabled', style: 'justify-content:space-between;width:100%;opacity:' + (can ? '1' : '.5') },
-        h('span', {}, daysLabel(o.n)), h('span', { class: 'num' }, brl(o.cost)));
+        h('span', {}, o.label), h('span', { class: 'num' }, brl(o.cost)));
       if (can) bt.onclick = async () => {
-        if (!(await confirmModal('Trocar por dias', `Trocar ${brl(o.cost)} do seu saldo por ${daysLabel(o.n)} de assinatura?`, { confirmLabel: 'Trocar' }))) return;
+        if (!(await confirmModal('Trocar por dias', `Trocar ${brl(o.cost)} do seu saldo por ${o.label} de assinatura?`, { confirmLabel: 'Trocar' }))) return;
         bt.disabled = true;
         try {
-          const r = await post('/me/payout/days', { days: o.n });
+          const r = await post('/me/payout/days', { days: o.days });
           m.close();
-          if (r.status === 'paid') toast(`${o.n} dias adicionados na sua conta! 🎉`);
+          if (r.status === 'paid') toast(`${o.label} adicionados na sua conta! 🎉`);
           else toast('Processando pagamento… assim que liberar, os dias entram na sua conta.');
           reload();
         } catch (e) { toast(e.message, 'err'); bt.disabled = false; }
       };
       return bt;
     });
-    modal('Trocar saldo por dias', h('div', { class: 'form-grid' },
-      h('p', { class: 'muted', style: 'font-size:.86rem' }, `Saldo disponível: ${brl(b.availableCents)}. Escolha o período — o valor é descontado do seu saldo e os dias entram na sua conta pela nossa central.`),
+    const m = modal('Trocar saldo por dias', h('div', { class: 'form-grid' },
+      h('p', { class: 'muted', style: 'font-size:.86rem' }, `Saldo disponível: ${brl(b.availableCents)}. Os valores seguem os preços dos nossos planos. O valor é descontado do seu saldo e os dias entram na sua conta.`),
       ...btns));
   }
 

@@ -13,7 +13,7 @@ import { seal, open } from './crypto-box.js';
 import { fail, situation, daysLeft, str, wa, nowIso, log } from './util.js';
 import { mpConfig, createPreference, createPixPayment, createCardPayment, getPayment } from './mercadopago.js';
 import { createOrder, fulfillOrder, orderByRef, orderPublic, fulfillFreeTrial, freeTrialBlocked } from './checkout.js';
-import { refConfig, balance, clientHistory, clientPayouts, getPixKeyMasked, setPixKey, requestPixPayout, requestDaysPayout } from './referrals.js';
+import { refConfig, balance, clientHistory, clientPayouts, getPixKeyMasked, setPixKey, requestPixPayout, requestDaysPayout, daySwapOptions } from './referrals.js';
 
 // Confirmação do pagamento em SEGUNDO PLANO: a tela do checkout consulta o pedido
 // a cada 2-3s e precisa de resposta INSTANTÂNEA. As chamadas ao Mercado Pago e ao
@@ -545,9 +545,10 @@ export const portalRoutes = {
       createUrl: pub.createUrl || '',
       supportWhatsapp: pub.supportWhatsapp || '',
       commissionCents: cfg.commissionCents,
+      commissionTiers: { base: cfg.commissionCents, m3: cfg.commission3mCents, m6: cfg.commission6mCents, m12: cfg.commission12mCents },
       discountPercent: cfg.discountPercent,
       minPayoutCents: cfg.minPayoutCents,
-      dayRateCents: cfg.dayRateCents,
+      dayOptions: daySwapOptions(),
       balance: balance(l.id),
       history: clientHistory(l.id),
       payouts: clientPayouts(l.id),

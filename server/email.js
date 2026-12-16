@@ -257,6 +257,17 @@ export async function sendEmail(to, subject, html, fromAddr) {
   } catch (e) { log('Resend erro de rede:', e.message); return { ok: false, reason: e.message }; }
 }
 
+// Aviso ao cliente que INDICOU: uma comissão foi retirada porque a compra indicada
+// foi reembolsada/cancelada. Enviado automaticamente quando o estorno é detectado.
+export async function sendReferralReversedEmail(to, name, amountCents) {
+  const brl = (c) => (Number(c || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+  const html = renderTemplate({
+    title: 'Atualização na sua comissão de indicação',
+    message: `Oi ${name || ''}! Uma compra feita por indicação sua foi reembolsada ou cancelada, então a comissão de ${brl(amountCents)} dessa indicação foi retirada do seu saldo.\n\nIsso acontece automaticamente quando um pedido não se concretiza. Você continua indicando normalmente e ganhando por cada nova compra confirmada. 💚`,
+  });
+  return sendEmail(to, 'Sua comissão de indicação foi ajustada', html);
+}
+
 function fillVars(text, ctx) {
   return String(text || '')
     .replace(/\{nome\}/gi, ctx.name || 'cliente')
