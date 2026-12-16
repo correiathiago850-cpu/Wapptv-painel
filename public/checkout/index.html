@@ -7,7 +7,7 @@
 <style>
   :root{
     --bg:#f5f7f6; --card:#ffffff; --ink:#0c1512; --muted:#5c6b64; --line:#e4e9e6;
-    --green:#16a34a; --green-ink:#0a3d20; --black:#0c1512;
+    --green:#22c55e; --green-ink:#0a3d20; --black:#0c1512;
     --radius:16px;
   }
   *{margin:0;padding:0;box-sizing:border-box;font-family:'Segoe UI',Roboto,-apple-system,Arial,sans-serif;-webkit-font-smoothing:antialiased}
@@ -27,11 +27,11 @@
   .plan{background:var(--card);border:1.5px solid var(--line);border-radius:var(--radius);padding:0;overflow:hidden;
     display:flex;flex-direction:column;position:relative;box-shadow:0 6px 20px rgba(12,21,18,.05);transition:transform .15s ease,box-shadow .15s ease}
   .plan:hover{transform:translateY(-3px);box-shadow:0 14px 34px rgba(12,21,18,.12)}
-  .plan.pop{border-color:var(--green);box-shadow:0 10px 30px rgba(22,163,74,.14)}
+  .plan.pop{border-color:var(--green);box-shadow:0 10px 30px rgba(34,197,94,.14)}
   /* banner da imagem do plano */
   .plan-img{width:100%;aspect-ratio:16/9;object-fit:cover;display:block;background:#eef2f0}
   .plan-img-ph{width:100%;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;
-    background:linear-gradient(135deg,#0c1512,#16a34a);color:#fff}
+    background:linear-gradient(135deg,#0c1512,#22c55e);color:#fff}
   .plan-img-ph svg{width:52px;height:52px;opacity:.95}
   .plan-body{padding:22px;display:flex;flex-direction:column;gap:14px}
   .plan .badge{position:absolute;top:12px;left:12px;z-index:2;
@@ -41,7 +41,7 @@
   .plan .price b{font-size:2rem;color:var(--black);letter-spacing:-.02em}
   .plan .price span{color:var(--muted);font-size:.95rem}
   .plan .screens{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;
-    background:rgba(22,163,74,.1);color:var(--green-ink);font-size:.86rem;font-weight:700;padding:5px 12px;border-radius:20px}
+    background:rgba(34,197,94,.1);color:var(--green-ink);font-size:.86rem;font-weight:700;padding:5px 12px;border-radius:20px}
   .plan .screens svg{color:var(--green)}
   .plan ul{list-style:none;display:flex;flex-direction:column;gap:8px;margin-top:2px}
   .plan li{display:flex;align-items:center;gap:8px;font-size:.95rem}
@@ -49,7 +49,7 @@
   .btn{border:none;cursor:pointer;border-radius:12px;font-weight:700;font-size:1rem;padding:13px 18px;
     display:inline-flex;align-items:center;justify-content:center;gap:8px}
   .btn-green{background:var(--green);color:#fff}
-  .btn-green:hover{background:#12883d}
+  .btn-green:hover{background:#16a34a}
   .btn-ghost{background:#fff;border:1.5px solid var(--line);color:var(--ink)}
   .btn-block{width:100%}
   .btn-dark{background:var(--black);color:#fff}
@@ -61,13 +61,15 @@
   .summary .s-sub{color:var(--muted);font-size:.9rem}
   .summary .s-price{font-size:1.5rem;font-weight:800}
   /* gift card no topo do pagamento (plano + streamings + celular) */
-  .hero-strip{display:flex;gap:14px;align-items:center;background:linear-gradient(135deg,#0c1512,#123d24 55%,#16a34a);
+  .hero-strip{display:flex;gap:14px;align-items:center;background:linear-gradient(135deg,#0a1a10,#123d24 52%,#22c55e);
     border-radius:16px;padding:16px 18px;color:#fff;overflow:hidden;position:relative;box-shadow:0 10px 30px rgba(12,21,18,.2)}
   .hero-strip::after{content:"";position:absolute;right:-40px;top:-40px;width:160px;height:160px;border-radius:50%;background:rgba(255,255,255,.06)}
   .hero-left{flex:1;min-width:0;position:relative;z-index:1}
-  .hero-eyebrow{font-size:.68rem;font-weight:800;letter-spacing:.07em;color:#7ff0a8;text-transform:uppercase;display:flex;align-items:center;gap:6px}
-  .hero-eyebrow svg{width:13px;height:13px}
-  .hero-title{font-size:1.35rem;font-weight:800;margin:4px 0 2px;letter-spacing:-.01em}
+  .hero-eyebrow{display:inline-flex;align-items:center;gap:6px;font-size:.8rem;font-weight:900;letter-spacing:.05em;
+    text-transform:uppercase;color:#bbf7d0;background:rgba(34,197,94,.2);border:1px solid rgba(34,197,94,.4);
+    padding:5px 12px;border-radius:30px;box-shadow:0 2px 10px rgba(0,0,0,.18)}
+  .hero-eyebrow svg{width:14px;height:14px;stroke-width:3}
+  .hero-title{font-size:1.4rem;font-weight:900;margin:8px 0 3px;letter-spacing:-.015em}
   .hero-sub{font-size:.8rem;color:#cfe9d8}
   .hero-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:11px}
   .hero-chip{display:inline-flex;align-items:center;gap:5px;background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.18);
@@ -85,7 +87,7 @@
   .pays{display:flex;gap:10px}
   .pay{flex:1;border:1.5px solid var(--line);border-radius:12px;padding:14px;cursor:pointer;text-align:center;font-weight:700;background:#fff;display:flex;flex-direction:column;align-items:center;gap:6px}
   .pay svg{color:var(--black)}
-  .pay.sel{border-color:var(--green);background:rgba(22,163,74,.08);color:var(--green-ink)}
+  .pay.sel{border-color:var(--green);background:rgba(34,197,94,.08);color:var(--green-ink)}
   .pay.sel svg{color:var(--green)}
   .pay small{font-weight:500;color:var(--muted);font-size:.78rem}
   .test-strip{max-width:620px;margin:20px auto 0;background:var(--card);border:1.5px solid var(--line);border-radius:var(--radius);

@@ -277,7 +277,7 @@ function highlightPlanFromUrl() {
   if (!node) return;
   if (!document.getElementById('plan-flash-kf')) {
     const s = el('style', { id: 'plan-flash-kf' });
-    s.textContent = '@keyframes planflash{0%,100%{box-shadow:0 0 0 0 rgba(22,163,74,0)}25%,70%{box-shadow:0 0 0 5px rgba(22,163,74,.55)}}.plan.flash{animation:planflash 1.1s ease-in-out 2;border-color:#16a34a!important}';
+    s.textContent = '@keyframes planflash{0%,100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}25%,70%{box-shadow:0 0 0 5px rgba(34,197,94,.55)}}.plan.flash{animation:planflash 1.1s ease-in-out 2;border-color:#22c55e!important}';
     document.head.append(s);
   }
   setTimeout(() => {
@@ -323,8 +323,8 @@ function renderFreeTrial(plan) {
       sub: 'Canais ao vivo, filmes e séries em Full HD · sem cartão',
     }),
     el('div', { class: 'panel' },
-      el('h4', {}, 'Comece seu teste agora'),
-      el('p', { class: 'trust', style: 'text-align:center;line-height:1.5;margin-top:-4px' }, 'Você recebe usuário e senha na hora, aqui mesmo nesta tela. Sem compromisso.'),
+      el('h4', {}, 'É rápido: preencha e comece a assistir'),
+      el('p', { class: 'trust', style: 'text-align:center;line-height:1.5;margin-top:-4px' }, 'Assim que você confirmar, seu usuário e senha aparecem aqui na hora. Sem cartão e sem pagar nada pelo teste.'),
       el('div', { class: 'field' }, el('label', {}, 'Nome'), name),
       el('div', { class: 'field' }, el('label', {}, 'E-mail'), email),
       el('div', { class: 'field' }, el('label', {}, 'WhatsApp (opcional)'), phone),
