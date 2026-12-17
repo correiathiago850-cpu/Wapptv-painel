@@ -4,7 +4,7 @@
 import { one, run, appSettings } from './db.js';
 import { hashPassword, verifyPassword, createSession, destroySession, sessionCookie, loginAllowed, loginFailed, loginOk } from './auth.js';
 import { fail, str, wa, nowIso } from './util.js';
-import { refConfig, balance, clientHistory, clientPayouts, getPixKeyMasked, setPixKey, requestPixPayout, requestDaysPayout, affiliateSwapOptions } from './referrals.js';
+import { refConfig, balance, clientHistory, clientPayouts, getPixKeyMasked, setPixKey, requestPixPayout, requestDaysPayout, affiliateSwapOptions, accessInfo } from './referrals.js';
 
 function genCode() {
   let c;
@@ -13,16 +13,23 @@ function genCode() {
   return c;
 }
 function affOwner(ctx) { if (!ctx.affiliate) fail(401, 'Sessão inválida ou expirada.'); return { aff: ctx.affiliate.id }; }
-function pub() { const s = appSettings(); return { supportWhatsapp: s.support_whatsapp || '', createUrl: s.renew_url || '' }; }
+function pub() {
+  const s = appSettings();
+  return {
+    supportWhatsapp: s.support_whatsapp || '', createUrl: s.renew_url || '',
+    siteUrl: s.app_site_url || s.site_url || '',
+    marketing: Array.isArray(s.marketing_assets) ? s.marketing_assets : [],
+  };
+}
 
 function meData(aff) {
   const owner = { aff: aff.id }; const cfg = refConfig(); const p = pub();
   return {
     name: aff.name || '', username: aff.username, email: aff.email || '', whatsapp: aff.whatsapp || '',
-    hasAccess: !!aff.line_id, code: aff.code, createUrl: p.createUrl, supportWhatsapp: p.supportWhatsapp,
+    hasAccess: !!aff.line_id, access: accessInfo(aff.line_id), code: aff.code, createUrl: p.createUrl, supportWhatsapp: p.supportWhatsapp, siteUrl: p.siteUrl,
     commissionTiers: { base: cfg.commissionCents, m3: cfg.commission3mCents, m6: cfg.commission6mCents, m12: cfg.commission12mCents },
     discountPercent: cfg.discountPercent, minPayoutCents: cfg.minPayoutCents,
-    swapOptions: affiliateSwapOptions(),
+    swapOptions: affiliateSwapOptions(), marketing: p.marketing,
     balance: balance(owner), history: clientHistory(owner), payouts: clientPayouts(owner), pixKey: getPixKeyMasked(owner),
   };
 }

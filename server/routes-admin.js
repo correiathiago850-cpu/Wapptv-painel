@@ -1026,6 +1026,16 @@ export const adminRoutes = {
         next[k] = v;
       }
     }
+    // Materiais de divulgação (banners, vídeos, textos) para o portal do colaborador.
+    if (Array.isArray(b.marketing_assets)) {
+      const okUrl = (v) => { try { const u = new URL(String(v)); return /^https?:$/.test(u.protocol); } catch { return false; } };
+      next.marketing_assets = b.marketing_assets.slice(0, 40).map((x) => {
+        const type = ['image', 'video', 'text'].includes(x.type) ? x.type : 'text';
+        const title = str(x.title, 120, 'Título') || '';
+        const url = String(x.url || '').trim().slice(0, 1000);
+        return { type, title, url };
+      }).filter((x) => x.url && (x.type === 'text' || okUrl(x.url)));
+    }
     setSetting('app', next);
     audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'settings.update', ok: true, ip: ctx.ip });
     return { settings: next };
@@ -1229,7 +1239,8 @@ export const adminRoutes = {
     });
     const list = [...clients, ...affs].filter((c) => c.total > 0 || c.availableCents > 0 || c.paidCents > 0 || c.kind === 'aff');
     const payouts = all("SELECT * FROM referral_payouts WHERE status IN('review','processing') ORDER BY id DESC").map(payoutView);
-    return { clients: list, payouts, config: refConfig() };
+    const marketing = Array.isArray(appSettings().marketing_assets) ? appSettings().marketing_assets : [];
+    return { clients: list, payouts, config: refConfig(), marketing };
   },
   'GET /indicacoes/:lineId': (ctx) => {
     const lineId = Number(ctx.params.lineId);

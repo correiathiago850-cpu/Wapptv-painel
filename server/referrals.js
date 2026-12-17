@@ -65,10 +65,25 @@ export function daySwapOptions() {
   for (const p of plans) { const dd = Number(p.days) || 0; if (dd < 15 || seen.has(dd)) continue; seen.add(dd); opts.push({ days: dd, cost: p.price_cents, label: planLabelDays(dd) }); }
   return opts.sort((a, b) => a.days - b.days);
 }
-// Troca por ACESSO do COLABORADOR (cria/estende linha): só planos de 1 mês ou mais.
+// Troca por ACESSO do COLABORADOR (cria/estende linha): 15 dias + planos de 1 mês ou mais.
 export function affiliateSwapOptions() {
-  return all("SELECT id, days, price_cents FROM sale_plans WHERE active=1 AND is_test=0 AND price_cents>0 AND days>=30 ORDER BY days ASC")
-    .map((p) => ({ planId: p.id, days: p.days, cost: p.price_cents, label: planLabelDays(p.days) }));
+  const plans = all("SELECT id, days, price_cents FROM sale_plans WHERE active=1 AND is_test=0 AND price_cents>0 AND days>=30 ORDER BY days ASC");
+  const opts = [];
+  if (plans.length) {
+    const monthly = plans.find((p) => p.days >= 28 && p.days <= 31) || plans[0];
+    // 15 dias = metade do preço do plano mensal; usa o plano mensal como base da linha.
+    opts.push({ planId: monthly.id, days: 15, cost: Math.max(1, Math.round((monthly.price_cents * 15) / monthly.days)), label: '15 dias' });
+  }
+  for (const p of plans) opts.push({ planId: p.id, days: p.days, cost: p.price_cents, label: planLabelDays(p.days) });
+  return opts.sort((a, b) => a.days - b.days);
+}
+
+// Dados do acesso salvo (para mostrar no portal do colaborador). Não expõe senha.
+export function accessInfo(lineId) {
+  if (!lineId) return null;
+  const l = cachedLine(lineId);
+  if (!l) return { lineId, username: null, pending: true };
+  return { lineId, username: l.username || null, expDate: l.expDate ? String(l.expDate).slice(0, 10) : null };
 }
 
 // ---------- Saldo (derivado do histórico imutável) ----------
@@ -298,12 +313,12 @@ export function requestPixPayout(owner, amountCents) {
 // ---------- Troca por DIAS / ACESSO (API oficial do fornecedor) ----------
 function durationBody(days) { const d = Math.max(1, Number(days) || 0); return d === 15 ? { days: 15 } : { months: Math.max(1, Math.round(d / 30)) }; }
 async function extendLine(lineId, days) { await api('PATCH', `/lines/v2/extend/${lineId}`, { body: durationBody(days) }); }
-async function createLineForPlan(plan, payer) {
+async function createLineForPlan(plan, payer, overrideDays) {
   const combo = plan.package_key ? combinedByKey(plan.package_key) : null;
   if (!plan.supplier_plan_id || !combo) fail(400, 'Este plano ainda não está configurado com o fornecedor. Avise o suporte.');
   const body = {
     isTrial: 0, planId: Number(plan.supplier_plan_id), package_iptv: combo.iptv, package_p2p: combo.p2p,
-    access_iptv: Math.max(1, Number(plan.screens) || 1), access_nexus: 0, country: 'Brasil', ...durationBody(plan.days),
+    access_iptv: Math.max(1, Number(plan.screens) || 1), access_nexus: 0, country: 'Brasil', ...durationBody(overrideDays || plan.days),
     ...(payer.whatsapp ? { whatsapp: wa(payer.whatsapp) } : {}),
   };
   const r = await api('POST', '/lines/v2', { body });
@@ -357,13 +372,15 @@ async function requestAffiliateAccess(affId, days) {
     if (aff.line_id && cachedLine(aff.line_id)) {
       await extendLine(aff.line_id, days);
     } else {
-      const line = await createLineForPlan(plan, { whatsapp: aff.whatsapp });
+      const line = await createLineForPlan(plan, { whatsapp: aff.whatsapp }, days);
       run('UPDATE affiliates SET line_id=? WHERE id=?', line.id || null, affId);
+      // Vincula o e-mail do colaborador à linha: assim os e-mails de boas-vindas e
+      // de vencimento/renovação automáticos passam a valer para o acesso dele.
       run(`INSERT INTO profiles(line_id, name, email, phone, updated_at) VALUES(?,?,?,?,?)
            ON CONFLICT(line_id) DO UPDATE SET name=excluded.name, email=excluded.email, phone=excluded.phone, updated_at=excluded.updated_at`,
         line.id, aff.name || null, aff.email || null, aff.whatsapp || null, nowIso());
       credentials = { username: line.username || '(ver no painel)', password: line.password || '(ver no painel)' };
-      if (line.id && aff.email) sendActionEmail('welcome', line, { email: aff.email, password: line.password, planDays: plan.days, planName: plan.name }).catch(() => {});
+      if (line.id && aff.email) sendActionEmail('welcome', line, { email: aff.email, password: line.password, planDays: days, planName: planLabelDays(days) }).catch(() => {});
     }
     ledger(owner, -cost, 'payout_days', payoutId, `Troca por acesso (${days} dia(s))`);
     run("UPDATE referral_payouts SET status='paid', note=?, updated_at=? WHERE id=?", `Acesso ${planLabelDays(days)} liberado`, nowIso(), payoutId);

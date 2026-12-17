@@ -106,10 +106,44 @@ export async function renderIndicacoes({ navigate }) {
       h('div', {}, adjBtn)),
     adjMsg);
 
+  // ---------- Materiais de divulgação (banners, vídeos, textos) ----------
+  const TYPES = [['image', 'Banner (imagem)'], ['video', 'Vídeo'], ['text', 'Texto pronto']];
+  let assets = Array.isArray(data.marketing) ? data.marketing.map((a) => ({ ...a })) : [];
+  const assetsBox = h('div', { class: 'rows' });
+  const renderAssets = () => {
+    assetsBox.replaceChildren(...(assets.length ? assets.map((a, i) => {
+      const typeSel = h('select', { class: 'input', style: 'max-width:160px', onchange: (e) => { a.type = e.target.value; } },
+        TYPES.map(([v, l]) => h('option', { value: v, selected: a.type === v ? 'selected' : undefined }, l)));
+      const title = h('input', { class: 'input', placeholder: 'Título (ex.: Banner promo)', value: a.title || '', oninput: (e) => { a.title = e.target.value; } });
+      const url = h('input', { class: 'input', placeholder: a.type === 'text' ? 'Texto da mensagem' : 'https://link da imagem/vídeo', value: a.url || '', oninput: (e) => { a.url = e.target.value; } });
+      const del = h('button', { class: 'btn btn-sm btn-ghost', type: 'button', onclick: () => { assets.splice(i, 1); renderAssets(); } }, icon('trash', 15));
+      return h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:flex-end' },
+        h('div', { class: 'field', style: 'min-width:150px' }, h('label', {}, 'Tipo'), typeSel),
+        h('div', { class: 'field', style: 'flex:1;min-width:150px' }, h('label', {}, 'Título'), title),
+        h('div', { class: 'field', style: 'flex:2;min-width:200px' }, h('label', {}, a.type === 'text' ? 'Texto' : 'Link'), url),
+        h('div', {}, del));
+    }) : [empty('Nenhum material ainda. Adicione banners, vídeos ou textos prontos para seus colaboradores divulgarem.')]));
+  };
+  renderAssets();
+  const addAsset = h('button', { class: 'btn', type: 'button', onclick: () => { assets.push({ type: 'image', title: '', url: '' }); renderAssets(); } }, icon('plus', 16), 'Adicionar material');
+  const saveAssets = h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
+    saveAssets.disabled = true;
+    try {
+      const clean = assets.map((a) => ({ type: a.type, title: (a.title || '').trim(), url: (a.url || '').trim() })).filter((a) => a.url);
+      await put('/settings', { marketing_assets: clean });
+      toast('Materiais salvos. Já aparecem no portal do colaborador.');
+    } catch (e) { toast(e.message, 'err'); } finally { saveAssets.disabled = false; }
+  } }, 'Salvar materiais');
+  const marketingPanel = h('section', { class: 'panel panel-pad form-grid' },
+    h('h3', {}, 'Materiais de divulgação'),
+    h('p', { class: 'hint' }, 'Banners (link de imagem), vídeos (link do YouTube/Drive/arquivo) e textos prontos. Aparecem na aba "Divulgação" do portal do colaborador, com botões de copiar/compartilhar.'),
+    assetsBox,
+    h('div', { class: 'btn-row' }, addAsset, saveAssets));
+
   wrap.replaceChildren(
     h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Gestão de Indicações'),
       h('p', { class: 'muted' }, 'Comissões em dinheiro, verificação pela API e pagamentos manuais.'))),
-    cfgPanel, adjustPanel, payoutsPanel, clientsPanel);
+    cfgPanel, adjustPanel, marketingPanel, payoutsPanel, clientsPanel);
   return wrap;
 }
 

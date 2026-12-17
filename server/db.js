@@ -248,6 +248,9 @@ export const DEFAULT_SETTINGS = {
   playstore_url: '', // link do app na Google Play (botão "Baixar")
   appstore_url: '',  // link do app na App Store (Apple)
   app_notice: '',  // aviso/promoção exibido no topo do app (vazio = some)
+  // Materiais de divulgação mostrados ao colaborador. Cada item:
+  // { type:'image'|'video'|'text', title, url } (para 'text', o conteúdo vai em `url`).
+  marketing_assets: [],
 };
 export const appSettings = () => ({ ...DEFAULT_SETTINGS, ...(getSetting('app', {}) || {}) });
 

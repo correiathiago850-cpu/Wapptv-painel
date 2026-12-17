@@ -25,6 +25,7 @@ const PIX_TYPES = [['cpf_cnpj', 'CPF/CNPJ'], ['email', 'E-mail'], ['phone', 'Tel
 const COMM_STATUS = { pending: ['Aguardando validação', 'expiring'], valid: ['Aprovada', 'active'], redeemed: ['Resgatada', 'active'], invalid: ['Recusada', 'expired'], paid: ['Paga', 'active'] };
 
 const wrap = (...kids) => h('div', { style: 'max-width:620px;margin:0 auto;padding:16px' }, ...kids);
+let ACTIVE_TAB = 'painel'; // aba atual do painel do colaborador
 
 // Banner ilustrado do topo (celular com a plataforma de streaming + tags dos apps + 💰).
 const BANNER_TAG = (dot, name) => `<span style="display:inline-flex;align-items:center;gap:5px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);color:#fff;font-size:.68rem;font-weight:700;padding:3px 8px;border-radius:7px"><i style="width:7px;height:7px;border-radius:50%;background:${dot};display:inline-block"></i>${name}</span>`;
@@ -130,6 +131,15 @@ function renderDashboard(me) {
       stat('Recusadas', String(b.rejectedCount)), stat('Já recebido', brl(b.paidCents)), stat('Em análise', brl(b.reservedCents))),
     h('p', { class: 'muted', style: 'font-size:.85rem' }, `Comissão de ${brl(me.commissionTiers.base)} a ${brl(me.commissionTiers.m12)} por compra (conforme o plano) · saque mínimo ${brl(me.minPayoutCents)}.`));
 
+  // ----- Tabela de comissões por plano -----
+  const t = me.commissionTiers;
+  const tierRow = (nome, val) => h('div', { class: 'row', style: 'justify-content:space-between' }, h('span', {}, nome), h('strong', { class: 'num' }, brl(val)));
+  const comissao = h('section', { class: 'panel panel-pad form-grid' },
+    h('h2', {}, 'Quanto você ganha por plano'),
+    h('p', { class: 'muted', style: 'font-size:.85rem' }, 'Comissão para cada compra válida feita com o seu código, conforme a duração do plano:'),
+    h('div', { class: 'rows' }, tierRow('Plano de 1 mês', t.base), tierRow('Plano de 3 meses', t.m3), tierRow('Plano de 6 meses', t.m6), tierRow('Plano de 1 ano', t.m12)),
+    h('p', { class: 'muted', style: 'font-size:.82rem' }, `Quem usa seu código ganha ${me.discountPercent}% de desconto. Saque mínimo em dinheiro: ${brl(me.minPayoutCents)}.`));
+
   const codigo = h('section', { class: 'panel panel-pad form-grid' },
     h('h2', {}, 'Seu código de indicação'),
     h('div', { class: 'ref-code' },
@@ -149,6 +159,17 @@ function renderDashboard(me) {
       h('button', { class: 'btn btn-sm', onclick: () => openPixKey() }, icon('key', 16), me.pixKey ? 'Alterar' : 'Cadastrar')),
     me.hasAccess ? h('p', { class: 'muted', style: 'font-size:.84rem' }, 'Você já tem um acesso — novas trocas por acesso somam dias nele.') : null);
 
+  // ----- Meu acesso (quando o colaborador já trocou saldo por acesso) -----
+  const meuAcesso = me.hasAccess ? h('section', { class: 'panel panel-pad form-grid' },
+    h('h2', {}, 'Meu acesso'),
+    (me.access && me.access.username)
+      ? h('div', { style: 'background:rgba(34,197,94,.1);border:1px solid var(--line);border-radius:12px;padding:12px' },
+        h('div', { class: 'muted', style: 'font-size:.8rem' }, 'Usuário'),
+        h('strong', { style: 'font-size:1.1rem' }, me.access.username),
+        me.access.expDate ? h('div', { class: 'muted', style: 'font-size:.82rem;margin-top:6px' }, `Vence em ${me.access.expDate.split('-').reverse().join('/')}`) : null)
+      : h('p', { class: 'muted' }, 'Seu acesso foi criado e está sincronizando com o fornecedor. Atualize em instantes para ver o usuário.'),
+    h('p', { class: 'muted', style: 'font-size:.82rem' }, 'A senha aparece só no momento em que o acesso é criado, por segurança. Os e-mails de boas-vindas, vencimento e renovação chegam automaticamente no seu e-mail cadastrado. Para somar dias, use "Trocar por acesso".')) : null;
+
   const histRows = me.history.length
     ? h('div', { class: 'rows' }, me.history.map((it) => {
       const [label, cls] = COMM_STATUS[it.status] || [it.status, ''];
@@ -167,7 +188,52 @@ function renderDashboard(me) {
       h('li', {}, `Após a compra confirmada, você ganha a comissão (${brl(me.commissionTiers.base)} a ${brl(me.commissionTiers.m12)}, conforme o plano).`),
       h('li', {}, `Junte ${brl(me.minPayoutCents)} e receba via Pix — ou troque seu saldo por um acesso do streaming.`)));
 
-  root.replaceChildren(wrap(header, resumo, codigo, resgate, historico, como));
+  // ----- Aba Divulgação: textos prontos, link/código e materiais do painel -----
+  const copyBtn = (text, label) => h('button', { class: 'btn btn-sm', onclick: () => copyText(text) }, icon('copy', 15), label || 'Copiar');
+  const waBtn = (text, label) => h('a', { class: 'btn btn-primary btn-sm', href: `https://wa.me/?text=${encodeURIComponent(text)}`, target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', 16), label || 'Enviar');
+  const templates = [
+    `📺 Assine a Wapp TV com o meu código ${me.code} e ganhe ${me.discountPercent}% de desconto! Filmes, séries, canais ao vivo e esportes num app só. ${link}`,
+    `Cansou de pagar vários streamings? 😱 Na Wapp TV tem tudo num lugar só. Use meu código ${me.code} e ganhe ${me.discountPercent}% OFF: ${link}`,
+    `Netflix, Prime Vídeo, HBO, Globoplay, canais ao vivo e futebol — tudo junto na Wapp TV! 🔥 Código ${me.code} = ${me.discountPercent}% de desconto. ${link}`,
+  ];
+  const linkSec = h('section', { class: 'panel panel-pad form-grid' },
+    h('h2', {}, 'Seu link e código'),
+    h('div', { class: 'ref-code' },
+      h('div', { class: 'ref-code-box' }, h('span', { class: 'muted' }, 'Código'), h('code', { class: 'ref-code-val' }, me.code)),
+      copyBtn(me.code, 'Copiar')),
+    h('div', { class: 'btn-row' }, waBtn(templates[0], 'Compartilhar'), h('button', { class: 'btn btn-sm', onclick: () => copyText(link) }, icon('copy', 16), 'Copiar link')),
+    h('p', { class: 'muted', style: 'font-size:.82rem' }, 'O link leva direto ao site, já com o seu código aplicado e o desconto do cliente.'));
+  const templatesSec = h('section', { class: 'panel panel-pad form-grid' },
+    h('h2', {}, 'Mensagens prontas'),
+    h('p', { class: 'muted', style: 'font-size:.85rem' }, 'Copie e cole no WhatsApp, status ou grupos.'),
+    ...templates.map((tpl) => h('div', { class: 'panel panel-pad', style: 'display:flex;flex-direction:column;gap:10px' },
+      h('div', { style: 'font-size:.9rem;line-height:1.5' }, tpl),
+      h('div', { class: 'btn-row' }, waBtn(tpl), copyBtn(tpl, 'Copiar texto')))));
+  const assetCard = (a) => {
+    if (a.type === 'image') return h('div', { class: 'panel panel-pad', style: 'display:flex;flex-direction:column;gap:10px' },
+      h('strong', {}, a.title || 'Banner'),
+      h('img', { src: a.url, alt: a.title || 'Banner', loading: 'lazy', style: 'width:100%;border-radius:10px;border:1px solid var(--line)' }),
+      h('div', { class: 'btn-row' }, h('a', { class: 'btn btn-sm', href: a.url, target: '_blank', rel: 'noopener noreferrer' }, icon('eye', 15), 'Abrir'), copyBtn(a.url, 'Copiar link')));
+    if (a.type === 'video') return h('div', { class: 'row', style: 'justify-content:space-between' },
+      h('div', { class: 'who' }, h('strong', {}, a.title || 'Vídeo'), h('span', { class: 'muted', style: 'font-size:.82rem' }, 'Vídeo para divulgar')),
+      h('div', { class: 'btn-row' }, h('a', { class: 'btn btn-sm', href: a.url, target: '_blank', rel: 'noopener noreferrer' }, icon('tv', 15), 'Assistir'), copyBtn(a.url, 'Copiar link')));
+    return h('div', { class: 'panel panel-pad', style: 'display:flex;flex-direction:column;gap:10px' },
+      h('strong', {}, a.title || 'Texto'),
+      h('div', { style: 'font-size:.9rem;line-height:1.5' }, a.url),
+      h('div', { class: 'btn-row' }, waBtn(a.url), copyBtn(a.url, 'Copiar')));
+  };
+  const assets = me.marketing || [];
+  const materiaisSec = h('section', { class: 'panel panel-pad form-grid' },
+    h('h2', {}, 'Banners e vídeos'),
+    assets.length ? h('div', { class: 'form-grid' }, ...assets.map(assetCard)) : empty('Ainda não há banners ou vídeos. O administrador adiciona no painel.'));
+  const divulgacao = h('div', { class: 'form-grid' }, linkSec, templatesSec, materiaisSec);
+
+  // ----- Abas -----
+  const tabBtn = (id, label, ic) => h('button', { class: 'btn btn-block' + (ACTIVE_TAB === id ? ' btn-primary' : ''), style: 'flex:1', onclick: () => { ACTIVE_TAB = id; renderDashboard(me); } }, icon(ic, 16), label);
+  const tabbar = h('div', { style: 'display:flex;gap:8px;margin-bottom:14px' }, tabBtn('painel', 'Painel', 'wallet'), tabBtn('divulgacao', 'Divulgação', 'zap'));
+
+  const painel = h('div', { class: 'form-grid' }, resumo, comissao, codigo, resgate, meuAcesso, historico, como);
+  root.replaceChildren(wrap(header, tabbar, ACTIVE_TAB === 'divulgacao' ? divulgacao : painel));
 
   // ----- Modais -----
   function openPixKey(then) {
