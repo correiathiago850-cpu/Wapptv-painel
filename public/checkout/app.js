@@ -86,23 +86,36 @@ const REF_APPS = [
   { name: 'Disney+', dot: '#113ccf' },
 ];
 
-// TV (paisagem) + celular na frente, ambos mostrando o app — "assista onde quiser".
-const TVPHONE_SVG = `<svg viewBox="0 0 200 150" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;display:block;filter:drop-shadow(0 12px 20px rgba(0,0,0,.4))">
+// Smart TV widescreen (com pé e base) + celular na frente, ambos mostrando o app.
+const TVPHONE_SVG = `<svg viewBox="0 0 210 164" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;display:block;overflow:visible">
 <defs>
-<linearGradient id="tvf" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4338ca"/><stop offset="55%" stop-color="#9333ea"/><stop offset="1" stop-color="#db2777"/></linearGradient>
-<linearGradient id="tt1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e11d48"/><stop offset="1" stop-color="#fb923c"/></linearGradient>
-<linearGradient id="tt2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0891b2"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
-<linearGradient id="tt3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6d28d9"/><stop offset="1" stop-color="#ec4899"/></linearGradient>
-<linearGradient id="tt4" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#047857"/><stop offset="1" stop-color="#34d399"/></linearGradient>
-<linearGradient id="tt5" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b45309"/><stop offset="1" stop-color="#facc15"/></linearGradient>
+<linearGradient id="tvFrame" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a3a5c"/><stop offset="1" stop-color="#0a1120"/></linearGradient>
+<linearGradient id="tvScr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0e1c38"/><stop offset="1" stop-color="#0a1322"/></linearGradient>
+<linearGradient id="tvHero" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4338ca"/><stop offset="55%" stop-color="#9333ea"/><stop offset="1" stop-color="#db2777"/></linearGradient>
+<linearGradient id="tA" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e11d48"/><stop offset="1" stop-color="#fb923c"/></linearGradient>
+<linearGradient id="tB" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0891b2"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
+<linearGradient id="tC" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6d28d9"/><stop offset="1" stop-color="#ec4899"/></linearGradient>
+<linearGradient id="tD" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#047857"/><stop offset="1" stop-color="#34d399"/></linearGradient>
+<linearGradient id="tE" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b45309"/><stop offset="1" stop-color="#facc15"/></linearGradient>
+<radialGradient id="tvGlow" cx="0.5" cy="0.42" r="0.62"><stop offset="0" stop-color="#22c55e" stop-opacity=".45"/><stop offset="1" stop-color="#22c55e" stop-opacity="0"/></radialGradient>
 </defs>
-<rect x="56" y="86" width="20" height="12" fill="#243452"/><rect x="40" y="96" width="52" height="5" rx="2.5" fill="#2c3c58"/>
-<rect x="40" y="6" width="156" height="82" rx="7" fill="#05070e" stroke="#2c3c58" stroke-width="2"/>
-<rect x="46" y="11" width="144" height="72" rx="4" fill="#0a1322"/>
-<text x="52" y="24" font-family="Arial,Helvetica,sans-serif" font-size="8" font-weight="800" fill="#fff">wapp<tspan fill="#22c55e"> tv</tspan></text>
-<rect x="52" y="30" width="80" height="24" rx="4" fill="url(#tvf)"/><circle cx="62" cy="46" r="5" fill="#fff" fill-opacity=".9"/><path d="M60 43.5l4 2.5-4 2.5z" fill="#0b1324"/><rect x="140" y="30" width="44" height="11" rx="3" fill="url(#tt1)"/><rect x="140" y="43" width="44" height="11" rx="3" fill="url(#tt2)"/>
-<rect x="52" y="60" width="24" height="18" rx="3" fill="url(#tt3)"/><rect x="80" y="60" width="24" height="18" rx="3" fill="url(#tt4)"/><rect x="108" y="60" width="24" height="18" rx="3" fill="url(#tt5)"/><rect x="136" y="60" width="24" height="18" rx="3" fill="url(#tt1)"/><rect x="164" y="60" width="20" height="18" rx="3" fill="url(#tt2)"/>
-<g transform="rotate(-9 26 104)"><rect x="6" y="56" width="42" height="86" rx="9" fill="#070d18" stroke="#2c3c58" stroke-width="1.6"/><rect x="10" y="60" width="34" height="78" rx="6" fill="#0a1322"/><rect x="10" y="60" width="34" height="20" rx="6" fill="#22c55e"/><text x="15" y="73" font-family="Arial,Helvetica,sans-serif" font-size="6.5" font-weight="800" fill="#05140d">wapp tv</text><rect x="14" y="86" width="12" height="16" rx="2.5" fill="url(#tt1)"/><rect x="28" y="86" width="12" height="16" rx="2.5" fill="url(#tt2)"/><rect x="14" y="106" width="12" height="16" rx="2.5" fill="url(#tt3)"/><rect x="28" y="106" width="12" height="16" rx="2.5" fill="url(#tt4)"/></g>
+<ellipse cx="120" cy="54" rx="92" ry="64" fill="url(#tvGlow)"/>
+<!-- pé e base da TV -->
+<rect x="112" y="100" width="12" height="13" fill="#18233c"/>
+<path d="M94 122h48l-7-10H101z" fill="#18233c"/>
+<rect x="88" y="120" width="60" height="6" rx="3" fill="#24324f"/>
+<!-- corpo da TV -->
+<rect x="44" y="4" width="152" height="100" rx="9" fill="url(#tvFrame)"/>
+<rect x="48" y="8" width="144" height="92" rx="6" fill="#060b16"/>
+<rect x="52" y="12" width="136" height="84" rx="4" fill="url(#tvScr)"/>
+<!-- conteúdo da tela -->
+<text x="59" y="26" font-family="Arial,Helvetica,sans-serif" font-size="8.5" font-weight="800" fill="#fff">wapp<tspan fill="#22c55e"> tv</tspan></text>
+<g transform="translate(150,19)"><circle cx="4" cy="3.6" r="3" fill="#ef4444"/><text x="10" y="6" font-family="Arial,Helvetica,sans-serif" font-size="6" font-weight="800" fill="#fff">AO VIVO</text></g>
+<rect x="59" y="32" width="86" height="30" rx="5" fill="url(#tvHero)"/><circle cx="74" cy="47" r="7" fill="#fff" fill-opacity=".92"/><path d="M71.5 43.5l5.5 3.5-5.5 3.5z" fill="#1a1035"/>
+<rect x="151" y="32" width="30" height="14" rx="3" fill="url(#tA)"/><rect x="151" y="48" width="30" height="14" rx="3" fill="url(#tB)"/>
+<rect x="59" y="68" width="22" height="22" rx="3.5" fill="url(#tC)"/><rect x="85" y="68" width="22" height="22" rx="3.5" fill="url(#tD)"/><rect x="111" y="68" width="22" height="22" rx="3.5" fill="url(#tE)"/><rect x="137" y="68" width="22" height="22" rx="3.5" fill="url(#tA)"/><rect x="163" y="68" width="18" height="22" rx="3.5" fill="url(#tB)"/>
+<!-- celular na frente -->
+<g transform="rotate(-8 28 118)"><rect x="4" y="64" width="46" height="94" rx="10" fill="#060c18" stroke="#2c3c58" stroke-width="1.6"/><rect x="8" y="68" width="38" height="86" rx="7" fill="url(#tvScr)"/><rect x="8" y="68" width="38" height="22" rx="7" fill="#22c55e"/><text x="13" y="82" font-family="Arial,Helvetica,sans-serif" font-size="7" font-weight="800" fill="#05140d">wapp tv</text><rect x="12" y="95" width="30" height="18" rx="3.5" fill="url(#tvHero)"/><circle cx="20" cy="104" r="4" fill="#fff" fill-opacity=".92"/><path d="M18.5 101.8l3 2.2-3 2.2z" fill="#1a1035"/><rect x="12" y="117" width="13" height="16" rx="3" fill="url(#tA)"/><rect x="29" y="117" width="13" height="16" rx="3" fill="url(#tB)"/><rect x="12" y="137" width="13" height="14" rx="3" fill="url(#tC)"/><rect x="29" y="137" width="13" height="14" rx="3" fill="url(#tD)"/></g>
 </svg>`;
 
 // Card "gift" com as cores do app: título + apps de referência + celular de lado.
@@ -128,18 +141,21 @@ function heroStrip(plan, opts = {}) {
 // Ícone de qualidade (barrinhas) para a tag "Qualidade".
 const HD = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="14" width="3.4" height="6" rx="1"/><rect x="10.3" y="9" width="3.4" height="11" rx="1"/><rect x="17.6" y="4" width="3.4" height="16" rx="1"/></svg>';
 
-// Banner do TOPO da lista de planos: tags (categorias + streamings) + TV e celular com o app.
+// Banner do TOPO da lista de planos: categorias no texto + TV/celular com as tags
+// dos streamings AO LADO da mídia (igual você pediu).
 function plansHero() {
   const chip = (ic, t) => `<span class="hero-chip">${ic}<span>${t}</span></span>`;
   const appv = (a) => `<span class="hero-appv"><i style="background:${a.dot}"></i>${a.name}</span>`;
-  return el('div', { class: 'hero-strip', html: `
-    <div class="hero-left">
+  return el('div', { class: 'hero-plans', html: `
+    <div class="hp-top">
       <div class="hero-eyebrow">${CHECK} Tudo em um só lugar</div>
       <div class="hero-title">Assista onde quiser</div>
       <div class="hero-chips">${chip(TV, 'Canais ao vivo')}${chip(PLAY_SM, 'Filmes e séries')}${chip(BALL_SM, 'Esportes')}${chip(HD, 'Qualidade')}</div>
-      <div class="hero-apps" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">${REF_APPS.map(appv).join('')}</div>
     </div>
-    <div class="hero-media">${TVPHONE_SVG}</div>` });
+    <div class="hp-show">
+      <div class="hero-media">${TVPHONE_SVG}</div>
+      <div class="hero-apps-col"><span class="al">Streamings</span>${REF_APPS.map(appv).join('')}</div>
+    </div>` });
 }
 
 // Guarda o PIX em andamento para sobreviver a um recarregamento da página.

@@ -87,6 +87,19 @@
   .hero-phone svg{display:block;width:118px;height:auto;transform:rotate(-7deg);filter:drop-shadow(0 12px 22px rgba(0,0,0,.4))}
   .hero-media{flex:none;width:166px;position:relative;z-index:1}
   @media (max-width:480px){.hero-media{width:138px}}
+  /* banner do topo dos planos: texto em cima, TV/celular + tags dos streamings embaixo */
+  .hero-plans{position:relative;overflow:hidden;color:#fff;border-radius:18px;padding:18px;
+    background:radial-gradient(120% 90% at 85% 10%,rgba(34,197,94,.35),transparent 60%),linear-gradient(135deg,#08160d,#103a22 48%,#1f9d52);
+    border:1px solid rgba(34,197,94,.35);box-shadow:0 14px 34px rgba(8,20,12,.4),inset 0 1px 0 rgba(255,255,255,.08)}
+  .hero-plans::after{content:"";position:absolute;right:-50px;top:-50px;width:190px;height:190px;border-radius:50%;background:rgba(255,255,255,.05)}
+  .hero-plans .hp-top{position:relative;z-index:1}
+  .hero-plans .hero-title{font-size:1.5rem;margin-top:9px}
+  .hero-plans .hp-show{position:relative;z-index:1;display:flex;align-items:center;gap:12px;margin-top:14px}
+  .hero-plans .hero-media{flex:1;width:auto;max-width:210px}
+  .hero-plans .hero-apps-col{flex:none}
+  .hero-plans .hero-apps-col .al{color:#bff0cf}
+  .hero-plans .hero-appv{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.22);font-size:.72rem;padding:5px 9px}
+  @media (max-width:420px){.hero-plans .hero-title{font-size:1.28rem}.hero-plans .hero-appv{font-size:.66rem;padding:4px 8px}.hero-plans .hp-show{gap:8px}}
   @media (max-width:480px){.hero-phone,.hero-phone svg{width:84px}.hero-title{font-size:1.1rem}.hero-strip{padding:13px;gap:9px}}
   .panel{background:var(--card);border:1.5px solid var(--line);border-radius:var(--radius);padding:20px;display:flex;flex-direction:column;gap:14px}
   .panel h4{font-size:1.05rem}
