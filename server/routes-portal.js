@@ -12,7 +12,7 @@ import { createSession, destroySession, destroySessionsOf, sessionCookie, loginA
 import { seal, open } from './crypto-box.js';
 import { fail, situation, daysLeft, str, wa, nowIso, log } from './util.js';
 import { mpConfig, createPreference, createPixPayment, createCardPayment, getPayment } from './mercadopago.js';
-import { createOrder, fulfillOrder, orderByRef, orderPublic, fulfillFreeTrial, freeTrialBlocked } from './checkout.js';
+import { createOrder, fulfillOrder, orderByRef, orderPublic, fulfillFreeTrial, freeTrialBlocked, existingTrialCredentials } from './checkout.js';
 import { refConfig, balance, clientHistory, clientPayouts, getPixKeyMasked, setPixKey, requestPixPayout, requestDaysPayout, daySwapOptions } from './referrals.js';
 
 // Confirmação do pagamento em SEGUNDO PLANO: a tela do checkout consulta o pedido
@@ -49,7 +49,7 @@ function confirmOrderBg(ref, pid) {
 const pubSettings = () => {
   const s = appSettings();
   // createUrl (link de pagamento/assinatura) é público: o app já o expõe em /app-config.json.
-  return { companyName: s.company_name, supportWhatsapp: s.support_whatsapp, supportHours: s.support_hours, whatsappMessage: s.whatsapp_message, allowPasswordChange: s.allow_client_password_change, allowPackageChange: s.allow_client_package_change, faq: s.faq, createUrl: s.renew_url || '', renewUrl: s.renovar_url || s.renew_url || '' };
+  return { companyName: s.company_name, supportWhatsapp: s.support_whatsapp, supportHours: s.support_hours, whatsappMessage: s.whatsapp_message, allowPasswordChange: s.allow_client_password_change, allowPackageChange: s.allow_client_package_change, faq: s.faq, createUrl: s.renew_url || '', renewUrl: s.renovar_url || s.renew_url || '', playstoreUrl: s.playstore_url || '', appstoreUrl: s.appstore_url || '' };
 };
 const profileOf = (id) => one('SELECT name, email FROM profiles WHERE line_id = ?', id) || {};
 function customerView(l) {
@@ -375,7 +375,15 @@ export const portalRoutes = {
     if (!plan) fail(400, 'Plano indisponível.');
     if (!plan.is_test || (plan.price_cents || 0) > 0) fail(400, 'Este plano não é um teste grátis.');
     if (!str(b.name, 120) || !str(b.email, 160)) fail(400, 'Preencha seu nome e e-mail para liberar o teste.');
-    if (freeTrialBlocked(ctx.ip)) fail(409, 'Este dispositivo já usou o teste grátis. Para continuar assistindo, é só escolher um plano. 😊');
+    if (freeTrialBlocked(ctx.ip)) {
+      // Já tem um teste neste dispositivo: em vez de barrar, mostra os dados dele.
+      const prev = existingTrialCredentials(ctx.ip);
+      if (prev && prev.username) {
+        return { paid: true, type: 'trial', existing: true, freeTrial: true, credentials: prev,
+          note: 'Você já tem um teste ativo neste dispositivo. Aqui estão seus dados de acesso. Para continuar assistindo depois do teste, é só escolher um plano. 😊' };
+      }
+      fail(409, 'Este dispositivo já usou o teste grátis. Para continuar assistindo, é só escolher um plano. 😊');
+    }
     const order = createOrder({ type: 'new', plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp }, ref: b.ref });
     const done = await fulfillFreeTrial(order, ctx.ip);
     const pub = orderPublic(done);

@@ -113,6 +113,8 @@ export async function renderAppConfig() {
   const renewUrl2 = h('input', { class: 'input', type: 'url', value: s.renovar_url || '', maxlength: 500, placeholder: 'https://seusite.com.br/renovar' });
   const portalLink = h('input', { class: 'input', type: 'url', value: s.site_url || '', maxlength: 500, placeholder: 'https://seupainel.com.br/area-cliente/' });
   const siteApp = h('input', { class: 'input', type: 'url', value: s.app_site_url || '', maxlength: 500, placeholder: 'https://seusite.com.br' });
+  const playUrl = h('input', { class: 'input', type: 'url', value: s.playstore_url || '', maxlength: 500, placeholder: 'https://play.google.com/store/apps/...' });
+  const appleUrl = h('input', { class: 'input', type: 'url', value: s.appstore_url || '', maxlength: 500, placeholder: 'https://apps.apple.com/...' });
   const cfgUrl = `${location.origin}/app-config.json`;
 
   const save = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Salvar');
@@ -128,7 +130,9 @@ export async function renderAppConfig() {
         field('s-createurl', 'Botão "Criar conta / Assinar" (novo cliente)', createUrl, 'Abre quando o cliente toca em "Criar conta". Use o link da sua página de assinatura.'),
         field('s-renewurl', 'Botão "Renovar conta" (cliente atual)', renewUrl2, 'Abre quando o cliente toca em "Renovar". Destino DIFERENTE do "Assinar". Se deixar vazio, usa o link de Assinar.'),
         field('s-portal', 'Link da área do cliente (portal)', portalLink, 'Usado no botão "Alterar senha no portal" e nas mensagens.'),
-        field('s-siteapp', 'Botão "Nosso site"', siteApp, 'Abre nas Configurações do app, em "Nosso site".')),
+        field('s-siteapp', 'Botão "Nosso site"', siteApp, 'Abre nas Configurações do app, em "Nosso site".'),
+        field('s-play', 'Link do app na Google Play', playUrl, 'Usado nos botões "Baixar na Play Store" (no checkout e na tela de acesso). Vazio = mostra "ainda não disponível".'),
+        field('s-apple', 'Link do app na App Store (Apple)', appleUrl, 'Usado nos botões "Baixar na App Store". Vazio = mostra "ainda não disponível".')),
       h('p', { class: 'muted' }, 'O botão "Ajuda" do app usa o WhatsApp do suporte (configurado em "Portal do cliente").')),
     h('div', { class: 'form-actions' }, save));
   form.addEventListener('submit', async (e) => {
@@ -137,6 +141,7 @@ export async function renderAppConfig() {
       await put('/settings', {
         server_url: server.value.trim(), server_url_backup: serverBackup.value.trim(),
         renew_url: createUrl.value.trim(), renovar_url: renewUrl2.value.trim(), site_url: portalLink.value.trim(), app_site_url: siteApp.value.trim(),
+        playstore_url: playUrl.value.trim(), appstore_url: appleUrl.value.trim(),
       });
       toast('Aplicativo Wapp TV salvo.');
     } catch (ex) { toast(ex.message, 'err'); } finally { save.disabled = false; }

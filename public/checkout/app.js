@@ -148,31 +148,50 @@ function savePixPending(r) { try { sessionStorage.setItem(PIX_PENDING, JSON.stri
 function clearPixPending() { try { sessionStorage.removeItem(PIX_PENDING); } catch { /* ignora */ } }
 function getPixPending() { try { return JSON.parse(sessionStorage.getItem(PIX_PENDING) || 'null'); } catch { return null; } }
 
-// Guarda a TELA DE ACESSO (após o pagamento) para não sumir ao recarregar ou sair.
+// Guarda a TELA DE ACESSO. Usa sessionStorage: sobrevive a recarregar a página,
+// mas some quando o cliente FECHA a aba (como pedido).
 const ACCESS_DONE = 'wapptv_acesso_liberado';
-function saveAccess(d) { try { localStorage.setItem(ACCESS_DONE, JSON.stringify({ credentials: d.credentials || {}, type: d.type || '', ref: d.ref || '', at: Date.now() })); } catch { /* ignora */ } }
-function clearAccess() { try { localStorage.removeItem(ACCESS_DONE); } catch { /* ignora */ } }
-function getAccess() { try { const a = JSON.parse(localStorage.getItem(ACCESS_DONE) || 'null'); if (a && a.at && (Date.now() - a.at) < 7 * 864e5) return a; } catch { /* ignora */ } return null; }
+function saveAccess(d) { try { sessionStorage.setItem(ACCESS_DONE, JSON.stringify({ credentials: d.credentials || {}, type: d.type || '', ref: d.ref || '', at: Date.now() })); } catch { /* ignora */ } }
+function clearAccess() { try { sessionStorage.removeItem(ACCESS_DONE); } catch { /* ignora */ } }
+function getAccess() { try { return JSON.parse(sessionStorage.getItem(ACCESS_DONE) || 'null'); } catch { /* ignora */ } return null; }
+
+// Ícones das lojas (genéricos — não são os selos oficiais, por direito de marca).
+const IC_PLAY = '<svg width="20" height="20" viewBox="0 0 24 24" fill="#22c55e"><path d="M4 3l14 9-14 9z"/></svg>';
+const IC_APPLE = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="M8 11l4 4 4-4"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg>';
+
+// Botão de loja: abre o link se houver; se não, mostra "ainda não disponível".
+function storeBtn(sub, label, iconHtml, url, msgEl) {
+  const inner = `<span style="display:flex;align-items:center;gap:9px;justify-content:center">${iconHtml}<span style="text-align:left;line-height:1.15"><small style="display:block;font-size:.62rem;opacity:.75;font-weight:500">${sub}</small><b style="font-size:.92rem">${label}</b></span></span>`;
+  const a = el('a', { class: 'btn', style: 'flex:1;min-width:0;background:var(--bg-2);border:1.5px solid var(--line);color:var(--ink);padding:10px', html: inner });
+  if (url) { a.href = url; a.target = '_blank'; a.rel = 'noopener'; }
+  else a.addEventListener('click', (e) => { e.preventDefault(); if (msgEl) msgEl.style.display = 'flex'; });
+  return a;
+}
 
 // Tela de ACESSO LIBERADO (nível superior, para também restaurar ao recarregar).
-function renderSuccess(d) {
+async function renderSuccess(d) {
   saveAccess(d);
   clearPixPending();
   setDemoBanner(false);
   const c = d.credentials || {};
-  const row = (label, val) => el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px dashed #cfe7da' },
-    el('span', { style: 'color:#5c6b64;font-size:.85rem' }, label),
-    el('b', { style: 'font-size:1.05rem;word-break:break-all' }, val || '—'));
+  const pub = await getPublic();
+  const row = (label, val) => el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-top:1px dashed var(--line)' },
+    el('span', { style: 'color:var(--muted);font-size:.85rem' }, label),
+    el('b', { style: 'font-size:1.1rem;word-break:break-all;color:var(--ink)' }, val || '—'));
+  const storeMsg = el('p', { class: 'trust', style: 'justify-content:center;font-size:.82rem;color:#9fb0cc;margin-top:8px;display:none' }, '📲 Este app ainda não está disponível. Em breve!');
+  const stores = el('div', { style: 'display:flex;gap:10px;margin-top:10px' },
+    storeBtn('Baixar no', 'Google Play', IC_PLAY, pub.playstoreUrl, storeMsg),
+    storeBtn('Baixar na', 'App Store', IC_APPLE, pub.appstoreUrl, storeMsg));
   view.replaceChildren(el('div', { class: 'co' },
     el('div', { class: 'panel', style: 'text-align:center' },
       el('div', { style: 'font-size:2.4rem;line-height:1' }, '🎉'),
       el('h4', { style: 'margin-top:8px' }, d.type === 'trial' ? 'Teste grátis liberado! 🎉' : (d.type === 'new' ? 'Assinatura confirmada!' : (d.type === 'renew' ? 'Renovação confirmada!' : 'Acesso liberado!'))),
-      el('p', { class: 'trust', style: 'justify-content:center' }, c.username ? 'Sua conta está pronta. Guarde seus dados de acesso:' : 'Seu acesso foi liberado com sucesso.'),
-      c.username ? el('div', { style: 'text-align:left;background:#f0f7f3;border:1px solid #cfe7da;border-radius:12px;padding:12px;margin:12px 0' }, row('Usuário', c.username), row('Senha', c.password)) : null,
+      el('p', { class: 'trust', style: 'justify-content:center' }, c.username ? (d.note || 'Sua conta está pronta. Guarde seus dados de acesso:') : 'Seu acesso foi liberado com sucesso.'),
+      c.username ? el('div', { style: 'text-align:left;background:var(--bg-2);border:1px solid var(--line);border-radius:12px;padding:12px;margin:12px 0' }, row('Usuário', c.username), row('Senha', c.password)) : null,
       c.username ? el('p', { class: 'trust', style: 'justify-content:center;font-size:.82rem;color:#9fb0cc' }, 'No portal, entre com o usuário e a senha acima.') : null,
-      el('p', { class: 'trust', style: 'justify-content:center;font-size:.8rem;color:#9fb0cc' }, '📌 Esta tela fica salva aqui — pode recarregar sem medo de perder seus dados.'),
-      el('a', { class: 'btn btn-green btn-block', href: '/area-cliente/', target: '_blank', rel: 'noopener', style: 'margin-top:4px' }, 'Entrar no portal (abre em nova aba)'),
-      el('button', { class: 'back', style: 'margin-top:12px', onclick: () => { clearAccess(); loadPlans(); } }, 'Concluir'))));
+      el('p', { class: 'trust', style: 'justify-content:center;font-size:.8rem;color:#9fb0cc' }, '📌 Esta tela fica salva aqui — pode recarregar sem perder seus dados. Ela some quando você fechar a aba.'),
+      el('a', { class: 'btn btn-green btn-block', href: '/area-cliente/', target: '_blank', rel: 'noopener', style: 'margin-top:4px' }, 'Abrir portal do cliente'),
+      stores, storeMsg)));
 }
 
 // Configurações públicas (nº de suporte, etc.), buscadas uma vez e guardadas.

@@ -276,6 +276,21 @@ export async function fulfillFreeTrial(order, ip) {
   }
 }
 
+// Dados de acesso do teste que este IP já criou (para mostrar em vez de barrar).
+export function existingTrialCredentials(ip) {
+  if (!ip) return null;
+  const ft = one('SELECT order_ref, username FROM free_trials WHERE ip=? ORDER BY id DESC LIMIT 1', String(ip));
+  if (!ft) return null;
+  if (ft.order_ref) {
+    const o = one('SELECT result FROM checkout_orders WHERE ref=?', ft.order_ref);
+    if (o && o.result) {
+      try { const r = JSON.parse(open(o.result) || '{}'); if (r.username) return { username: r.username, password: r.password || '' }; } catch { /* ignora */ }
+    }
+  }
+  if (ft.username) return { username: ft.username, password: '' };
+  return null;
+}
+
 export function orderPublic(order) {
   const paid = ['fulfilled', 'test_fulfilled'].includes(order.status);
   // Pagou, mas não gerou o acesso (ex.: fornecedor sem créditos, ou pacote não configurado).
