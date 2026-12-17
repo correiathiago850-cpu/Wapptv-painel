@@ -118,9 +118,12 @@ export async function fulfillOrder(order, payment) {
       syncLines({ force: true }).catch(() => {}); // em 2º plano: nao bloqueia a liberacao
     }
     recordPayment(order, order.line_id, payment, testMode);
+    // Mantém o plano atual do cliente salvo (para o Pix de renovação e a confirmação).
+    if (plan) { try { run('UPDATE profiles SET plan_id=?, updated_at=? WHERE line_id=?', plan.id, nowIso(), order.line_id); } catch { /* best-effort */ } }
     setOrder(order.id, { status: testMode ? 'test_fulfilled' : 'fulfilled', mp_payment_id: String(payment.id), mp_status: payment.status });
     const rline = cachedLines().find((x) => x.id === Number(order.line_id));
-    if (rline) sendActionEmail('renewed', rline, { email: order.payer_email }).catch(() => {}); // e-mail de renovação (2º plano)
+    // e-mail de renovação confirmada — agora mostrando o plano (2º plano).
+    if (rline) sendActionEmail('renewed', rline, { email: order.payer_email, planDays: plan?.days, planName: plan?.name }).catch(() => {});
     return orderByRef(order.ref);
   }
 
@@ -184,9 +187,9 @@ export async function fulfillOrder(order, payment) {
     const cred = { username: line.username || '(ver no painel)', password: line.password || '(ver no painel)' };
     syncLines({ force: true }).catch(() => {}); // em 2º plano: nao bloqueia a liberacao
     if (line.id) {
-      run(`INSERT INTO profiles(line_id, name, email, phone, updated_at) VALUES(?,?,?,?,?)
-           ON CONFLICT(line_id) DO UPDATE SET name=excluded.name, email=excluded.email, phone=excluded.phone, updated_at=excluded.updated_at`,
-        line.id, order.payer_name || null, order.payer_email || null, order.payer_whatsapp || null, nowIso());
+      run(`INSERT INTO profiles(line_id, name, email, phone, plan_id, updated_at) VALUES(?,?,?,?,?,?)
+           ON CONFLICT(line_id) DO UPDATE SET name=excluded.name, email=excluded.email, phone=excluded.phone, plan_id=excluded.plan_id, updated_at=excluded.updated_at`,
+        line.id, order.payer_name || null, order.payer_email || null, order.payer_whatsapp || null, plan.id, nowIso());
       recordPayment(order, line.id, payment, false);
     }
     setOrder(order.id, { status: 'fulfilled', line_id: line.id || null, mp_payment_id: String(payment.id), mp_status: payment.status, result: seal(JSON.stringify(cred)) });

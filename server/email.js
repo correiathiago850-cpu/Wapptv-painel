@@ -276,6 +276,7 @@ function fillVars(text, ctx) {
     .replace(/\{dias\}/gi, ctx.daysLeft != null ? String(ctx.daysLeft) : '')
     .replace(/\{validade\}/gi, ctx.validade || '')
     .replace(/\{restante\}/gi, ctx.daysLeft != null ? String(ctx.daysLeft) : '')
+    .replace(/\{plano\}/gi, ctx.planPhrase || '')
     .replace(/\{portal\}/gi, ctx.portalUrl || '')
     .replace(/\{renovar\}/gi, ctx.renewUrl || '');
 }
@@ -314,13 +315,17 @@ export async function sendStageEmail(stageKey, ctx) {
   };
   const isRenewed = stageKey === 'renewed';
   const wantCta = !isRenewed && full.renewUrl;
+  // Na confirmação de renovação, mostramos o plano do cliente no rodapé.
+  const footerNote = isRenewed
+    ? (full.planPhrase ? `Seu plano: ${full.planPhrase}` : (full.validade ? `Válido até ${full.validade}` : ''))
+    : (full.validade ? `Validade do seu plano: ${full.validade}` : '');
   const html = renderTemplate({
     title: stage.subject || stage.label,
     message: fillVars(stage.message, full),
     creds: null,
     ctaLabel: wantCta ? 'Renovar agora' : null,
     ctaUrl: wantCta ? full.renewUrl : null,
-    footerNote: full.validade ? `Validade do seu plano: ${full.validade}` : '',
+    footerNote,
   });
   return sendEmail(ctx.email, fillVars(stage.subject, full) || stage.label, html, fromForStage(stageKey, emCfg));
 }

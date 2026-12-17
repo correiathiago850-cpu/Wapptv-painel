@@ -182,6 +182,8 @@ try { db.exec("ALTER TABLE sale_plans ADD COLUMN image TEXT NOT NULL DEFAULT ''"
 try { db.exec('ALTER TABLE referral_commissions ADD COLUMN affiliate_id INTEGER'); } catch { /* já existe */ }
 try { db.exec('ALTER TABLE referral_payouts ADD COLUMN affiliate_id INTEGER'); } catch { /* já existe */ }
 try { db.exec('ALTER TABLE referral_ledger ADD COLUMN affiliate_id INTEGER'); } catch { /* já existe */ }
+// Guarda o plano que o cliente usa (para gerar o Pix de renovação no valor certo).
+try { db.exec('ALTER TABLE profiles ADD COLUMN plan_id INTEGER'); } catch { /* já existe */ }
 
 export const one = (sql, ...a) => db.prepare(sql).get(...a) ?? null;
 export const all = (sql, ...a) => db.prepare(sql).all(...a);
