@@ -71,9 +71,6 @@ function renderAuth(mode = 'login') {
   // Banner ilustrado: celular com a plataforma + tags dos streamings + símbolo de dinheiro.
   const banner = h('div', { style: 'margin-bottom:14px' });
   banner.innerHTML = BANNER_HTML;
-  // Aviso curto: quem já é cliente indica pelo portal do cliente.
-  const clientLink = h('a', { href: '/area-cliente/#/indique', class: 'muted', style: 'display:block;text-align:center;font-size:.82rem;margin-bottom:14px;text-decoration:none' },
-    '💡 Já é cliente? Indique pelo seu portal ›');
   const err = h('div', { class: 'coupon-msg err', style: 'display:none' });
 
   const u = h('input', { class: 'input', placeholder: 'Usuário', autocomplete: 'username' });
@@ -104,7 +101,7 @@ function renderAuth(mode = 'login') {
     h('div', { class: 'field' }, h('label', {}, 'Usuário'), u),
     h('div', { class: 'field' }, h('label', {}, 'Senha'), p),
     err, submit, toggle);
-  root.replaceChildren(wrap(title, banner, clientLink, panel));
+  root.replaceChildren(wrap(title, banner, panel));
 }
 
 // ---------- Painel do parceiro ----------
