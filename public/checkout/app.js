@@ -141,21 +141,23 @@ function heroStrip(plan, opts = {}) {
 // Ícone de qualidade (barrinhas) para a tag "Qualidade".
 const HD = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="14" width="3.4" height="6" rx="1"/><rect x="10.3" y="9" width="3.4" height="11" rx="1"/><rect x="17.6" y="4" width="3.4" height="16" rx="1"/></svg>';
 
-// Banner do TOPO da lista de planos: categorias no texto + TV/celular com as tags
-// dos streamings AO LADO da mídia (igual você pediu).
-function plansHero() {
-  const chip = (ic, t) => `<span class="hero-chip">${ic}<span>${t}</span></span>`;
-  const appv = (a) => `<span class="hero-appv"><i style="background:${a.dot}"></i>${a.name}</span>`;
-  return el('div', { class: 'hero-strip hero-plans', html: `
-    <div class="hero-left">
-      <div class="hero-eyebrow">${CHECK} Tudo em um só lugar</div>
-      <div class="hero-title">Assista onde quiser</div>
-      <div class="hero-chips">${chip(TV, 'Canais')}${chip(PLAY_SM, 'Filmes e séries')}${chip(BALL_SM, 'Esportes')}${chip(HD, 'Qualidade')}</div>
+// Vitrine DENTRO de cada plano: nome + "Completo", streamings inclusos, tags
+// e a TV + celular (grandes) mostrando a plataforma.
+function planShowcase(p) {
+  const appv = (a) => `<span class="ps-app"><i style="background:${a.dot}"></i>${a.name}</span>`;
+  const tag = (ic, t) => `<span class="ps-tag">${ic}<span>${t}</span></span>`;
+  return el('div', { class: 'plan-show', html: `
+    <div class="ps-head">
+      <span class="ps-name">${p.name}</span>
+      <span class="ps-complete">Completo</span>
+      ${p.badge ? `<span class="ps-badge">${p.badge}</span>` : ''}
     </div>
-    <div class="hero-right">
-      <div class="hero-apps-col"><span class="al">Streamings</span>${REF_APPS.map(appv).join('')}</div>
-      <div class="hero-media">${TVPHONE_SVG}</div>
-    </div>` });
+    <div class="ps-media">${TVPHONE_SVG}</div>
+    <div class="ps-block">
+      <span class="ps-lbl">Streamings inclusos</span>
+      <div class="ps-list">${REF_APPS.map(appv).join('')}</div>
+    </div>
+    <div class="ps-tags">${tag(TV, 'Canais')}${tag(PLAY_SM, 'Filmes e séries')}${tag(BALL_SM, 'Esportes')}</div>` });
 }
 
 // Guarda o PIX em andamento para sobreviver a um recarregamento da página.
@@ -321,15 +323,10 @@ function renderPlans(plans) {
   const grid = el('div', { class: 'grid' });
   for (const p of paid) {
     const feats = (p.features || []).map((f) => el('li', {}, el('span', { html: CHECK }), f));
-    const banner = p.image
-      ? el('img', { class: 'plan-img', src: p.image, alt: p.name, loading: 'lazy' })
-      : el('div', { class: 'plan-img-ph' }, el('span', { html: TV }));
     const off = p.oldPriceCents > p.priceCents ? Math.round((1 - p.priceCents / p.oldPriceCents) * 100) : 0;
     grid.append(el('div', { class: 'plan' + (p.badge ? ' pop' : ''), id: 'plan-' + p.id },
-      p.badge ? el('span', { class: 'badge' }, p.badge) : null,
-      banner,
+      planShowcase(p),
       el('div', { class: 'plan-body' },
-        el('h3', {}, p.name),
         el('div', { class: 'price' },
           (p.oldPriceCents > p.priceCents ? el('s', { style: 'opacity:.55;font-weight:400;margin-right:6px' }, money(p.oldPriceCents)) : null),
           el('b', {}, money(p.priceCents)), el('span', {}, `/ ${p.days} dias`),
@@ -339,7 +336,7 @@ function renderPlans(plans) {
         el('button', { class: 'btn btn-green btn-block', onclick: () => renderCheckout(p) }, 'Assinar agora'))));
   }
 
-  view.replaceChildren(plansHero(), grid);
+  view.replaceChildren(grid);
   highlightPlanFromUrl();
 
   // Notificação no rodapé, no estilo da faixa de teste (desliza ao abrir).
