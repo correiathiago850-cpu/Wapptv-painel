@@ -17,7 +17,6 @@ import { renderAutoMessages } from './views/auto-messages.js';
 import { renderCompraMessages } from './views/compra-messages.js';
 import { renderTrialMessages } from './views/trial-messages.js';
 import { renderCoupons } from './views/coupons.js';
-import { renderReferrals } from './views/referrals.js';
 import { renderIndicacoes } from './views/indicacoes.js';
 import { renderPortalApps } from './views/portal-apps.js';
 import { renderFinance } from './views/finance.js';
@@ -88,7 +87,6 @@ const ROUTES = [
   [/^\/planos-venda$/, renderSalePlans],
   [/^\/cupons$/, renderCoupons],
   [/^\/indicacoes$/, renderIndicacoes],
-  [/^\/indicacoes-legado$/, renderReferrals],
   [/^\/financeiro$/, renderFinance],
   [/^\/checkout$/, renderCheckoutConfig],
   [/^\/checkout-pedidos$/, renderCheckoutOrders],

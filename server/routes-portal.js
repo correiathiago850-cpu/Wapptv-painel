@@ -116,6 +116,9 @@ function me(ctx) {
   return l;
 }
 
+// Cache em memória da lista de aplicativos do fornecedor (acelera a aba "Aplicativos").
+let _appsListCache = { at: 0, raw: [] };
+
 export const portalRoutes = {
   'GET /public': () => pubSettings(),
 
@@ -488,8 +491,15 @@ export const portalRoutes = {
   'GET /apps-list': async (ctx) => {
     me(ctx);
     try {
-      const r = await api('GET', '/app-activations/apps');
-      const raw = listFrom(r.data).length ? listFrom(r.data) : (Array.isArray(r.data) ? r.data : []);
+      // Cache de 10 min da lista do fornecedor: evita bater na API a cada vez que
+      // o cliente abre a aba (deixa a aba "Aplicativos" rápida). As logos/TVs/tutoriais
+      // são lidas sempre frescas das configurações, então editar no painel aparece na hora.
+      let raw = _appsListCache.raw;
+      if (!raw.length || Date.now() - _appsListCache.at > 10 * 60_000) {
+        const r = await api('GET', '/app-activations/apps');
+        raw = listFrom(r.data).length ? listFrom(r.data) : (Array.isArray(r.data) ? r.data : []);
+        _appsListCache = { at: Date.now(), raw };
+      }
       const logos = appSettings().app_logos || {};
       const tvs = appSettings().app_tvs || {};
       const tutorials = appSettings().app_tutorials || {};
