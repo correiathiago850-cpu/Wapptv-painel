@@ -141,22 +141,21 @@ function heroStrip(plan, opts = {}) {
 // Ícone de qualidade (barrinhas) para a tag "Qualidade".
 const HD = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="14" width="3.4" height="6" rx="1"/><rect x="10.3" y="9" width="3.4" height="11" rx="1"/><rect x="17.6" y="4" width="3.4" height="16" rx="1"/></svg>';
 
-// Vitrine DENTRO de cada plano: nome + "Completo", streamings inclusos, tags
-// e a TV + celular (grandes) mostrando a plataforma.
+// Vitrine DENTRO de cada plano (estilo do detalhe, mais baixa): nome do plano,
+// texto do plano, tags, streamings e o celular com o app.
 function planShowcase(p) {
-  const appv = (a) => `<span class="ps-app"><i style="background:${a.dot}"></i>${a.name}</span>`;
-  const tag = (ic, t) => `<span class="ps-tag">${ic}<span>${t}</span></span>`;
-  return el('div', { class: 'plan-show', html: `
+  const appv = (a) => `<span class="hero-appv"><i style="background:${a.dot}"></i>${a.name}</span>`;
+  const sub = `${p.days} dias · ${p.screens} ${p.screens > 1 ? 'telas' : 'tela'} · Full HD e 4K`;
+  const chip = (ic, t) => `<span class="hero-chip">${ic}<span>${t}</span></span>`;
+  return el('div', { class: 'hero-strip plan-show', html: `
     ${p.badge ? `<span class="ps-badge">${p.badge}</span>` : ''}
-    <div class="ps-info">
-      <div class="ps-head"><span class="ps-name">${p.name}</span><span class="ps-complete">Completo</span></div>
-      <div class="ps-block">
-        <span class="ps-lbl">Streamings inclusos</span>
-        <div class="ps-list">${REF_APPS.map(appv).join('')}</div>
-      </div>
-      <div class="ps-tags">${tag(TV, 'Canais')}${tag(PLAY_SM, 'Filmes e séries')}${tag(BALL_SM, 'Esportes')}</div>
+    <div class="hero-left">
+      <div class="hero-eyebrow">${CHECK} ${p.name}</div>
+      <div class="hero-sub">${sub}</div>
+      <div class="hero-chips">${chip(PLAY_SM, 'Filmes')}${chip(PLAY_SM, 'Séries')}${chip(TV, 'Canais ao vivo')}${chip(BALL_SM, 'Esportes')}</div>
     </div>
-    <div class="ps-media">${TVPHONE_SVG}</div>` });
+    <div class="hero-apps-col"><span class="al">Conteúdos de</span>${REF_APPS.map(appv).join('')}</div>
+    <div class="hero-phone">${PHONE_SVG}</div>` });
 }
 
 // Guarda o PIX em andamento para sobreviver a um recarregamento da página.

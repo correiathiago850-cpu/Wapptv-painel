@@ -87,29 +87,20 @@
   .hero-phone svg{display:block;width:118px;height:auto;transform:rotate(-7deg);filter:drop-shadow(0 12px 22px rgba(0,0,0,.4))}
   .hero-media{flex:none;width:166px;position:relative;z-index:1}
   @media (max-width:480px){.hero-media{width:138px}}
-  /* vitrine compacta dentro de cada plano: infos de um lado, TV+celular do outro */
-  .plan-show{position:relative;overflow:hidden;color:#fff;padding:14px;display:flex;align-items:center;gap:10px;
-    background:radial-gradient(130% 90% at 90% 0%,rgba(34,197,94,.3),transparent 56%),linear-gradient(145deg,#08160d,#103a22 55%,#1a8347)}
-  .plan-show::after{content:"";position:absolute;right:-40px;top:-40px;width:140px;height:140px;border-radius:50%;background:rgba(255,255,255,.05)}
-  .ps-info{flex:1;min-width:0;position:relative;z-index:1}
-  .ps-media{flex:none;width:132px;position:relative;z-index:1}
-  .ps-badge{position:absolute;top:10px;right:10px;z-index:2;font-size:.58rem;font-weight:800;
+  /* vitrine dentro de cada plano: estilo do detalhe, porém mais baixa (~75%) */
+  .plan-show{min-height:0;gap:10px;padding:14px 16px;align-items:center;
+    background:radial-gradient(130% 95% at 90% 0%,rgba(34,197,94,.3),transparent 56%),linear-gradient(145deg,#08160d,#103a22 55%,#1a8347);border-radius:0}
+  .plan-show .ps-badge{position:absolute;top:10px;right:10px;z-index:2;font-size:.58rem;font-weight:800;
     background:#22c55e;color:#05140d;padding:3px 9px;border-radius:20px;box-shadow:0 3px 10px rgba(0,0,0,.25)}
-  .ps-head{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
-  .ps-name{font-size:1.1rem;font-weight:900;letter-spacing:-.01em}
-  .ps-complete{font-size:.54rem;font-weight:800;text-transform:uppercase;letter-spacing:.06em;
-    background:rgba(34,197,94,.22);border:1px solid rgba(34,197,94,.6);color:#bbf7d0;padding:2px 8px;border-radius:20px}
-  .ps-block{margin-top:9px}
-  .ps-lbl{display:block;font-size:.55rem;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:#bff0cf;margin-bottom:5px}
-  .ps-list{display:flex;flex-wrap:wrap;gap:5px}
-  .ps-app{display:inline-flex;align-items:center;gap:5px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);
-    color:#fff;font-size:.62rem;font-weight:700;padding:3px 7px;border-radius:7px;white-space:nowrap}
-  .ps-app i{width:6px;height:6px;border-radius:50%;flex:none}
-  .ps-tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px}
-  .ps-tag{display:inline-flex;align-items:center;gap:4px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);
-    color:#fff;font-size:.62rem;font-weight:700;padding:3px 7px;border-radius:20px}
-  .ps-tag svg{width:11px;height:11px;flex:none}
-  @media (max-width:360px){.ps-media{width:108px}}
+  .plan-show .hero-eyebrow{font-size:.92rem;color:#eafff2;background:rgba(34,197,94,.16);border-color:rgba(34,197,94,.55)}
+  .plan-show .hero-sub{margin-top:5px;font-size:.76rem}
+  .plan-show .hero-chips{margin-top:8px;gap:5px}
+  .plan-show .hero-chip{font-size:.66rem;padding:3px 8px}
+  .plan-show .hero-apps-col{gap:4px}
+  .plan-show .hero-apps-col .al{font-size:.52rem}
+  .plan-show .hero-appv{font-size:.65rem;padding:3px 8px}
+  .plan-show .hero-phone,.plan-show .hero-phone svg{width:90px}
+  @media (max-width:430px){.plan-show{gap:7px;padding:12px}.plan-show .hero-appv{font-size:.58rem;padding:2px 6px}.plan-show .hero-phone,.plan-show .hero-phone svg{width:74px}}
   @media (max-width:480px){.hero-phone,.hero-phone svg{width:84px}.hero-title{font-size:1.1rem}.hero-strip{padding:13px;gap:9px}}
   .panel{background:var(--card);border:1.5px solid var(--line);border-radius:var(--radius);padding:20px;display:flex;flex-direction:column;gap:14px}
   .panel h4{font-size:1.05rem}
