@@ -31,6 +31,13 @@ function renderAuth(mode = 'login') {
   const title = h('div', { style: 'text-align:center;margin:24px 0 16px' },
     h('div', { style: 'font-size:1.8rem;font-weight:800' }, '» wapp ', h('span', { style: 'color:#22c55e' }, 'tv')),
     h('div', { class: 'muted', style: 'margin-top:4px' }, 'Programa de Parceiros — Indique e Ganhe'));
+  // Banner: quem já é cliente deve indicar pelo portal do cliente (não precisa criar conta aqui).
+  const banner = h('a', { href: '/area-cliente/#/indique', style: 'display:flex;gap:12px;align-items:center;text-decoration:none;background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.35);border-radius:14px;padding:12px 14px;margin-bottom:14px' },
+    h('span', { style: 'font-size:1.6rem;line-height:1' }, '💡'),
+    h('div', {},
+      h('div', { style: 'font-weight:800;color:#22c55e' }, 'Já é cliente da Wapp TV?'),
+      h('div', { class: 'muted', style: 'font-size:.85rem' }, 'Indique direto pelo seu portal — não precisa criar conta aqui. Toque para entrar.')),
+    h('span', { style: 'margin-left:auto;color:#22c55e;font-size:1.3rem' }, '›'));
   const err = h('div', { class: 'coupon-msg err', style: 'display:none' });
 
   const u = h('input', { class: 'input', placeholder: 'Usuário', autocomplete: 'username' });
@@ -61,7 +68,7 @@ function renderAuth(mode = 'login') {
     h('div', { class: 'field' }, h('label', {}, 'Usuário'), u),
     h('div', { class: 'field' }, h('label', {}, 'Senha'), p),
     err, submit, toggle);
-  root.replaceChildren(wrap(title, panel));
+  root.replaceChildren(wrap(title, banner, panel));
 }
 
 // ---------- Painel do parceiro ----------
