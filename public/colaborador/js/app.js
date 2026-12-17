@@ -26,18 +26,54 @@ const COMM_STATUS = { pending: ['Aguardando validação', 'expiring'], valid: ['
 
 const wrap = (...kids) => h('div', { style: 'max-width:620px;margin:0 auto;padding:16px' }, ...kids);
 
+// Banner ilustrado do topo (celular com a plataforma de streaming + tags dos apps + 💰).
+const BANNER_TAG = (dot, name) => `<span style="display:inline-flex;align-items:center;gap:5px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);color:#fff;font-size:.68rem;font-weight:700;padding:3px 8px;border-radius:7px"><i style="width:7px;height:7px;border-radius:50%;background:${dot};display:inline-block"></i>${name}</span>`;
+const BANNER_PHONE = `<svg viewBox="0 0 110 212" style="width:100%;height:auto;display:block;transform:rotate(-7deg);filter:drop-shadow(0 10px 18px rgba(0,0,0,.45))">
+<defs>
+<linearGradient id="bpf" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4338ca"/><stop offset="55%" stop-color="#9333ea"/><stop offset="1" stop-color="#db2777"/></linearGradient>
+<linearGradient id="bpfade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".5"/></linearGradient>
+<linearGradient id="bp1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e11d48"/><stop offset="1" stop-color="#fb923c"/></linearGradient>
+<linearGradient id="bp2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0891b2"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
+<linearGradient id="bp3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b45309"/><stop offset="1" stop-color="#facc15"/></linearGradient>
+<linearGradient id="bp4" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6d28d9"/><stop offset="1" stop-color="#ec4899"/></linearGradient>
+<linearGradient id="bp5" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#047857"/><stop offset="1" stop-color="#34d399"/></linearGradient>
+<linearGradient id="bp6" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1d4ed8"/><stop offset="1" stop-color="#60a5fa"/></linearGradient>
+</defs>
+<rect x="3" y="3" width="104" height="206" rx="18" fill="#05070e" stroke="#243452" stroke-width="2"/>
+<rect x="8" y="10" width="94" height="192" rx="12" fill="#0b1324"/>
+<rect x="44" y="14" width="22" height="3" rx="1.5" fill="#1b2740"/>
+<text x="13" y="29" font-family="Arial,Helvetica,sans-serif" font-size="10" font-weight="800" fill="#fff">wapp<tspan fill="#22c55e"> tv</tspan></text>
+<rect x="13" y="35" width="84" height="40" rx="7" fill="url(#bpf)"/><rect x="13" y="35" width="84" height="40" rx="7" fill="url(#bpfade)"/>
+<circle cx="24" cy="62" r="6" fill="#fff" fill-opacity=".92"/><path d="M22 59l4 3-4 3z" fill="#0b1324"/>
+<rect x="34" y="57" width="40" height="4" rx="2" fill="#fff" fill-opacity=".85"/><rect x="34" y="64" width="26" height="3" rx="1.5" fill="#fff" fill-opacity=".5"/>
+<rect x="13" y="83" width="25" height="34" rx="5" fill="url(#bp1)"/><rect x="42" y="83" width="25" height="34" rx="5" fill="url(#bp2)"/><rect x="71" y="83" width="26" height="34" rx="5" fill="url(#bp3)"/>
+<rect x="13" y="123" width="25" height="34" rx="5" fill="url(#bp4)"/><rect x="42" y="123" width="25" height="34" rx="5" fill="url(#bp5)"/><rect x="71" y="123" width="26" height="34" rx="5" fill="url(#bp6)"/>
+<line x1="13" y1="170" x2="97" y2="170" stroke="#13223a" stroke-width="1"/>
+<circle cx="25" cy="182" r="3" fill="#22c55e"/><circle cx="55" cy="182" r="3" fill="#44557a"/><circle cx="85" cy="182" r="3" fill="#44557a"/>
+</svg>`;
+const BANNER_HTML = `<div style="background:linear-gradient(135deg,#0a1a10,#123d24 52%,#22c55e);border-radius:16px;padding:16px;display:flex;gap:14px;align-items:center;overflow:hidden;position:relative;color:#fff;box-shadow:0 12px 30px rgba(0,0,0,.3)">
+  <div style="flex:1;min-width:0;position:relative;z-index:1">
+    <div style="font-size:1.3rem;font-weight:800;display:flex;align-items:center;gap:8px">Indique e Ganhe <span style="font-size:1.4rem">💰</span></div>
+    <div style="font-size:.82rem;color:#cfe9d8;margin-top:3px">Ganhe por cada pessoa que assinar com o seu código.</div>
+    <div style="font-size:.62rem;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:#9fdfb6;margin:11px 0 6px">Todos os streamings</div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px">
+      ${BANNER_TAG('#e50914', 'Netflix')}${BANNER_TAG('#ff5a1f', 'Globoplay')}${BANNER_TAG('#1aa7e0', 'Prime Vídeo')}${BANNER_TAG('#8b5cf6', 'HBO Max')}
+    </div>
+  </div>
+  <div style="flex:none;width:94px;position:relative;z-index:1">${BANNER_PHONE}</div>
+</div>`;
+
 // ---------- Login / Cadastro ----------
 function renderAuth(mode = 'login') {
   const title = h('div', { style: 'text-align:center;margin:24px 0 16px' },
     h('div', { style: 'font-size:1.8rem;font-weight:800' }, '» wapp ', h('span', { style: 'color:#22c55e' }, 'tv')),
     h('div', { class: 'muted', style: 'margin-top:4px' }, 'Programa de Parceiros — Indique e Ganhe'));
-  // Banner: quem já é cliente deve indicar pelo portal do cliente (não precisa criar conta aqui).
-  const banner = h('a', { href: '/area-cliente/#/indique', style: 'display:flex;gap:12px;align-items:center;text-decoration:none;background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.35);border-radius:14px;padding:12px 14px;margin-bottom:14px' },
-    h('span', { style: 'font-size:1.6rem;line-height:1' }, '💡'),
-    h('div', {},
-      h('div', { style: 'font-weight:800;color:#22c55e' }, 'Já é cliente da Wapp TV?'),
-      h('div', { class: 'muted', style: 'font-size:.85rem' }, 'Indique direto pelo seu portal — não precisa criar conta aqui. Toque para entrar.')),
-    h('span', { style: 'margin-left:auto;color:#22c55e;font-size:1.3rem' }, '›'));
+  // Banner ilustrado: celular com a plataforma + tags dos streamings + símbolo de dinheiro.
+  const banner = h('div', { style: 'margin-bottom:14px' });
+  banner.innerHTML = BANNER_HTML;
+  // Aviso curto: quem já é cliente indica pelo portal do cliente.
+  const clientLink = h('a', { href: '/area-cliente/#/indique', class: 'muted', style: 'display:block;text-align:center;font-size:.82rem;margin-bottom:14px;text-decoration:none' },
+    '💡 Já é cliente? Indique pelo seu portal ›');
   const err = h('div', { class: 'coupon-msg err', style: 'display:none' });
 
   const u = h('input', { class: 'input', placeholder: 'Usuário', autocomplete: 'username' });
@@ -68,7 +104,7 @@ function renderAuth(mode = 'login') {
     h('div', { class: 'field' }, h('label', {}, 'Usuário'), u),
     h('div', { class: 'field' }, h('label', {}, 'Senha'), p),
     err, submit, toggle);
-  root.replaceChildren(wrap(title, banner, panel));
+  root.replaceChildren(wrap(title, banner, clientLink, panel));
 }
 
 // ---------- Painel do parceiro ----------
