@@ -151,6 +151,24 @@ CREATE TABLE IF NOT EXISTS affiliates (
   line_id INTEGER,
   pix_type TEXT, pix_enc TEXT, pix_masked TEXT,
   created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS subscriptions (
+  id INTEGER PRIMARY KEY,
+  line_id INTEGER NOT NULL,
+  plan_id INTEGER,
+  preapproval_id TEXT UNIQUE,        -- id da assinatura no Mercado Pago
+  status TEXT NOT NULL DEFAULT 'pending', -- pending|authorized|paused|cancelled
+  method TEXT NOT NULL DEFAULT 'card',     -- card (futuro: pix)
+  amount_cents INTEGER NOT NULL DEFAULT 0,
+  frequency_days INTEGER NOT NULL DEFAULT 30,
+  payer_email TEXT,
+  card_masked TEXT,                  -- ex.: "•••• 1234" (nunca o cartão real)
+  last_charge_at TEXT,
+  next_charge_at TEXT,
+  fail_count INTEGER NOT NULL DEFAULT 0,   -- tentativas negadas no ciclo atual
+  fallback_sent_at TEXT,             -- quando o Pix de fallback foi enviado neste ciclo
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_subs_line ON subscriptions(line_id);
 `);
 
 // Bancos criados antes desta versão: acrescenta colunas novas.

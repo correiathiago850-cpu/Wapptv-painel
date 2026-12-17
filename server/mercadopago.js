@@ -73,6 +73,48 @@ export async function getPayment(id) {
   return mpFetch(`/v1/payments/${encodeURIComponent(id)}`);
 }
 
+// ---------- ASSINATURA / RENOVAÇÃO AUTOMÁTICA (cartão) ----------
+// A API de "preapproval" do Mercado Pago cobra o cartão automaticamente a cada período.
+// Converte os dias do plano na frequência que o MP entende (meses quando bate certinho).
+function recurrence(days) {
+  const d = Math.max(1, Number(days) || 30);
+  if (d % 365 === 0) return { frequency: (d / 365) * 12, frequency_type: 'months' };
+  if (d % 30 === 0) return { frequency: d / 30, frequency_type: 'months' };
+  return { frequency: d, frequency_type: 'days' };
+}
+
+// Cria a assinatura no MP. status 'pending' + back_url => devolve init_point, a tela
+// segura do MP onde o cliente cadastra o cartão. Os dados do cartão NUNCA passam por nós.
+export async function createSubscription({ reason, amountCents, frequencyDays, payerEmail, externalRef, backUrl }) {
+  const amount = Math.max(0.5, Math.round(amountCents) / 100);
+  const body = {
+    reason: String(reason || 'Assinatura Wapp TV').slice(0, 60),
+    external_reference: String(externalRef || ''),
+    payer_email: payerEmail || undefined,
+    back_url: backUrl,
+    status: 'pending',
+    auto_recurring: { ...recurrence(frequencyDays), transaction_amount: amount, currency_id: 'BRL' },
+  };
+  const r = await mpFetch('/preapproval', { method: 'POST', body, idempotencyKey: `sub:${externalRef}` });
+  return { id: r.id, status: r.status, initPoint: r.init_point, nextPaymentDate: r.next_payment_date, raw: r };
+}
+
+// Consulta uma assinatura (fonte da verdade para status e próximo pagamento).
+export async function getSubscription(id) {
+  return mpFetch(`/preapproval/${encodeURIComponent(id)}`);
+}
+
+// Cancela a assinatura (o cliente "remove o cartão" / desliga a renovação automática).
+export async function cancelSubscription(id) {
+  return mpFetch(`/preapproval/${encodeURIComponent(id)}`, { method: 'PUT', body: { status: 'cancelled' } });
+}
+
+// Consulta uma cobrança recorrente (authorized_payment) — diz se a tentativa foi
+// aprovada/recusada e a qual assinatura (preapproval_id) pertence.
+export async function getAuthorizedPayment(id) {
+  return mpFetch(`/authorized_payments/${encodeURIComponent(id)}`);
+}
+
 // Cartão transparente: cria o pagamento a partir do token gerado no navegador pelo
 // Card Brick (os dados do cartão NUNCA passam pelo nosso servidor — só o token).
 // `amountCents` é o valor AUTORITATIVO do pedido (não confiamos no valor do navegador).
