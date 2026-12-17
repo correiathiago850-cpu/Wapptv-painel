@@ -468,12 +468,13 @@ export const adminRoutes = {
   'DELETE /referrals/:id': (ctx) => { run('DELETE FROM referrals WHERE id = ?', Number(ctx.params.id)); return { ok: true }; },
 
   // ---------- Logo + TVs dos apps de ativação (indexadas pelo código do app) ----------
-  'GET /app-logos': () => ({ logos: appSettings().app_logos || {}, tvs: appSettings().app_tvs || {} }),
+  'GET /app-logos': () => ({ logos: appSettings().app_logos || {}, tvs: appSettings().app_tvs || {}, tutorials: appSettings().app_tutorials || {} }),
   'PUT /app-logos': (ctx) => {
     const okLogo = (s) => { const v = String(s || ''); return /^data:image\/(png|jpeg|jpg|webp|gif);base64,/.test(v) && v.length < 600000 ? v : ''; };
     const inLogos = ctx.body?.logos && typeof ctx.body.logos === 'object' ? ctx.body.logos : {};
     const inTvs = ctx.body?.tvs && typeof ctx.body.tvs === 'object' ? ctx.body.tvs : {};
-    const logos = {}; const tvs = {};
+    const inTut = ctx.body?.tutorials && typeof ctx.body.tutorials === 'object' ? ctx.body.tutorials : {};
+    const logos = {}; const tvs = {}; const tutorials = {};
     for (const [code, val] of Object.entries(inLogos).slice(0, 100)) {
       const c = str(code, 60, 'Código'); const v = okLogo(val);
       if (c && v) logos[c] = v;
@@ -482,8 +483,12 @@ export const adminRoutes = {
       const c = str(code, 60, 'Código'); const v = str(val, 200, 'TVs');
       if (c && v) tvs[c] = v;
     }
-    setSetting('app', { ...appSettings(), app_logos: logos, app_tvs: tvs });
-    return { logos, tvs };
+    for (const [code, val] of Object.entries(inTut).slice(0, 100)) {
+      const c = str(code, 60, 'Código'); const v = str(val, 3000, 'Tutorial');
+      if (c && v) tutorials[c] = v;
+    }
+    setSetting('app', { ...appSettings(), app_logos: logos, app_tvs: tvs, app_tutorials: tutorials });
+    return { logos, tvs, tutorials };
   },
 
   // ---------- Apps recomendados do portal ----------

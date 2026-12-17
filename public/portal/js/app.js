@@ -287,6 +287,9 @@ async function pageContent() {
 
 // Aplicativos (do fornecedor) que o cliente pode ativar + tutoriais por TV.
 async function pageApps() {
+  // Apps que só pedem login (sem MAC/device): ativa na hora, mostrando usuário e senha.
+  const isLoginOnly = (app) => /max\s*player/i.test(`${app.name} ${app.code}`);
+
   // Ativação real: envia o pedido ao fornecedor (POST /me/apps).
   const activate = (app) => {
     const appField = h('input', { class: 'input', value: app.name, readonly: true });
@@ -297,9 +300,10 @@ async function pageApps() {
     const btn = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Solicitar ativação');
     const form = h('form', { class: 'form-grid' },
       h('div', { class: 'field' }, h('label', {}, 'Aplicativo'), appField),
-      h('div', { class: 'field' }, h('label', {}, 'MAC do aparelho'), mac, h('span', { class: 'hint' }, 'Aparece na tela do aplicativo na sua TV.')),
-      h('div', { class: 'field' }, h('label', {}, 'Device key'), device, h('span', { class: 'hint' }, 'Também aparece na tela do aplicativo, junto do MAC (alguns apps pedem).')),
+      h('div', { class: 'field' }, h('label', {}, 'MAC do aparelho'), mac, h('span', { class: 'hint' }, 'Nas configurações do aplicativo você encontra o Mac e o device.')),
+      h('div', { class: 'field' }, h('label', {}, 'Device key'), device, h('span', { class: 'hint' }, 'Nas configurações do aplicativo você encontra o Mac e o device.')),
       h('div', { class: 'field' }, h('label', {}, 'Nome da lista'), pl),
+      h('p', { class: 'note-box' }, 'Para ativar este aplicativo, esteja com a aba Playlist do seu aplicativo aberta até a ativação.'),
       err, btn);
     const m = modal(`Ativar ${app.name}`, form);
     form.addEventListener('submit', async (e) => {
@@ -313,6 +317,24 @@ async function pageApps() {
     });
   };
 
+  // Max Player (e similares): não pede MAC/device — ativa com o login padrão.
+  const activateLoginOnly = async (app) => {
+    let cred = { username: state.me?.account?.username || '', password: '' };
+    try { cred = await get('/me/credentials'); } catch { /* usa o usuário que já temos */ }
+    const credRow = (label, val) => h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)' }, h('span', { class: 'muted' }, label), h('strong', { style: 'font-size:1.05rem' }, val || '—'));
+    const credBox = h('div', { style: 'background:rgba(34,197,94,.08);border:1px solid var(--line);border-radius:12px;padding:4px 14px' },
+      credRow('Usuário', cred.username), credRow('Senha', cred.password));
+    modal(`${app.name} ativado 🎉`, h('div', { class: 'form-grid' },
+      h('p', {}, `Seu acesso foi ativado para o aplicativo ${app.name}. Acesse com seu usuário e senha padrão:`),
+      credBox,
+      (cred.password
+        ? h('button', { class: 'btn btn-sm', onclick: () => copyText(`Usuário: ${cred.username}\nSenha: ${cred.password}`) }, icon('copy', 16), 'Copiar dados')
+        : null),
+      h('p', { class: 'muted', style: 'font-size:.85rem' }, 'Qualquer dúvida, contatar o suporte.')));
+  };
+
+  const onActivate = (app) => (isLoginOnly(app) ? activateLoginOnly(app) : activate(app));
+
   let apps = [];
   try { apps = (await get('/apps-list')).items || []; } catch { apps = []; }
   const appsGrid = apps.length
@@ -320,8 +342,12 @@ async function pageApps() {
       // A seta aparece SEMPRE: ao tocar, mostra em quais TVs o app funciona.
       // Se o lojista ainda não informou as TVs desse app, mostra um texto padrão.
       const tvsText = a.tvs || 'Compatível com a maioria das Smart TVs (Samsung, LG, Android TV), TV Box e celular. Na dúvida sobre o seu aparelho, fale com o suporte.';
-      const tvsBox = h('div', { class: 'app-tvs', hidden: true }, h('strong', {}, 'Funciona em: '), tvsText);
-      const chev = h('button', { class: 'btn btn-ghost btn-sm app-chev', type: 'button', 'aria-label': 'Ver em quais TVs funciona' },
+      const tvsBox = h('div', { class: 'app-tvs', hidden: true },
+        h('div', {}, h('strong', {}, 'Funciona em: '), tvsText),
+        a.tutorial ? h('div', { style: 'margin-top:10px;padding-top:10px;border-top:1px solid var(--line)' },
+          h('strong', {}, 'Como colocar na TV:'),
+          h('p', { style: 'margin:4px 0 0;white-space:pre-wrap' }, a.tutorial)) : null);
+      const chev = h('button', { class: 'btn btn-ghost btn-sm app-chev', type: 'button', 'aria-label': 'Ver em quais TVs funciona e como instalar' },
         h('span', { class: 'app-chev-tx' }, 'Ver TVs'), icon('chevron', 15));
       chev.onclick = () => { tvsBox.hidden = !tvsBox.hidden; chev.classList.toggle('open', !tvsBox.hidden); };
       return h('div', { class: 'app-card-wrap' },
@@ -329,7 +355,7 @@ async function pageApps() {
           a.logo ? h('img', { class: 'app-ico-img', src: a.logo, alt: '' }) : h('div', { class: 'app-ico' }, icon('tv', 26)),
           h('div', { class: 'app-info' }, h('strong', {}, a.name)),
           chev,
-          h('button', { class: 'btn btn-sm btn-primary', onclick: () => activate(a) }, 'Ativar')),
+          h('button', { class: 'btn btn-sm btn-primary', onclick: () => onActivate(a) }, 'Ativar')),
         tvsBox);
     }))
     : empty('A lista de aplicativos não pôde ser carregada agora. Tente de novo em instantes ou fale com o suporte.');

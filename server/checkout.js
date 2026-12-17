@@ -265,6 +265,15 @@ export async function fulfillFreeTrial(order, ip) {
     try { absorbLine(r.data); } catch { /* cache best-effort */ }
     const cred = { username: line.username || '(ver no painel)', password: line.password || '(ver no painel)' };
     try { run('INSERT INTO free_trials(ip, email, whatsapp, username, order_ref, created_at) VALUES(?,?,?,?,?,?)', String(ip || ''), order.payer_email || '', order.payer_whatsapp || '', cred.username, order.ref, nowIso()); } catch { /* não bloqueia a liberação */ }
+    // Salva o perfil (nome/e-mail/telefone) também para o TESTE grátis: assim os dados
+    // aparecem no portal do cliente e os e-mails automáticos (fim do teste, renovação) disparam.
+    if (line.id) {
+      try {
+        run(`INSERT INTO profiles(line_id, name, email, phone, updated_at) VALUES(?,?,?,?,?)
+             ON CONFLICT(line_id) DO UPDATE SET name=excluded.name, email=excluded.email, phone=excluded.phone, updated_at=excluded.updated_at`,
+          line.id, order.payer_name || null, order.payer_email || null, order.payer_whatsapp || null, nowIso());
+      } catch { /* perfil é best-effort, não bloqueia a liberação */ }
+    }
     setOrder(order.id, { status: 'test_fulfilled', result: seal(JSON.stringify(cred)) });
     if (line.id) sendActionEmail('welcome', line, { email: order.payer_email, isTrial: true, planName: plan.name, welcomeMsg: plan.welcome_msg, welcomeSubject: plan.welcome_subject }).catch(() => {});
     await applyReferral(order, cred.username).catch(() => {});

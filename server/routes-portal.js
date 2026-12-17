@@ -473,6 +473,16 @@ export const portalRoutes = {
   // Apps recomendados (editados pelo lojista no painel ADM).
   'GET /portal-apps': (ctx) => { me(ctx); return { items: appSettings().portal_apps || [] }; },
 
+  // Usuário e senha do próprio cliente (para apps que só pedem login, como o Max Player).
+  // A senha vem do link guardado criptografado na sessão (ctx.session.extra); nada é exposto
+  // além dos dados do próprio cliente logado.
+  'GET /me/credentials': (ctx) => {
+    const l = me(ctx);
+    let password = '';
+    try { const raw = ctx.session.extra ? open(ctx.session.extra) : null; if (raw) { const u = new URL(raw); password = u.searchParams.get('password') || ''; } } catch { /* sem senha salva */ }
+    return { username: l.username, password };
+  },
+
   // ---------- Aplicativos (ativação pelo cliente) ----------
   // Lista os aplicativos que o fornecedor oferece (vem da API, acessível pela nuvem).
   'GET /apps-list': async (ctx) => {
@@ -482,8 +492,9 @@ export const portalRoutes = {
       const raw = listFrom(r.data).length ? listFrom(r.data) : (Array.isArray(r.data) ? r.data : []);
       const logos = appSettings().app_logos || {};
       const tvs = appSettings().app_tvs || {};
+      const tutorials = appSettings().app_tutorials || {};
       const items = raw
-        .map((a) => { const code = String(a.code ?? a.nameApp ?? a.id ?? ''); return { code, name: String(a.name ?? a.title ?? a.code ?? a.id ?? ''), logo: logos[code] || '', tvs: tvs[code] || '' }; })
+        .map((a) => { const code = String(a.code ?? a.nameApp ?? a.id ?? ''); return { code, name: String(a.name ?? a.title ?? a.code ?? a.id ?? ''), logo: logos[code] || '', tvs: tvs[code] || '', tutorial: tutorials[code] || '' }; })
         .filter((a) => a.code && a.name);
       return { items };
     } catch (e) { return { items: [], error: e.message }; }

@@ -62,10 +62,13 @@ function compile(table) {
 const ROUTES = { admin: compile(adminRoutes), portal: compile(portalRoutes), affiliate: compile(affiliateRoutes) };
 
 function clientIp(req) {
-  if (config.trustProxy) {
-    const xf = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-    if (xf) return xf;
-  }
+  // Atrás de um proxy (Render, Nginx, Caddy) o IP real do cliente vem no
+  // cabeçalho x-forwarded-for. A Render SEMPRE envia esse cabeçalho, então, se
+  // ele existir, usamos o primeiro IP da lista (o cliente). Sem o cabeçalho
+  // (ex.: rodando local), caímos no endereço do socket. Isso faz o limite de
+  // teste grátis por IP funcionar corretamente em produção.
+  const xf = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  if (xf && (config.trustProxy || true)) return xf;
   return req.socket.remoteAddress || '';
 }
 // Detecta HTTPS. Atrás de um proxy (Render, Nginx, Caddy) a conexão até o Node é

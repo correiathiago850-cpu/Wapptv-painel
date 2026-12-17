@@ -33,10 +33,11 @@ export async function renderPortalApps() {
   // ----- Logos dos apps de ativação (vêm do fornecedor) -----
   let supplierApps = [];
   try { supplierApps = (await get('/apps')).items || []; } catch { supplierApps = []; }
-  let logosMap = {}; let tvsMap = {};
-  try { const r = await get('/app-logos'); logosMap = r.logos || {}; tvsMap = r.tvs || {}; } catch {}
+  let logosMap = {}; let tvsMap = {}; let tutMap = {};
+  try { const r = await get('/app-logos'); logosMap = r.logos || {}; tvsMap = r.tvs || {}; tutMap = r.tutorials || {}; } catch {}
   const logosState = { ...logosMap };
   const tvsState = { ...tvsMap };
+  const tutState = { ...tutMap };
 
   const actList = h('div', { class: 'form-grid' });
   if (supplierApps.length) {
@@ -51,9 +52,13 @@ export async function renderPortalApps() {
       const clr = h('button', { type: 'button', class: 'btn btn-ghost btn-sm btn-danger', onclick: () => { delete logosState[code]; prev.style.display = 'none'; } }, 'Remover');
       const tvsIn = h('input', { class: 'input', value: tvsState[code] || '', maxlength: 200, placeholder: 'Ex.: Samsung, LG, Android TV' });
       tvsIn.oninput = () => { tvsState[code] = tvsIn.value; };
+      const tutIn = h('textarea', { class: 'input', rows: '4', maxlength: 3000, placeholder: 'Passo a passo de como colocar o acesso na TV (ex.: 1. Baixe o app... 2. Abra a aba Playlist...)' });
+      tutIn.value = tutState[code] || '';
+      tutIn.oninput = () => { tutState[code] = tutIn.value; };
       actList.append(h('div', { class: 'app-logo-item' },
         h('div', { class: 'app-logo-row' }, prev, h('strong', {}, name)),
         h('div', { class: 'field', style: 'flex:1 1 260px;min-width:220px' }, h('label', {}, 'TVs que funcionam'), tvsIn),
+        h('div', { class: 'field', style: 'flex:1 1 100%' }, h('label', {}, 'Tutorial — como colocar na TV'), tutIn, h('span', { class: 'hint' }, 'Aparece no portal do cliente, abaixo de "Funciona em", quando ele toca em "Ver TVs".')),
         h('div', { class: 'btn-row' }, pick, clr), file));
     }
   } else {
@@ -61,7 +66,7 @@ export async function renderPortalApps() {
   }
   const saveLogos = h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
     saveLogos.disabled = true;
-    try { await put('/app-logos', { logos: logosState, tvs: tvsState }); toast('Apps de ativação salvos.'); }
+    try { await put('/app-logos', { logos: logosState, tvs: tvsState, tutorials: tutState }); toast('Apps de ativação salvos.'); }
     catch (e) { toast(e.message, 'err'); } finally { saveLogos.disabled = false; }
   } }, icon('check', 18), 'Salvar');
 
