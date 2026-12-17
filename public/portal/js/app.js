@@ -27,7 +27,7 @@ const NAV = [
   // Para reativar, basta voltar esta linha: ['#/conteudos', 'Conteúdos', 'tv', /^\/conteudos/],
   ['#/aplicativos', 'Apps & TV', 'tv', /^\/aplicativos/],
   ['#/pagamentos', 'Pagamentos', 'wallet', /^\/pagamentos/],
-  ['#/indique', 'Indique e Ganhe', 'userPlus', /^\/indique/],
+  ['#/indique', 'Indique', 'userPlus', /^\/indique/],
   ['#/suporte', 'Suporte', 'chat', /^\/suporte/],
   ['#/conta', 'Conta', 'settings', /^\/conta/],
 ];
@@ -594,6 +594,19 @@ async function pageIndique() {
     : empty('Você ainda não tem indicações. Compartilhe seu código!');
   const historico = h('section', { class: 'panel panel-pad form-grid' }, h('h2', {}, 'Histórico de indicações'), histRows);
 
+  // ----- Tabela de comissão por tempo de plano -----
+  const t = d.commissionTiers || { base: d.commissionCents, m3: d.commissionCents, m6: d.commissionCents, m12: d.commissionCents };
+  const tierRow = (plano, valor) => h('div', { style: 'display:flex;justify-content:space-between;padding:7px 0;border-top:1px solid var(--line)' },
+    h('span', { class: 'muted' }, plano), h('strong', { style: 'color:var(--accent)' }, valor));
+  const comissao = h('section', { class: 'panel panel-pad form-grid' },
+    h('h2', {}, 'Quanto você ganha por indicação'),
+    h('p', { class: 'muted', style: 'font-size:.86rem;margin:0' }, 'A comissão depende do plano que a pessoa assinar — quanto maior o plano, maior a sua comissão:'),
+    h('div', {},
+      tierRow('Plano de 1 mês', brl(t.base)),
+      tierRow('Plano de 3 meses', brl(t.m3)),
+      tierRow('Plano de 6 meses', brl(t.m6)),
+      tierRow('Plano de 1 ano', brl(t.m12))));
+
   // ----- Como funciona -----
   const como = h('section', { class: 'panel panel-pad form-grid' },
     h('h2', {}, 'Como funciona o Indique e Ganhe?'),
@@ -668,7 +681,7 @@ async function pageIndique() {
       ...btns));
   }
 
-  return h('div', { class: 'form-grid' }, h('h1', {}, 'Indique e Ganhe'), resumo, codigo, resgate, historico, como);
+  return h('div', { class: 'form-grid' }, h('h1', {}, 'Indique e Ganhe'), resumo, codigo, comissao, resgate, historico, como);
 }
 
 // ---------- Roteamento ----------
