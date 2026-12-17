@@ -83,7 +83,27 @@ const REF_APPS = [
   { name: 'Globoplay', dot: '#ff5a1f' },
   { name: 'Prime Vídeo', dot: '#1aa7e0' },
   { name: 'HBO Max', dot: '#8b5cf6' },
+  { name: 'Disney+', dot: '#113ccf' },
 ];
+
+// TV (paisagem) + celular na frente, ambos mostrando o app — "assista onde quiser".
+const TVPHONE_SVG = `<svg viewBox="0 0 200 150" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;display:block;filter:drop-shadow(0 12px 20px rgba(0,0,0,.4))">
+<defs>
+<linearGradient id="tvf" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4338ca"/><stop offset="55%" stop-color="#9333ea"/><stop offset="1" stop-color="#db2777"/></linearGradient>
+<linearGradient id="tt1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#e11d48"/><stop offset="1" stop-color="#fb923c"/></linearGradient>
+<linearGradient id="tt2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0891b2"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
+<linearGradient id="tt3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6d28d9"/><stop offset="1" stop-color="#ec4899"/></linearGradient>
+<linearGradient id="tt4" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#047857"/><stop offset="1" stop-color="#34d399"/></linearGradient>
+<linearGradient id="tt5" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#b45309"/><stop offset="1" stop-color="#facc15"/></linearGradient>
+</defs>
+<rect x="56" y="86" width="20" height="12" fill="#243452"/><rect x="40" y="96" width="52" height="5" rx="2.5" fill="#2c3c58"/>
+<rect x="40" y="6" width="156" height="82" rx="7" fill="#05070e" stroke="#2c3c58" stroke-width="2"/>
+<rect x="46" y="11" width="144" height="72" rx="4" fill="#0a1322"/>
+<text x="52" y="24" font-family="Arial,Helvetica,sans-serif" font-size="8" font-weight="800" fill="#fff">wapp<tspan fill="#22c55e"> tv</tspan></text>
+<rect x="52" y="30" width="80" height="24" rx="4" fill="url(#tvf)"/><circle cx="62" cy="46" r="5" fill="#fff" fill-opacity=".9"/><path d="M60 43.5l4 2.5-4 2.5z" fill="#0b1324"/><rect x="140" y="30" width="44" height="11" rx="3" fill="url(#tt1)"/><rect x="140" y="43" width="44" height="11" rx="3" fill="url(#tt2)"/>
+<rect x="52" y="60" width="24" height="18" rx="3" fill="url(#tt3)"/><rect x="80" y="60" width="24" height="18" rx="3" fill="url(#tt4)"/><rect x="108" y="60" width="24" height="18" rx="3" fill="url(#tt5)"/><rect x="136" y="60" width="24" height="18" rx="3" fill="url(#tt1)"/><rect x="164" y="60" width="20" height="18" rx="3" fill="url(#tt2)"/>
+<g transform="rotate(-9 26 104)"><rect x="6" y="56" width="42" height="86" rx="9" fill="#070d18" stroke="#2c3c58" stroke-width="1.6"/><rect x="10" y="60" width="34" height="78" rx="6" fill="#0a1322"/><rect x="10" y="60" width="34" height="20" rx="6" fill="#22c55e"/><text x="15" y="73" font-family="Arial,Helvetica,sans-serif" font-size="6.5" font-weight="800" fill="#05140d">wapp tv</text><rect x="14" y="86" width="12" height="16" rx="2.5" fill="url(#tt1)"/><rect x="28" y="86" width="12" height="16" rx="2.5" fill="url(#tt2)"/><rect x="14" y="106" width="12" height="16" rx="2.5" fill="url(#tt3)"/><rect x="28" y="106" width="12" height="16" rx="2.5" fill="url(#tt4)"/></g>
+</svg>`;
 
 // Card "gift" com as cores do app: título + apps de referência + celular de lado.
 // Usado no pagamento e no teste grátis (textos personalizáveis por `opts`).
@@ -103,6 +123,23 @@ function heroStrip(plan, opts = {}) {
     </div>
     <div class="hero-apps-col"><span class="al">Conteúdos de</span>${REF_APPS.map(appv).join('')}</div>
     <div class="hero-phone">${PHONE_SVG}</div>` });
+}
+
+// Ícone de qualidade (barrinhas) para a tag "Qualidade".
+const HD = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="14" width="3.4" height="6" rx="1"/><rect x="10.3" y="9" width="3.4" height="11" rx="1"/><rect x="17.6" y="4" width="3.4" height="16" rx="1"/></svg>';
+
+// Banner do TOPO da lista de planos: tags (categorias + streamings) + TV e celular com o app.
+function plansHero() {
+  const chip = (ic, t) => `<span class="hero-chip">${ic}<span>${t}</span></span>`;
+  const appv = (a) => `<span class="hero-appv"><i style="background:${a.dot}"></i>${a.name}</span>`;
+  return el('div', { class: 'hero-strip', html: `
+    <div class="hero-left">
+      <div class="hero-eyebrow">${CHECK} Tudo em um só lugar</div>
+      <div class="hero-title">Assista onde quiser</div>
+      <div class="hero-chips">${chip(TV, 'Canais ao vivo')}${chip(PLAY_SM, 'Filmes e séries')}${chip(BALL_SM, 'Esportes')}${chip(HD, 'Qualidade')}</div>
+      <div class="hero-apps" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">${REF_APPS.map(appv).join('')}</div>
+    </div>
+    <div class="hero-media">${TVPHONE_SVG}</div>` });
 }
 
 // Guarda o PIX em andamento para sobreviver a um recarregamento da página.
@@ -267,7 +304,7 @@ function renderPlans(plans) {
         el('button', { class: 'btn btn-green btn-block', onclick: () => renderCheckout(p) }, 'Assinar agora'))));
   }
 
-  view.replaceChildren(grid);
+  view.replaceChildren(plansHero(), grid);
   highlightPlanFromUrl();
 
   // Notificação no rodapé, no estilo da faixa de teste (desliza ao abrir).
