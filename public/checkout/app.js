@@ -146,15 +146,15 @@ const HD = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="14" widt
 function plansHero() {
   const chip = (ic, t) => `<span class="hero-chip">${ic}<span>${t}</span></span>`;
   const appv = (a) => `<span class="hero-appv"><i style="background:${a.dot}"></i>${a.name}</span>`;
-  return el('div', { class: 'hero-plans', html: `
-    <div class="hp-top">
+  return el('div', { class: 'hero-strip hero-plans', html: `
+    <div class="hero-left">
       <div class="hero-eyebrow">${CHECK} Tudo em um só lugar</div>
       <div class="hero-title">Assista onde quiser</div>
-      <div class="hero-chips">${chip(TV, 'Canais ao vivo')}${chip(PLAY_SM, 'Filmes e séries')}${chip(BALL_SM, 'Esportes')}${chip(HD, 'Qualidade')}</div>
+      <div class="hero-chips">${chip(TV, 'Canais')}${chip(PLAY_SM, 'Filmes e séries')}${chip(BALL_SM, 'Esportes')}${chip(HD, 'Qualidade')}</div>
     </div>
-    <div class="hp-show">
-      <div class="hero-media">${TVPHONE_SVG}</div>
+    <div class="hero-right">
       <div class="hero-apps-col"><span class="al">Streamings</span>${REF_APPS.map(appv).join('')}</div>
+      <div class="hero-media">${TVPHONE_SVG}</div>
     </div>` });
 }
 
