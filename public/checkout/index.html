@@ -87,27 +87,29 @@
   .hero-phone svg{display:block;width:118px;height:auto;transform:rotate(-7deg);filter:drop-shadow(0 12px 22px rgba(0,0,0,.4))}
   .hero-media{flex:none;width:166px;position:relative;z-index:1}
   @media (max-width:480px){.hero-media{width:138px}}
-  /* vitrine dentro de cada plano: nome, streamings inclusos, tags e TV+celular grandes */
-  .plan-show{position:relative;overflow:hidden;color:#fff;padding:18px 18px 20px;
-    background:radial-gradient(130% 80% at 88% 0%,rgba(34,197,94,.32),transparent 55%),linear-gradient(145deg,#08160d,#103a22 55%,#1a8347)}
-  .plan-show::after{content:"";position:absolute;right:-40px;top:-40px;width:150px;height:150px;border-radius:50%;background:rgba(255,255,255,.05)}
-  .plan-show>*{position:relative;z-index:1}
-  .ps-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-  .ps-name{font-size:1.35rem;font-weight:900;letter-spacing:-.01em}
-  .ps-complete{font-size:.58rem;font-weight:800;text-transform:uppercase;letter-spacing:.07em;
-    background:rgba(34,197,94,.22);border:1px solid rgba(34,197,94,.6);color:#bbf7d0;padding:3px 10px;border-radius:20px}
-  .ps-badge{margin-left:auto;font-size:.62rem;font-weight:800;letter-spacing:.03em;
-    background:#22c55e;color:#05140d;padding:4px 11px;border-radius:20px;box-shadow:0 3px 10px rgba(0,0,0,.25)}
-  .ps-media{width:100%;max-width:330px;margin:14px auto 16px;display:block}
-  .ps-lbl{display:block;font-size:.62rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#bff0cf;margin-bottom:7px}
-  .ps-list{display:flex;flex-wrap:wrap;gap:7px}
-  .ps-app{display:inline-flex;align-items:center;gap:7px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);
-    color:#fff;font-size:.78rem;font-weight:700;padding:5px 11px;border-radius:9px;white-space:nowrap}
-  .ps-app i{width:8px;height:8px;border-radius:50%;flex:none}
-  .ps-tags{display:flex;flex-wrap:wrap;gap:7px;margin-top:14px}
-  .ps-tag{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);
-    color:#fff;font-size:.76rem;font-weight:700;padding:5px 11px;border-radius:20px}
-  .ps-tag svg{width:13px;height:13px;flex:none}
+  /* vitrine compacta dentro de cada plano: infos de um lado, TV+celular do outro */
+  .plan-show{position:relative;overflow:hidden;color:#fff;padding:14px;display:flex;align-items:center;gap:10px;
+    background:radial-gradient(130% 90% at 90% 0%,rgba(34,197,94,.3),transparent 56%),linear-gradient(145deg,#08160d,#103a22 55%,#1a8347)}
+  .plan-show::after{content:"";position:absolute;right:-40px;top:-40px;width:140px;height:140px;border-radius:50%;background:rgba(255,255,255,.05)}
+  .ps-info{flex:1;min-width:0;position:relative;z-index:1}
+  .ps-media{flex:none;width:132px;position:relative;z-index:1}
+  .ps-badge{position:absolute;top:10px;right:10px;z-index:2;font-size:.58rem;font-weight:800;
+    background:#22c55e;color:#05140d;padding:3px 9px;border-radius:20px;box-shadow:0 3px 10px rgba(0,0,0,.25)}
+  .ps-head{display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+  .ps-name{font-size:1.1rem;font-weight:900;letter-spacing:-.01em}
+  .ps-complete{font-size:.54rem;font-weight:800;text-transform:uppercase;letter-spacing:.06em;
+    background:rgba(34,197,94,.22);border:1px solid rgba(34,197,94,.6);color:#bbf7d0;padding:2px 8px;border-radius:20px}
+  .ps-block{margin-top:9px}
+  .ps-lbl{display:block;font-size:.55rem;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:#bff0cf;margin-bottom:5px}
+  .ps-list{display:flex;flex-wrap:wrap;gap:5px}
+  .ps-app{display:inline-flex;align-items:center;gap:5px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.2);
+    color:#fff;font-size:.62rem;font-weight:700;padding:3px 7px;border-radius:7px;white-space:nowrap}
+  .ps-app i{width:6px;height:6px;border-radius:50%;flex:none}
+  .ps-tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:9px}
+  .ps-tag{display:inline-flex;align-items:center;gap:4px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);
+    color:#fff;font-size:.62rem;font-weight:700;padding:3px 7px;border-radius:20px}
+  .ps-tag svg{width:11px;height:11px;flex:none}
+  @media (max-width:360px){.ps-media{width:108px}}
   @media (max-width:480px){.hero-phone,.hero-phone svg{width:84px}.hero-title{font-size:1.1rem}.hero-strip{padding:13px;gap:9px}}
   .panel{background:var(--card);border:1.5px solid var(--line);border-radius:var(--radius);padding:20px;display:flex;flex-direction:column;gap:14px}
   .panel h4{font-size:1.05rem}

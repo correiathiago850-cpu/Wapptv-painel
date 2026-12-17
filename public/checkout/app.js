@@ -147,17 +147,16 @@ function planShowcase(p) {
   const appv = (a) => `<span class="ps-app"><i style="background:${a.dot}"></i>${a.name}</span>`;
   const tag = (ic, t) => `<span class="ps-tag">${ic}<span>${t}</span></span>`;
   return el('div', { class: 'plan-show', html: `
-    <div class="ps-head">
-      <span class="ps-name">${p.name}</span>
-      <span class="ps-complete">Completo</span>
-      ${p.badge ? `<span class="ps-badge">${p.badge}</span>` : ''}
+    ${p.badge ? `<span class="ps-badge">${p.badge}</span>` : ''}
+    <div class="ps-info">
+      <div class="ps-head"><span class="ps-name">${p.name}</span><span class="ps-complete">Completo</span></div>
+      <div class="ps-block">
+        <span class="ps-lbl">Streamings inclusos</span>
+        <div class="ps-list">${REF_APPS.map(appv).join('')}</div>
+      </div>
+      <div class="ps-tags">${tag(TV, 'Canais')}${tag(PLAY_SM, 'Filmes e séries')}${tag(BALL_SM, 'Esportes')}</div>
     </div>
-    <div class="ps-media">${TVPHONE_SVG}</div>
-    <div class="ps-block">
-      <span class="ps-lbl">Streamings inclusos</span>
-      <div class="ps-list">${REF_APPS.map(appv).join('')}</div>
-    </div>
-    <div class="ps-tags">${tag(TV, 'Canais')}${tag(PLAY_SM, 'Filmes e séries')}${tag(BALL_SM, 'Esportes')}</div>` });
+    <div class="ps-media">${TVPHONE_SVG}</div>` });
 }
 
 // Guarda o PIX em andamento para sobreviver a um recarregamento da página.
