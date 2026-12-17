@@ -210,6 +210,7 @@ function daysText(d) {
 async function pageHome() {
   const me = await freshMe();
   const a = me.account;
+  const sub = await get('/me/subscription').catch(() => ({ active: false }));
   const [big, small] = daysText(a.daysLeft);
   const first = (a.profile.name || '').split(' ')[0];
   const code = a.situation.code;
@@ -225,9 +226,23 @@ async function pageHome() {
     : waButton(label, 'Quero renovar minha assinatura.'));
   // Botão "Ativar renovação automática" (recorrente). Hoje leva ao pagamento;
   // com o Mercado Pago ligado, é aqui que o cliente salva o cartão p/ renovar sozinho.
-  const autoRenewButton = () => (renewUrl
+  const autoRenewButton = () => (sub.active ? null : (renewUrl
     ? h('a', { class: 'btn', href: renewUrl, target: '_blank', rel: 'noopener noreferrer' }, icon('zap', 18), 'Ativar renovação automática')
-    : waButton('Ativar renovação automática', 'Quero ativar a renovação automática da minha assinatura.'));
+    : waButton('Ativar renovação automática', 'Quero ativar a renovação automática da minha assinatura.')));
+
+  // Cartão de renovação automática (quando o cliente tem assinatura ativa no cartão).
+  const removeCard = async () => {
+    const ok = await confirmModal('Remover cartão', 'Vamos desligar a renovação automática. Seu acesso continua até o vencimento; depois você renova por Pix ou cadastra o cartão de novo. Deseja continuar?', { confirmLabel: 'Remover cartão' });
+    if (!ok) return;
+    try { await post('/me/subscription/cancel', {}); toast('Renovação automática desligada.'); location.reload(); }
+    catch (e) { toast(e.message, 'err'); }
+  };
+  const subCard = sub.active
+    ? h('section', { class: 'callout', role: 'status' }, icon('zap', 22), h('div', { class: 'grow' },
+      h('strong', {}, 'Renovação automática ativa ✅'),
+      h('p', { class: 'muted' }, `Seu cartão ${sub.cardMasked || 'salvo'} renova sozinho${sub.nextChargeAt ? ` · próxima cobrança em ${fmtDate(sub.nextChargeAt)}` : ''}.`),
+      h('div', { class: 'btn-row' }, h('button', { class: 'btn btn-sm', onclick: removeCard }, icon('trash', 16), 'Remover cartão'))))
+    : null;
 
   let callout = null;
   if (code === 'blocked') {
@@ -256,6 +271,7 @@ async function pageHome() {
         h('div', { class: 'fact' }, h('span', {}, 'Vencimento'), h('strong', { class: 'num' }, fmtDate(a.expDate))),
         h('div', { class: 'fact' }, h('span', {}, 'Usuário'), h('strong', {}, a.username)),
         h('div', { class: 'fact' }, h('span', {}, 'Último pagamento'), h('strong', { class: 'num' }, me.lastPayment ? `${fmtMoney(me.lastPayment.amountCents)} · ${fmtDate(me.lastPayment.paidAt)}` : '—')))),
+    subCard,
     callout,
     packageCard(me),
     a.addons.length ? h('section', { class: 'panel panel-pad' }, h('h2', {}, 'Adicionais'), h('p', { class: 'muted' }, a.addons.join(', '))) : null,
