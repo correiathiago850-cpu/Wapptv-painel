@@ -107,8 +107,9 @@ function renderAuth(mode = 'login') {
 // ---------- Painel do parceiro ----------
 function renderDashboard(me) {
   const b = me.balance;
-  const base = me.createUrl || (location.origin + '/checkout/');
-  const link = base + (base.includes('?') ? '&' : '?') + 'ref=' + encodeURIComponent(me.code);
+  // Link de indicação sempre leva ao checkout do SITE (com o código aplicado).
+  const base = location.origin + '/checkout/';
+  const link = base + '?ref=' + encodeURIComponent(me.code);
   const shareMsg = `Vem pra Wapp TV! 📺 Assine com o meu código ${me.code} e ganhe ${me.discountPercent}% de desconto. ${link}`;
   const waShare = `https://wa.me/?text=${encodeURIComponent(shareMsg)}`;
   const reload = async () => { try { renderDashboard((await get('/me')).me); } catch (e) { toast(e.message, 'err'); } };

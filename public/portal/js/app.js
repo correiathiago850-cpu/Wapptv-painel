@@ -538,8 +538,10 @@ async function pageIndique() {
   if (!d.enabled) return h('div', { class: 'form-grid' }, h('h1', {}, 'Indique e Ganhe'), errorBox('O programa de indicações está indisponível no momento.'));
   const b = d.balance;
   const brl = (c) => fmtMoney(c);
-  const base = d.createUrl || (location.origin + '/checkout/');
-  const link = base + (base.includes('?') ? '&' : '?') + 'ref=' + encodeURIComponent(d.code);
+  // Link de indicação sempre leva ao checkout do SITE (com o código aplicado),
+  // nunca ao portal do cliente — é onde um visitante novo assina.
+  const base = location.origin + '/checkout/';
+  const link = base + '?ref=' + encodeURIComponent(d.code);
   const shareMsg = `Vem pra Wapp TV! 📺 Assine com o meu código ${d.code} e ganhe ${d.discountPercent}% de desconto. ${link}`;
   const waShare = `https://wa.me/?text=${encodeURIComponent(shareMsg)}`;
   const reload = () => route();

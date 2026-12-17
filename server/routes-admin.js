@@ -16,7 +16,7 @@ import { seal, open } from './crypto-box.js';
 import { testConnection as mpTestConnection, getPayment } from './mercadopago.js';
 import { fulfillOrder, orderByRef } from './checkout.js';
 import { autoConfig, sendTestEmail, welcomeConfig, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
-import { refConfig, balance as refBalance, verifyCommission, verifyClientCommissions, verifyOwnerCommissions, adminSetCommission, markPayoutPaid, rejectPayout } from './referrals.js';
+import { refConfig, balance as refBalance, verifyCommission, verifyClientCommissions, verifyOwnerCommissions, adminSetCommission, adminAdjustByCode, markPayoutPaid, rejectPayout } from './referrals.js';
 
 // ---------- Visões ----------
 const profileOf = (id) => one('SELECT name, email, phone, internal_notes FROM profiles WHERE line_id = ?', id) || {};
@@ -1274,6 +1274,15 @@ export const adminRoutes = {
   'POST /indicacoes/commission/:id/status': (ctx) => {
     const r = adminSetCommission(Number(ctx.params.id), String(ctx.body.status || ''), 'Ajuste manual do administrador');
     audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'referral.commission.manual', ok: true, detail: `#${ctx.params.id} -> ${r.status}`, ip: ctx.ip });
+    return { ok: true, ...r };
+  },
+  // Ajuste manual de saldo por código (testes/correções). Valor em reais (aceita negativo).
+  'POST /indicacoes/credit': (ctx) => {
+    const code = String(ctx.body.code || '').trim();
+    const reais = Number(String(ctx.body.reais ?? ctx.body.amount ?? '').toString().replace(',', '.'));
+    const cents = Math.round((reais || 0) * 100);
+    const r = adminAdjustByCode(code, cents, String(ctx.body.note || 'Ajuste manual (painel)'));
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'referral.balance.adjust', ok: true, detail: `${code} ${cents >= 0 ? '+' : ''}${cents}c`, ip: ctx.ip });
     return { ok: true, ...r };
   },
   // Saques: marcar como pago (exige confirmação no frontend) / recusar.

@@ -137,6 +137,26 @@ function ledger(owner, deltaCents, kind, refId, note) {
     o.aff != null ? 0 : o.line, o.aff != null ? o.aff : null, Math.round(deltaCents), kind, refId || null, note || '', nowIso());
 }
 
+// ---------- Ajuste manual de saldo (testes/correções) ----------
+// Credita (ou debita, com valor negativo) o saldo de um dono resolvido pelo código.
+export function adminAdjustByCode(code, deltaCents, note) {
+  const c = String(code || '').trim();
+  if (!c) fail(400, 'Informe o código.');
+  const amt = Math.round(Number(deltaCents) || 0);
+  if (!amt) fail(400, 'Informe um valor diferente de zero.');
+  const rc = one('SELECT line_id FROM referral_codes WHERE code=?', c);
+  const aff = rc ? null : one('SELECT id, name, username FROM affiliates WHERE code=?', c);
+  if (!rc && !aff) fail(404, 'Código não encontrado em clientes nem colaboradores.');
+  const owner = rc ? Number(rc.line_id) : { aff: aff.id };
+  ledger(owner, amt, 'adjust', null, note || 'Ajuste manual (painel)');
+  log('Ajuste manual de saldo', c, amt, 'centavos');
+  return {
+    ok: true, code: c, kind: rc ? 'line' : 'aff',
+    name: aff ? (aff.name || aff.username) : null,
+    deltaCents: amt, balance: balance(owner),
+  };
+}
+
 // ---------- Verificação (Mercado Pago + fornecedor) ----------
 export async function verifyCommission(id) {
   const c = one('SELECT * FROM referral_commissions WHERE id=?', Number(id));

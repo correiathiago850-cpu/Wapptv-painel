@@ -80,10 +80,36 @@ export async function renderIndicacoes({ navigate }) {
           h('div', { class: 'muted', style: 'font-size:.78rem' }, c.paidCents ? `pago ${brl(c.paidCents)}` : 'disponível')))))
       : empty('Ainda não há indicações com comissão. Elas aparecem aqui quando um cliente comprar usando um código.'));
 
+  // ---------- Ajuste manual de saldo (testes/correções) ----------
+  const adjCode = h('input', { class: 'input', placeholder: 'Código (ex.: WAPPA90ND)', style: 'text-transform:uppercase' });
+  const adjVal = h('input', { class: 'input', inputmode: 'decimal', placeholder: 'Valor R$ (ex.: 50)', style: 'max-width:150px' });
+  const adjMsg = h('div', { class: 'muted', style: 'font-size:.85rem' });
+  const adjBtn = h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
+    const code = adjCode.value.trim().toUpperCase();
+    const reais = parseFloat(String(adjVal.value).replace(',', '.'));
+    if (!code || !reais) { adjMsg.className = 'coupon-msg err'; adjMsg.textContent = 'Informe o código e o valor.'; return; }
+    adjBtn.disabled = true; adjMsg.className = 'muted'; adjMsg.textContent = 'Aplicando…';
+    try {
+      const r = await post('/indicacoes/credit', { code, reais, note: 'Ajuste manual (teste)' });
+      const tipo = r.kind === 'aff' ? 'colaborador' : 'cliente';
+      adjMsg.className = 'coupon-msg ok';
+      adjMsg.textContent = `✓ ${reais >= 0 ? 'Creditado' : 'Debitado'} em ${code} (${tipo}). Saldo disponível: ${brl(r.balance.availableCents)}.`;
+      toast('Saldo ajustado.');
+    } catch (e) { adjMsg.className = 'coupon-msg err'; adjMsg.textContent = e.message; } finally { adjBtn.disabled = false; }
+  } }, 'Aplicar');
+  const adjustPanel = h('section', { class: 'panel panel-pad form-grid' },
+    h('h3', {}, 'Ajustar saldo (teste)'),
+    h('p', { class: 'hint' }, 'Credita (ou debita, com valor negativo) o saldo da conta pelo código — serve para testar o fluxo de saque. Fica registrado no histórico.'),
+    h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap;align-items:flex-end' },
+      h('div', { class: 'field', style: 'flex:1;min-width:180px' }, h('label', {}, 'Código'), adjCode),
+      h('div', { class: 'field' }, h('label', {}, 'Valor (R$)'), adjVal),
+      h('div', {}, adjBtn)),
+    adjMsg);
+
   wrap.replaceChildren(
     h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Gestão de Indicações'),
       h('p', { class: 'muted' }, 'Comissões em dinheiro, verificação pela API e pagamentos manuais.'))),
-    cfgPanel, payoutsPanel, clientsPanel);
+    cfgPanel, adjustPanel, payoutsPanel, clientsPanel);
   return wrap;
 }
 
