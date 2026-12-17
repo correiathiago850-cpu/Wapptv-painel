@@ -130,13 +130,24 @@ export async function renderCustomer({ params, navigate }) {
     { name: 'password', label: 'Nova senha', required: true, min: 4, max: 60, autocomplete: 'new-password' },
   ], {
     submitLabel: 'Recriar', danger: true,
-    note: 'O cliente precisará usar a nova senha nos aplicativos e na área do cliente.',
+    note: 'O cliente precisará usar a nova senha nos aplicativos e na área do cliente. Ele também será desconectado automaticamente do portal do cliente.',
     onSubmit: async (v, m) => {
       await post(`/customers/${id}/recreate`, { password: v.password });
       m.close();
-      done('Cliente recriado com a nova senha.');
+      done('Cliente recriado com a nova senha. Ele foi desconectado do portal.');
     },
   });
+
+  // Desconecta o cliente do portal (encerra a sessão) sem trocar a senha.
+  const logoutPortal = async () => {
+    const ok = await confirmModal(
+      'Desconectar do portal',
+      'O cliente será deslogado da área do cliente e precisará entrar de novo com usuário e senha. A senha NÃO muda. Deseja continuar?',
+      { confirmLabel: 'Desconectar' });
+    if (!ok) return;
+    await post(`/customers/${id}/logout-portal`, {});
+    done('Cliente desconectado do portal.');
+  };
 
   const remove = () => formModal('Excluir cliente', [
     { name: 'confirmUsername', label: `Digite "${c.username}" para confirmar`, required: true, autocomplete: 'off' },
@@ -255,6 +266,7 @@ export async function renderCustomer({ params, navigate }) {
         h('button', { class: 'btn', onclick: changePlan }, icon('layers', 18), 'Plano'),
         h('button', { class: 'btn', onclick: activateApp }, icon('tv', 18), 'Ativar app'),
         h('button', { class: 'btn', onclick: recreate }, icon('key', 18), 'Nova senha'),
+        h('button', { class: 'btn', onclick: logoutPortal }, icon('logout', 18), 'Desconectar do portal'),
         waLink ? h('a', { class: 'btn', href: waLink, target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', 18), 'WhatsApp') : null,
         h('button', { class: 'btn btn-danger', onclick: remove }, icon('trash', 18), 'Excluir'))),
 

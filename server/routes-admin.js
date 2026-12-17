@@ -799,8 +799,16 @@ export const adminRoutes = {
     const pw = String(ctx.body.password || '');
     if (!/^[A-Za-z0-9@#$%&*_.!-]{6,60}$/.test(pw)) fail(400, 'Senha: de 6 a 60 caracteres (letras, números e @ # $ % & * _ - . !).');
     await call(ctx, { action: 'customer.recreate', line: l, method: 'PATCH', path: `/lines/recreate/${l.id}`, body: { password: pw } });
-    destroySessionsOf('customer', l.id);
+    destroySessionsOf('customer', l.id); // ao trocar a senha, derruba a sessão do portal
     return { customer: adminView(l) };
+  },
+
+  // Desconecta o cliente do portal (encerra as sessões ativas dele), sem mudar a senha.
+  'POST /customers/:id/logout-portal': async (ctx) => {
+    const l = await lineOr404(ctx.params.id);
+    const n = destroySessionsOf('customer', l.id);
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'customer.portal_logout', line: l, ok: true, ip: ctx.ip });
+    return { ok: true, closed: n && n.changes != null ? n.changes : undefined };
   },
 
   // ---------- Ativação em aplicativos (assíncrona) ----------
