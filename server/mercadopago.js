@@ -83,17 +83,21 @@ function recurrence(days) {
   return { frequency: d, frequency_type: 'days' };
 }
 
-// Cria a assinatura no MP. status 'pending' + back_url => devolve init_point, a tela
-// segura do MP onde o cliente cadastra o cartão. Os dados do cartão NUNCA passam por nós.
-export async function createSubscription({ reason, amountCents, frequencyDays, payerEmail, externalRef, backUrl }) {
+// Cria a assinatura no MP.
+// - Com `cardToken` (do Card Brick): status 'authorized' — o MP valida/salva o cartão
+//   na hora e passa a cobrar sozinho. Use `startDate` para a 1ª parcela recorrente.
+// - Sem cardToken: status 'pending' + back_url => devolve init_point (tela do MP).
+// Os dados do cartão NUNCA passam pelo nosso servidor (só o token de uso único).
+export async function createSubscription({ reason, amountCents, frequencyDays, payerEmail, externalRef, backUrl, cardToken, startDate }) {
   const amount = Math.max(0.5, Math.round(amountCents) / 100);
+  const auto = { ...recurrence(frequencyDays), transaction_amount: amount, currency_id: 'BRL' };
+  if (startDate) auto.start_date = startDate;
   const body = {
     reason: String(reason || 'Assinatura Wapp TV').slice(0, 60),
     external_reference: String(externalRef || ''),
     payer_email: payerEmail || undefined,
-    back_url: backUrl,
-    status: 'pending',
-    auto_recurring: { ...recurrence(frequencyDays), transaction_amount: amount, currency_id: 'BRL' },
+    auto_recurring: auto,
+    ...(cardToken ? { card_token_id: cardToken, status: 'authorized' } : { back_url: backUrl, status: 'pending' }),
   };
   const r = await mpFetch('/preapproval', { method: 'POST', body, idempotencyKey: `sub:${externalRef}` });
   return { id: r.id, status: r.status, initPoint: r.init_point, nextPaymentDate: r.next_payment_date, raw: r };

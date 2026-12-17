@@ -164,6 +164,8 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   card_masked TEXT,                  -- ex.: "•••• 1234" (nunca o cartão real)
   last_charge_at TEXT,
   next_charge_at TEXT,
+  charges_seen INTEGER NOT NULL DEFAULT 0, -- cobranças recorrentes já vistas
+  periods_granted INTEGER NOT NULL DEFAULT 0, -- períodos já liberados (1 = período inicial do checkout)
   fail_count INTEGER NOT NULL DEFAULT 0,   -- tentativas negadas no ciclo atual
   fallback_sent_at TEXT,             -- quando o Pix de fallback foi enviado neste ciclo
   created_at TEXT NOT NULL,
@@ -184,6 +186,9 @@ try { db.exec('ALTER TABLE referral_payouts ADD COLUMN affiliate_id INTEGER'); }
 try { db.exec('ALTER TABLE referral_ledger ADD COLUMN affiliate_id INTEGER'); } catch { /* já existe */ }
 // Guarda o plano que o cliente usa (para gerar o Pix de renovação no valor certo).
 try { db.exec('ALTER TABLE profiles ADD COLUMN plan_id INTEGER'); } catch { /* já existe */ }
+// Contadores da assinatura (bancos criados na 1ª versão da tabela).
+try { db.exec('ALTER TABLE subscriptions ADD COLUMN charges_seen INTEGER NOT NULL DEFAULT 0'); } catch { /* já existe */ }
+try { db.exec('ALTER TABLE subscriptions ADD COLUMN periods_granted INTEGER NOT NULL DEFAULT 0'); } catch { /* já existe */ }
 
 export const one = (sql, ...a) => db.prepare(sql).get(...a) ?? null;
 export const all = (sql, ...a) => db.prepare(sql).all(...a);

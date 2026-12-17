@@ -14,6 +14,7 @@ import { fail, situation, daysLeft, str, wa, nowIso, log } from './util.js';
 import { mpConfig, createPreference, createPixPayment, createCardPayment, getPayment } from './mercadopago.js';
 import { createOrder, fulfillOrder, orderByRef, orderPublic, fulfillFreeTrial, freeTrialBlocked, existingTrialCredentials } from './checkout.js';
 import { refConfig, balance, clientHistory, clientPayouts, getPixKeyMasked, setPixKey, requestPixPayout, requestDaysPayout, daySwapOptions } from './referrals.js';
+import { activateCardSubscription, cancelCardSubscription, subByLine, handleSubscriptionWebhook } from './subscriptions.js';
 
 // Confirmação do pagamento em SEGUNDO PLANO: a tela do checkout consulta o pedido
 // a cada 2-3s e precisa de resposta INSTANTÂNEA. As chamadas ao Mercado Pago e ao
@@ -344,6 +345,17 @@ export const portalRoutes = {
     const b = ctx.body || {};
     const order = orderByRef(b.ref) || fail(404, 'Pedido não encontrado.');
     if (['fulfilled', 'test_fulfilled'].includes(order.status)) return { id: order.mp_payment_id, status: 'approved', status_detail: 'already' };
+    const plan = one('SELECT * FROM sale_plans WHERE id=?', order.plan_id);
+    // Compra nova no cartão => vira ASSINATURA: o cartão fica salvo no Mercado Pago e
+    // renova sozinho. O acesso é liberado NA HORA (quando a assinatura é autorizada).
+    if (order.type === 'new' && plan && !plan.is_test) {
+      try {
+        const r = await activateCardSubscription({ order, plan, cardToken: b.token, payerEmail: b.payer?.email || order.payer_email });
+        if (r.approved) return { id: r.preapprovalId, status: 'approved', status_detail: 'subscription' };
+        return { id: r.preapprovalId, status: r.status || 'pending', status_detail: 'subscription_pending' };
+      } catch (e) { fail(502, e.message || 'Não foi possível processar o cartão.'); }
+    }
+    // Demais casos (ex.: renovação avulsa): pagamento único, como antes.
     try {
       const pay = await createCardPayment(
         { amountCents: order.amount_cents, description: order.plan_name, ref: order.ref },
@@ -417,7 +429,10 @@ export const portalRoutes = {
       const b = ctx.body || {}; const q = ctx.query || {};
       const topic = String(b.type || b.topic || q.type || q.topic || '');
       const id = b.data?.id || q['data.id'] || q.id;
-      if ((topic && !/payment/i.test(topic)) || !id) return { ok: true };
+      if (!id) return { ok: true };
+      // Assinaturas (renovação automática no cartão): status e cobranças recorrentes.
+      if (/^subscription_/i.test(topic)) { await handleSubscriptionWebhook(topic, id); return { ok: true }; }
+      if (topic && !/payment/i.test(topic)) return { ok: true };
       const payment = await getPayment(id);
       const ref = payment.external_reference || payment.metadata?.ref;
       const order = ref ? orderByRef(ref) : null;
@@ -475,6 +490,20 @@ export const portalRoutes = {
 
   // Apps recomendados (editados pelo lojista no painel ADM).
   'GET /portal-apps': (ctx) => { me(ctx); return { items: appSettings().portal_apps || [] }; },
+
+  // Renovação automática no cartão: status da assinatura do cliente.
+  'GET /me/subscription': (ctx) => {
+    const l = me(ctx);
+    const s = subByLine(l.id);
+    if (!s) return { active: false };
+    return { active: s.status === 'authorized', status: s.status, cardMasked: s.card_masked || '', nextChargeAt: s.next_charge_at || null, amountCents: s.amount_cents };
+  },
+  // Remover o cartão / desligar a renovação automática.
+  'POST /me/subscription/cancel': async (ctx) => {
+    const l = me(ctx);
+    await cancelCardSubscription(l.id);
+    return { ok: true };
+  },
 
   // Usuário e senha do próprio cliente (para apps que só pedem login, como o Max Player).
   // A senha vem do link guardado criptografado na sessão (ctx.session.extra); nada é exposto
