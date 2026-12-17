@@ -325,6 +325,7 @@ function renderPlans(plans) {
     grid.append(el('div', { class: 'plan' + (p.badge ? ' pop' : ''), id: 'plan-' + p.id },
       planShowcase(p),
       el('div', { class: 'plan-body' },
+        el('h3', {}, p.name),
         el('div', { class: 'price' },
           (p.oldPriceCents > p.priceCents ? el('s', { style: 'opacity:.55;font-weight:400;margin-right:6px' }, money(p.oldPriceCents)) : null),
           el('b', {}, money(p.priceCents)), el('span', {}, `/ ${p.days} dias`),
