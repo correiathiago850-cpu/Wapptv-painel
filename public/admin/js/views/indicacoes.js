@@ -71,7 +71,7 @@ export async function renderIndicacoes({ navigate }) {
   const clientsPanel = h('section', { class: 'panel panel-pad form-grid' },
     h('h3', {}, 'Clientes com indicações'),
     data.clients.length
-      ? h('div', { class: 'rows' }, data.clients.map((c) => h('div', { class: 'row', style: 'cursor:pointer', onclick: () => openClient(c.lineId, reload) },
+      ? h('div', { class: 'rows' }, data.clients.map((c) => h('div', { class: 'row', style: 'cursor:pointer', onclick: () => openClient(c, reload) },
         h('div', { class: 'who' },
           h('strong', {}, `${c.name} `, h('code', { style: 'font-size:.8rem;opacity:.8' }, c.code)),
           h('span', { class: 'muted', style: 'font-size:.85rem' }, `${c.total} indicação(ões) · ${c.pending} aguardando · ${c.approved} aprovadas${c.invalid ? ` · ${c.invalid} inválidas` : ''}`)),
@@ -105,17 +105,20 @@ function payoutRow(p, reload) {
     h('div', { class: 'btn-row' }, pay, rej));
 }
 
-// Detalhe de um cliente: comissões + verificação + aprovação manual.
-async function openClient(lineId, reload) {
+// Detalhe de um cliente OU colaborador: comissões + verificação + aprovação manual.
+async function openClient(c, reload) {
+  const isAff = c.kind === 'aff';
+  const detailUrl = isAff ? `/indicacoes/aff/${c.id}` : `/indicacoes/${c.id}`;
+  const verifyUrl = isAff ? `/indicacoes/verify-aff/${c.id}` : `/indicacoes/verify-client/${c.id}`;
   let d;
-  try { d = await get(`/indicacoes/${lineId}`); } catch (e) { toast(e.message, 'err'); return; }
+  try { d = await get(detailUrl); } catch (e) { toast(e.message, 'err'); return; }
   const body = h('div', { class: 'form-grid' });
   const m = modal(`Indicações de ${d.name}`, body);
   const render = (data) => {
     const b = data.balance;
     const verifyAll = h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
       verifyAll.disabled = true; verifyAll.textContent = 'Verificando…';
-      try { const r = await post(`/indicacoes/verify-client/${lineId}`, {}); toast(`Verificadas ${r.results.length} indicação(ões).`); const fresh = await get(`/indicacoes/${lineId}`); render(fresh); }
+      try { const r = await post(verifyUrl, {}); toast(`Verificadas ${r.results.length} indicação(ões).`); render(await get(detailUrl)); }
       catch (e) { toast(e.message, 'err'); } finally { verifyAll.disabled = false; verifyAll.textContent = 'VERIFICAR INDICAÇÕES'; }
     } }, 'VERIFICAR INDICAÇÕES');
 
@@ -123,12 +126,12 @@ async function openClient(lineId, reload) {
       const [label, cls] = COMM[c.status] || [c.status, 'pill'];
       const verify = h('button', { class: 'btn btn-sm', type: 'button', onclick: async () => {
         verify.disabled = true;
-        try { const r = await post(`/indicacoes/commission/${c.id}/verify`, {}); toast(r.note || r.status, r.status === 'invalid' ? 'err' : 'ok'); render(await get(`/indicacoes/${lineId}`)); }
+        try { const r = await post(`/indicacoes/commission/${c.id}/verify`, {}); toast(r.note || r.status, r.status === 'invalid' ? 'err' : 'ok'); render(await get(detailUrl)); }
         catch (e) { toast(e.message, 'err'); verify.disabled = false; }
       } }, 'Verificar');
       const manual = (st, txt) => h('button', { class: 'btn btn-sm', type: 'button', onclick: async () => {
         if (!(await confirmModal(txt, `Marcar a comissão de ${c.buyer} como "${txt}" manualmente?`, { confirmLabel: txt, danger: st === 'invalid' }))) return;
-        try { await post(`/indicacoes/commission/${c.id}/status`, { status: st }); toast('Atualizado.'); render(await get(`/indicacoes/${lineId}`)); } catch (e) { toast(e.message, 'err'); }
+        try { await post(`/indicacoes/commission/${c.id}/status`, { status: st }); toast('Atualizado.'); render(await get(detailUrl)); } catch (e) { toast(e.message, 'err'); }
       } }, txt);
       const canAct = !['paid', 'redeemed'].includes(c.status);
       return h('div', { class: 'panel panel-pad', style: 'margin:0' },
@@ -159,7 +162,7 @@ async function openClient(lineId, reload) {
       data.payouts.length ? h('div', { class: 'rows' }, data.payouts.map((p) => h('div', { class: 'row' },
         h('div', { class: 'who' }, h('strong', {}, kindLabel(p)), h('span', { class: 'muted', style: 'font-size:.82rem' }, `${brl(p.amountCents)} · ${p.status} · ${fmtDate(p.createdAt)}`)),
         p.status === 'processing' || p.status === 'review'
-          ? h('button', { class: 'btn btn-sm btn-primary', onclick: async () => { if (!(await confirmModal('Marcar como pago', `Confirmar ${brl(p.amountCents)} para ${d.name}?`, { confirmLabel: 'Marcar como pago' }))) return; try { await post(`/payouts/${p.id}/pay`, {}); toast('Pago.'); const fresh = await get(`/indicacoes/${lineId}`); render(fresh); reload(); } catch (e) { toast(e.message, 'err'); } } }, 'Marcar como pago')
+          ? h('button', { class: 'btn btn-sm btn-primary', onclick: async () => { if (!(await confirmModal('Marcar como pago', `Confirmar ${brl(p.amountCents)} para ${d.name}?`, { confirmLabel: 'Marcar como pago' }))) return; try { await post(`/payouts/${p.id}/pay`, {}); toast('Pago.'); const fresh = await get(detailUrl); render(fresh); reload(); } catch (e) { toast(e.message, 'err'); } } }, 'Marcar como pago')
           : null))) : null);
   };
   render(d);

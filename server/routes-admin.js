@@ -16,7 +16,7 @@ import { seal, open } from './crypto-box.js';
 import { testConnection as mpTestConnection, getPayment } from './mercadopago.js';
 import { fulfillOrder, orderByRef } from './checkout.js';
 import { autoConfig, sendTestEmail, welcomeConfig, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
-import { refConfig, balance as refBalance, verifyCommission, verifyClientCommissions, adminSetCommission, markPayoutPaid, rejectPayout } from './referrals.js';
+import { refConfig, balance as refBalance, verifyCommission, verifyClientCommissions, verifyOwnerCommissions, adminSetCommission, markPayoutPaid, rejectPayout } from './referrals.js';
 
 // ---------- Visões ----------
 const profileOf = (id) => one('SELECT name, email, phone, internal_notes FROM profiles WHERE line_id = ?', id) || {};
@@ -1200,36 +1200,66 @@ export const adminRoutes = {
 
   // ===== Gestão de Indicações (programa "Indique e Ganhe") =====
   'GET /indicacoes': () => {
-    const codes = all('SELECT line_id, code FROM referral_codes ORDER BY line_id');
-    const clients = codes.map((rc) => {
+    const aggFor = (where, arg) => one(`SELECT COUNT(*) total,
+        SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) pending,
+        SUM(CASE WHEN status IN('valid','redeemed') THEN 1 ELSE 0 END) approved,
+        SUM(CASE WHEN status='invalid' THEN 1 ELSE 0 END) invalid
+      FROM referral_commissions WHERE ${where}`, arg) || {};
+    // Clientes (linhas do streaming) com código.
+    const clients = all('SELECT line_id, code FROM referral_codes ORDER BY line_id').map((rc) => {
       const l = cachedLine(rc.line_id);
-      const agg = one(`SELECT COUNT(*) total,
-          SUM(CASE WHEN status='pending' THEN 1 ELSE 0 END) pending,
-          SUM(CASE WHEN status IN('valid','redeemed') THEN 1 ELSE 0 END) approved,
-          SUM(CASE WHEN status='invalid' THEN 1 ELSE 0 END) invalid
-        FROM referral_commissions WHERE referrer_line_id=?`, rc.line_id) || {};
+      const agg = aggFor('referrer_line_id=? AND affiliate_id IS NULL', rc.line_id);
       const bal = refBalance(rc.line_id);
       return {
-        lineId: rc.line_id, code: rc.code,
+        kind: 'line', id: rc.line_id, lineId: rc.line_id, code: rc.code,
         name: l ? (profileOf(l.id).name || l.username) : `#${rc.line_id}`, username: l ? l.username : '',
         total: agg.total || 0, pending: agg.pending || 0, approved: agg.approved || 0, invalid: agg.invalid || 0,
         availableCents: bal.availableCents, paidCents: bal.paidCents, reservedCents: bal.reservedCents,
       };
-    }).filter((c) => c.total > 0 || c.availableCents > 0 || c.paidCents > 0);
+    });
+    // Colaboradores/parceiros (só indicam).
+    const affs = all('SELECT id, name, username, code, line_id FROM affiliates ORDER BY id').map((a) => {
+      const agg = aggFor('affiliate_id=?', a.id);
+      const bal = refBalance({ aff: a.id });
+      return {
+        kind: 'aff', id: a.id, code: a.code, name: `${a.name || a.username} (parceiro)`, username: a.username, hasAccess: !!a.line_id,
+        total: agg.total || 0, pending: agg.pending || 0, approved: agg.approved || 0, invalid: agg.invalid || 0,
+        availableCents: bal.availableCents, paidCents: bal.paidCents, reservedCents: bal.reservedCents,
+      };
+    });
+    const list = [...clients, ...affs].filter((c) => c.total > 0 || c.availableCents > 0 || c.paidCents > 0 || c.kind === 'aff');
     const payouts = all("SELECT * FROM referral_payouts WHERE status IN('review','processing') ORDER BY id DESC").map(payoutView);
-    return { clients, payouts, config: refConfig() };
+    return { clients: list, payouts, config: refConfig() };
   },
   'GET /indicacoes/:lineId': (ctx) => {
     const lineId = Number(ctx.params.lineId);
     const l = cachedLine(lineId);
-    const commissions = all('SELECT * FROM referral_commissions WHERE referrer_line_id=? ORDER BY id DESC', lineId).map(commissionView);
-    const payouts = all('SELECT * FROM referral_payouts WHERE line_id=? ORDER BY id DESC', lineId).map(payoutView);
+    const commissions = all('SELECT * FROM referral_commissions WHERE referrer_line_id=? AND affiliate_id IS NULL ORDER BY id DESC', lineId).map(commissionView);
+    const payouts = all('SELECT * FROM referral_payouts WHERE line_id=? AND affiliate_id IS NULL ORDER BY id DESC', lineId).map(payoutView);
     const pk = one('SELECT key_type, key_masked FROM pix_keys WHERE line_id=?', lineId);
     return {
-      lineId, code: (one('SELECT code FROM referral_codes WHERE line_id=?', lineId) || {}).code || '',
+      kind: 'line', lineId, code: (one('SELECT code FROM referral_codes WHERE line_id=?', lineId) || {}).code || '',
       name: l ? (profileOf(l.id).name || l.username) : `#${lineId}`, username: l ? l.username : '',
       balance: refBalance(lineId), commissions, payouts, pixKey: pk ? { type: pk.key_type, masked: pk.key_masked } : null,
     };
+  },
+  'GET /indicacoes/aff/:id': (ctx) => {
+    const id = Number(ctx.params.id);
+    const a = one('SELECT * FROM affiliates WHERE id=?', id);
+    if (!a) fail(404, 'Parceiro não encontrado.');
+    const commissions = all('SELECT * FROM referral_commissions WHERE affiliate_id=? ORDER BY id DESC', id).map(commissionView);
+    const payouts = all('SELECT * FROM referral_payouts WHERE affiliate_id=? ORDER BY id DESC', id).map(payoutView);
+    return {
+      kind: 'aff', affiliateId: id, code: a.code, name: `${a.name || a.username} (parceiro)`, username: a.username,
+      email: a.email || '', whatsapp: a.whatsapp || '', hasAccess: !!a.line_id,
+      balance: refBalance({ aff: id }), commissions, payouts, pixKey: a.pix_masked ? { type: a.pix_type, masked: a.pix_masked } : null,
+    };
+  },
+  'POST /indicacoes/verify-aff/:id': async (ctx) => {
+    const id = Number(ctx.params.id);
+    const results = await verifyOwnerCommissions({ aff: id });
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'referral.verify', ok: true, detail: `parceiro #${id}: ${results.length} verificada(s)`, ip: ctx.ip });
+    return { ok: true, results, balance: refBalance({ aff: id }) };
   },
   // Verificar UMA comissão (consulta Mercado Pago + fornecedor).
   'POST /indicacoes/commission/:id/verify': async (ctx) => ({ ok: true, ...(await verifyCommission(Number(ctx.params.id))) }),
@@ -1269,10 +1299,17 @@ function commissionView(c) {
   };
 }
 function payoutView(p) {
-  const l = cachedLine(p.line_id);
+  let clientName; let clientUsername = ''; let isAff = false;
+  if (p.affiliate_id) {
+    const a = one('SELECT name, username FROM affiliates WHERE id=?', p.affiliate_id) || {};
+    clientName = (a.name || a.username || `parceiro #${p.affiliate_id}`) + ' (parceiro)'; clientUsername = a.username || ''; isAff = true;
+  } else {
+    const l = cachedLine(p.line_id);
+    clientName = l ? (profileOf(l.id).name || l.username) : `#${p.line_id}`; clientUsername = l ? l.username : '';
+  }
   return {
-    id: p.id, lineId: p.line_id, clientName: l ? (profileOf(l.id).name || l.username) : `#${p.line_id}`, clientUsername: l ? l.username : '',
-    kind: p.kind, amountCents: p.amount_cents, days: p.days, status: p.status,
+    id: p.id, lineId: p.line_id, affiliateId: p.affiliate_id || null, isAffiliate: isAff,
+    clientName, clientUsername, kind: p.kind, amountCents: p.amount_cents, days: p.days, status: p.status,
     pixMasked: p.pix_key_masked || '', adminName: p.admin_name || '', proof: p.proof || '', note: p.note || '',
     createdAt: p.created_at, updatedAt: p.updated_at,
   };

@@ -141,6 +141,16 @@ CREATE TABLE IF NOT EXISTS referral_ledger (
   note TEXT,
   created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_ledger_line ON referral_ledger(line_id);
+
+-- Colaboradores/parceiros: contas que SÓ indicam (login próprio, sem relação com o
+-- app de streaming nem com o portal do cliente). pix_* ficam criptografados.
+CREATE TABLE IF NOT EXISTS affiliates (
+  id INTEGER PRIMARY KEY,
+  name TEXT, email TEXT, username TEXT NOT NULL UNIQUE, pass_hash TEXT NOT NULL,
+  whatsapp TEXT, code TEXT NOT NULL UNIQUE,
+  line_id INTEGER,
+  pix_type TEXT, pix_enc TEXT, pix_masked TEXT,
+  created_at TEXT NOT NULL);
 `);
 
 // Bancos criados antes desta versão: acrescenta colunas novas.
@@ -150,6 +160,10 @@ try { db.exec('ALTER TABLE sale_plans ADD COLUMN old_price_cents INTEGER NOT NUL
 try { db.exec("ALTER TABLE sale_plans ADD COLUMN welcome_msg TEXT NOT NULL DEFAULT ''"); } catch { /* já existe */ }
 try { db.exec("ALTER TABLE sale_plans ADD COLUMN welcome_subject TEXT NOT NULL DEFAULT ''"); } catch { /* já existe */ }
 try { db.exec("ALTER TABLE sale_plans ADD COLUMN image TEXT NOT NULL DEFAULT ''"); } catch { /* já existe */ }
+// Programa de indicações: dono da comissão/saque/histórico pode ser um colaborador.
+try { db.exec('ALTER TABLE referral_commissions ADD COLUMN affiliate_id INTEGER'); } catch { /* já existe */ }
+try { db.exec('ALTER TABLE referral_payouts ADD COLUMN affiliate_id INTEGER'); } catch { /* já existe */ }
+try { db.exec('ALTER TABLE referral_ledger ADD COLUMN affiliate_id INTEGER'); } catch { /* já existe */ }
 
 export const one = (sql, ...a) => db.prepare(sql).get(...a) ?? null;
 export const all = (sql, ...a) => db.prepare(sql).all(...a);

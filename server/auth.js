@@ -34,7 +34,7 @@ export function ensureAdmin() {
 }
 
 // ---------- Sessões ----------
-const COOKIE = { admin: 'sid_admin', customer: 'sid_cliente' };
+const COOKIE = { admin: 'sid_admin', customer: 'sid_cliente', affiliate: 'sid_parceiro' };
 
 export function createSession(kind, subject, ip) {
   const id = randomBytes(32).toString('base64url');
@@ -58,7 +58,7 @@ export function destroySession(req, kind) {
 export const destroySessionsOf = (kind, subject) => run('DELETE FROM sessions WHERE kind = ? AND subject = ?', kind, String(subject));
 export function sessionCookie(kind, id, secure) {
   const maxAge = id ? config.sessionHours * 3600 : 0;
-  const path = kind === 'admin' ? '/api/admin' : '/api/portal';
+  const path = kind === 'admin' ? '/api/admin' : kind === 'affiliate' ? '/api/affiliate' : '/api/portal';
   // SameSite=Lax: envia o cookie em requisições do próprio site (inclui o fetch
   // do portal) e evita casos em que o Strict não era devolvido após o login.
   // A proteção contra CSRF continua pelo cabeçalho x-requested-with exigido nas escritas.

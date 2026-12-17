@@ -9,6 +9,7 @@ import { ensureAdmin, readSession } from './auth.js';
 import { open } from './crypto-box.js';
 import { adminRoutes } from './routes-admin.js';
 import { portalRoutes } from './routes-portal.js';
+import { affiliateRoutes } from './routes-affiliate.js';
 import { HttpError, log } from './util.js';
 import { apiConfigured } from './supplier.js';
 import { syncLines } from './lines.js';
@@ -58,7 +59,7 @@ function compile(table) {
     return { method, re, names, fn };
   });
 }
-const ROUTES = { admin: compile(adminRoutes), portal: compile(portalRoutes) };
+const ROUTES = { admin: compile(adminRoutes), portal: compile(portalRoutes), affiliate: compile(affiliateRoutes) };
 
 function clientIp(req) {
   if (config.trustProxy) {
@@ -126,6 +127,14 @@ async function handleApi(req, res, area, path, query) {
         ctx.admin = one('SELECT id, username FROM admins WHERE id = ?', Number(ctx.session.subject));
         if (!ctx.admin) throw new HttpError(401, 'Sessão inválida ou expirada.');
         ctx.adminName = ctx.admin.username;
+      }
+    } else if (area === 'affiliate') {
+      const open = path === '/auth/login' || path === '/auth/register';
+      ctx.session = readSession(req, 'affiliate');
+      if (!open) {
+        if (!ctx.session) throw new HttpError(401, 'Sessão inválida ou expirada.');
+        ctx.affiliate = one('SELECT * FROM affiliates WHERE id = ?', Number(ctx.session.subject));
+        if (!ctx.affiliate) throw new HttpError(401, 'Sessão inválida ou expirada.');
       }
     } else {
       ctx.session = readSession(req, 'customer');
@@ -233,7 +242,7 @@ const server = createServer(async (req, res) => {
   // servidor: a imagem é buscada aqui no backend e devolvida pelo próprio portal.
   if (url.pathname === '/api/portal/content/img' && req.method === 'GET') return serveContentImage(req, res, url);
   if (url.pathname === '/api/admin/finance/report.pdf' && req.method === 'GET') return serveFinancePdf(req, res, url);
-  const m = url.pathname.match(/^\/api\/(admin|portal)(\/.*)?$/);
+  const m = url.pathname.match(/^\/api\/(admin|portal|affiliate)(\/.*)?$/);
   if (m) return handleApi(req, res, m[1], m[2] || '/', Object.fromEntries(url.searchParams));
   if (url.pathname === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
   // O portal mudou de /app/ para /area-cliente/ — redireciona quem acessar o antigo.
