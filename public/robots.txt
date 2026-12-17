@@ -3,6 +3,7 @@ Allow: /$
 Allow: /checkout
 Disallow: /admin
 Disallow: /area-cliente
+Disallow: /colaborador
 Disallow: /app
 Disallow: /api
 
