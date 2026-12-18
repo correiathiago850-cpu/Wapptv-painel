@@ -169,7 +169,9 @@ export const portalRoutes = {
     // Contas criadas ANTES da data configurada não entram no portal (continuam no app).
     // A data vale a partir de 00:00 no horário de Brasília. Contas sem data de criação passam.
     const cutoffDay = String(appSettings().portal_block_created_before || '').trim();
-    if (/^\d{4}-\d{2}-\d{2}$/.test(cutoffDay) && line.createdAt) {
+    // Usuários na lista de exceções continuam entrando mesmo criados antes da data.
+    const allowed = (appSettings().portal_allowed_usernames || []).map((u) => String(u).trim().toLowerCase()).filter(Boolean);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(cutoffDay) && line.createdAt && !allowed.includes(username.toLowerCase())) {
       const cutoff = Date.parse(`${cutoffDay}T00:00:00-03:00`);
       const created = Date.parse(line.createdAt);
       if (Number.isFinite(cutoff) && Number.isFinite(created) && created < cutoff) {

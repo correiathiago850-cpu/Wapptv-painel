@@ -1019,6 +1019,11 @@ export const adminRoutes = {
       if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) fail(400, 'Data de bloqueio do portal inválida (use AAAA-MM-DD).');
       next.portal_block_created_before = d;
     }
+    // Exceções ao bloqueio por data: estes usuários continuam entrando no portal.
+    if (b.portal_allowed_usernames !== undefined) {
+      const raw = Array.isArray(b.portal_allowed_usernames) ? b.portal_allowed_usernames : String(b.portal_allowed_usernames || '').split(/[\n,;]+/);
+      next.portal_allowed_usernames = [...new Set(raw.map((u) => String(u).trim().toLowerCase()).filter(Boolean))].slice(0, 1000);
+    }
     if (b.referral_discount_percent !== undefined) next.referral_discount_percent = intIn(b.referral_discount_percent, 0, 100, 'Desconto da indicação');
     if (b.referral_bonus_days !== undefined) next.referral_bonus_days = intIn(b.referral_bonus_days, 0, 3650, 'Dias de bônus da indicação');
     // Programa "Indique e Ganhe" (comissão em dinheiro)

@@ -52,6 +52,8 @@ export async function renderPortalConfig() {
   const blockedUsers = h('textarea', { class: 'input', maxlength: 4000, rows: '3', placeholder: 'teste_google\noutro_usuario' });
   blockedUsers.value = (s.portal_blocked_usernames || []).join('\n');
   const blockBefore = h('input', { class: 'input', type: 'date', id: 's-block-before', value: s.portal_block_created_before || '' });
+  const allowedUsers = h('textarea', { class: 'input', id: 's-allowed-users', maxlength: 20000, rows: '4', placeholder: 'cliente_antigo1\ncliente_antigo2' });
+  allowedUsers.value = (s.portal_allowed_usernames || []).join('\n');
 
   const faqList = h('div', { class: 'form-grid' });
   const addFaq = (q = '', a = '') => {
@@ -84,7 +86,11 @@ export async function renderPortalConfig() {
       h('div', { class: 'field', style: 'margin-top:14px' },
         h('label', { for: 's-block-before' }, 'Bloquear no portal contas criadas antes de'),
         blockBefore,
-        h('span', { class: 'hint' }, 'Clientes criados ANTES desta data não entram no portal do cliente (o aplicativo continua funcionando). Deixe vazio para não bloquear ninguém.'))),
+        h('span', { class: 'hint' }, 'Clientes criados ANTES desta data não entram no portal do cliente (o aplicativo continua funcionando). Deixe vazio para não bloquear ninguém.')),
+      h('div', { class: 'field', style: 'margin-top:14px' },
+        h('label', { for: 's-allowed-users' }, 'Exceções: podem acessar o portal mesmo assim'),
+        allowedUsers,
+        h('span', { class: 'hint' }, 'Um usuário por linha. Estes clientes entram no portal mesmo tendo sido criados antes da data de bloqueio.'))),
     h('div', { class: 'form-section' }, h('h3', {}, 'Perguntas frequentes'), faqList,
       h('button', { type: 'button', class: 'btn btn-sm', onclick: () => addFaq() }, icon('plus', 16), 'Adicionar pergunta')),
     h('div', { class: 'form-actions' }, save));
@@ -96,6 +102,7 @@ export async function renderPortalConfig() {
         whatsapp_message: msg.value.trim(), allow_client_password_change: allowPwd.checked, allow_client_package_change: allowPkg.checked,
         portal_blocked_usernames: blockedUsers.value,
         portal_block_created_before: blockBefore.value,
+        portal_allowed_usernames: allowedUsers.value,
         faq: [...faqList.children].map((x) => x._get()).filter((x) => x.q && x.a),
       });
       toast('Portal do cliente salvo.');

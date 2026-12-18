@@ -244,6 +244,7 @@ export const DEFAULT_SETTINGS = {
   allow_client_package_change: false,
   portal_blocked_usernames: [], // contas "somente app" — não entram no portal do cliente
   portal_block_created_before: '', // AAAA-MM-DD: contas criadas ANTES dessa data não entram no portal ('' = desligado)
+  portal_allowed_usernames: [],   // exceções: entram no portal mesmo criadas antes da data de bloqueio
   server_url: '',
   server_url_backup: '',   // servidor reserva (não vai pro app; vira principal ao "trocar")
   // Checkout: gateway de pagamento ativo e reserva (a integração entra quando houver conta).
