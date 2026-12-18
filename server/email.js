@@ -204,19 +204,23 @@ function summaryHtml(summary) {
     </table></td></tr></table>`;
 }
 
-// Bloco de Pix copia-e-cola + botão "Pagar com Pix" para os e-mails de renovação.
+// Bloco de Pix dos e-mails de renovação: só o botão (o código Pix fica no botão,
+// que abre a página de pagamento com copiar e QR Code). Sem caixa de código solta.
 function pixHtml(pix) {
   if (!pix || !pix.copiaCola) return '';
   const val = (pix.amountCents / 100).toFixed(2).replace('.', ',');
-  const btn = pix.ticketUrl
-    ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:12px 0 2px"><tr><td style="border-radius:10px;background:#16a34a">
-        <a href="${esc(pix.ticketUrl)}" style="display:inline-block;padding:13px 22px;font-size:15px;font-weight:700;color:#ffffff;text-decoration:none">Pagar com Pix (copiar / QR Code)</a>
-      </td></tr></table>` : '';
+  // Com link de pagamento (padrão): botão que abre o Pix com "copiar" e QR Code.
+  const inner = pix.ticketUrl
+    ? `<p style="margin:0 0 12px;font-size:13px;color:#56655c">Toque no botão para copiar o código Pix e pagar (com QR Code). Seu acesso renova sozinho logo após o pagamento.</p>
+      <table role="presentation" cellpadding="0" cellspacing="0" style="margin:2px 0"><tr><td style="border-radius:10px;background:#16a34a">
+        <a href="${esc(pix.ticketUrl)}" style="display:inline-block;padding:14px 26px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none">Copiar código Pix e pagar</a>
+      </td></tr></table>`
+    // Sem link (raro): mostra o copia-e-cola como alternativa para não deixar o cliente sem opção.
+    : `<p style="margin:0 0 10px;font-size:13px;color:#56655c">Toque e segure no código abaixo para copiar e pague no app do seu banco. Seu acesso renova sozinho após o pagamento.</p>
+      <div style="font-family:Consolas,Menlo,monospace;font-size:12px;word-break:break-all;background:#ffffff;border:1px solid #cfe6d8;border-radius:8px;padding:12px;color:#0a1120">${esc(pix.copiaCola)}</div>`;
   return `<div style="margin:18px 0;padding:18px;border:1px solid #cfe6d8;border-radius:12px;background:#f1f9f4">
     <p style="margin:0 0 6px;font-size:16px;color:#0a1120"><strong>Renove agora com Pix — R$ ${val}</strong></p>
-    <p style="margin:0 0 10px;font-size:13px;color:#56655c">Toque e segure no código abaixo para copiar, ou use o botão para abrir o Pix com QR Code. Seu acesso renova sozinho logo após o pagamento.</p>
-    <div style="font-family:Consolas,Menlo,monospace;font-size:12px;word-break:break-all;background:#ffffff;border:1px solid #cfe6d8;border-radius:8px;padding:12px;color:#0a1120">${esc(pix.copiaCola)}</div>
-    ${btn}
+    ${inner}
   </div>`;
 }
 
