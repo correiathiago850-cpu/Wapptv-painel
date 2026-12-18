@@ -15,8 +15,9 @@ import { mpConfig, createPreference, createPixPayment, createCardPayment, getPay
 import { createOrder, fulfillOrder, orderByRef, orderPublic, fulfillFreeTrial, freeTrialBlocked, existingTrialCredentials } from './checkout.js';
 import { refConfig, balance, clientHistory, clientPayouts, getPixKeyMasked, setPixKey, requestPixPayout, requestDaysPayout, daySwapOptions } from './referrals.js';
 import { activateCardSubscription, cancelCardSubscription, subByLine, handleSubscriptionWebhook } from './subscriptions.js';
-import { activatePixAuto, cancelPixAuto, pixAutoByLine, handleAsaasWebhook } from './subscriptions-pix.js';
-import { asaasConfig } from './asaas.js';
+import { activatePixAuto, cancelPixAuto, pixAutoByLine, applyPixAutoPayment } from './subscriptions-pix.js';
+import { asaasConfig, getPayment as asaasGetPayment } from './asaas.js';
+import { createPixForOrder, fetchOrderPayment, pixGateway, pixReady } from './pix.js';
 
 // Confirmação do pagamento em SEGUNDO PLANO: a tela do checkout consulta o pedido
 // a cada 2-3s e precisa de resposta INSTANTÂNEA. As chamadas ao Mercado Pago e ao
@@ -31,9 +32,9 @@ function confirmOrderBg(ref, pid) {
     try {
       let order = orderByRef(ref);
       if (!order || ['fulfilled', 'test_fulfilled', 'manual'].includes(order.status)) return;
-      const payment = await getPayment(pid);
+      const payment = await fetchOrderPayment(order, pid); // busca no gateway certo (MP ou Asaas)
       const t1 = Date.now();
-      const refOk = payment.external_reference === order.ref || !payment.external_reference;
+      const refOk = payment.external_reference === order.ref || payment.external_reference === `order:${order.ref}` || !payment.external_reference;
       if (refOk && payment.status === 'approved') {
         await fulfillOrder(order, payment);
         log('Confirmação 2º plano', ref, 'getPayment=', (t1 - t0) + 'ms', 'fulfill=', (Date.now() - t1) + 'ms');
@@ -52,7 +53,7 @@ function confirmOrderBg(ref, pid) {
 const pubSettings = () => {
   const s = appSettings();
   // createUrl (link de pagamento/assinatura) é público: o app já o expõe em /app-config.json.
-  return { companyName: s.company_name, supportWhatsapp: s.support_whatsapp, supportHours: s.support_hours, whatsappMessage: s.whatsapp_message, allowPasswordChange: s.allow_client_password_change, allowPackageChange: s.allow_client_package_change, faq: s.faq, createUrl: s.renew_url || '', renewUrl: s.renovar_url || s.renew_url || '', playstoreUrl: s.playstore_url || '', appstoreUrl: s.appstore_url || '' };
+  return { companyName: s.company_name, supportWhatsapp: s.support_whatsapp, supportHours: s.support_hours, whatsappMessage: s.whatsapp_message, allowPasswordChange: s.allow_client_password_change, allowPackageChange: s.allow_client_package_change, faq: s.faq, createUrl: s.renew_url || '', renewUrl: s.renovar_url || s.renew_url || '', playstoreUrl: s.playstore_url || '', appstoreUrl: s.appstore_url || '', boletoEnabled: mpConfig().configured, pixGateway: pixGateway() };
 };
 const profileOf = (id) => one('SELECT name, email FROM profiles WHERE line_id = ?', id) || {};
 function customerView(l) {
@@ -329,6 +330,25 @@ export const portalRoutes = {
     } catch (e) { fail(502, `Não foi possível iniciar o pagamento: ${e.message}`); }
   },
 
+  // BOLETO (Mercado Pago): cria o pedido + uma preferência do Checkout Pro só com boleto
+  // e devolve o link. O Mercado Pago coleta o endereço e gera o boleto. Observação: o
+  // boleto compensa em 1 a 3 dias úteis (não é na hora), então o acesso sai quando o
+  // pagamento é confirmado pelo webhook.
+  'POST /checkout/boleto': async (ctx) => {
+    const b = ctx.body || {};
+    if (!mpConfig().configured) fail(503, 'O boleto do Mercado Pago ainda não está disponível. Fale com o suporte.');
+    const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(b.planId));
+    if (!plan) fail(400, 'Plano indisponível.');
+    const lineId = ctx.session ? (cachedLine(ctx.session.subject)?.id ?? null) : null;
+    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp }, coupon: b.coupon, ref: b.ref });
+    const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
+    try {
+      const pref = await createPreference({ ref: order.ref, planId: plan.id, planName: plan.name, amountCents: order.amount_cents, payerName: order.payer_name, payerEmail: order.payer_email, type: order.type }, baseUrl, { restrictTo: 'ticket' });
+      run('UPDATE checkout_orders SET gateway=?, mp_preference_id=?, updated_at=? WHERE id=?', 'mercadopago', pref.id, nowIso(), order.id);
+      return { ref: order.ref, initPoint: pref.initPoint };
+    } catch (e) { fail(502, `Não foi possível gerar o boleto: ${e.message}`); }
+  },
+
   // Cria o pedido ANTES do cartão (para ter o valor autoritativo + a Public Key que o
   // Card Brick precisa). A Public Key é pública por natureza (usada no navegador).
   'POST /checkout/order-init': (ctx) => {
@@ -372,17 +392,22 @@ export const portalRoutes = {
   // PIX NA PRÓPRIA TELA (sem redirecionar): gera o QR Code e o copia-e-cola.
   'POST /checkout/pix': async (ctx) => {
     const b = ctx.body || {};
-    if (!mpConfig().configured) fail(503, 'O pagamento ainda não está disponível. Fale com o suporte.');
+    if (!pixReady()) fail(503, 'O pagamento ainda não está disponível. Fale com o suporte.');
     const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(b.planId));
     if (!plan) fail(400, 'Plano indisponível.');
     const lineId = ctx.session ? (cachedLine(ctx.session.subject)?.id ?? null) : null;
     const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp }, coupon: b.coupon, ref: b.ref });
     const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
     try {
-      const pix = await createPixPayment({ ref: order.ref, planName: plan.name, amountCents: order.amount_cents }, { name: b.name, email: b.email, cpf: b.cpf }, baseUrl);
-      run('UPDATE checkout_orders SET mp_payment_id = ?, mp_status = ?, updated_at = ? WHERE id = ?', String(pix.paymentId), pix.status, nowIso(), order.id);
-      return { ref: order.ref, amountCents: order.amount_cents, qrBase64: pix.qrBase64, qrCode: pix.qrCode };
-    } catch (e) { fail(502, `Não foi possível gerar o PIX: ${e.message}`); }
+      // Segue o seletor do painel NA HORA: Asaas gera QR Asaas, Mercado Pago gera QR MP.
+      const pix = await createPixForOrder(order, { name: b.name, email: b.email, cpf: b.cpf, whatsapp: b.whatsapp }, baseUrl);
+      run('UPDATE checkout_orders SET gateway=?, mp_payment_id=?, mp_status=?, pix_code=?, pix_qr=?, updated_at=? WHERE id=?',
+        pix.gateway, String(pix.paymentId), pix.status, pix.copiaCola || '', pix.qrBase64 || '', nowIso(), order.id);
+      // Guarda o CPF do cliente já existente (renovação) para os próximos Pix pelo Asaas.
+      const cpf = String(b.cpf || '').replace(/\D/g, '');
+      if (lineId && cpf.length === 11) { try { run("UPDATE profiles SET cpf=? WHERE line_id=?", cpf, lineId); } catch { /* best-effort */ } }
+      return { ref: order.ref, amountCents: order.amount_cents, qrBase64: pix.qrBase64, qrCode: pix.copiaCola };
+    } catch (e) { fail(e.status || 502, e.needCpf ? e.message : `Não foi possível gerar o PIX: ${e.message}`); }
   },
 
   // TESTE GRÁTIS (sem pagamento), limitado a 1 por IP. Cria o teste na hora e devolve o acesso.
@@ -534,6 +559,7 @@ export const portalRoutes = {
     const email = b.email || one('SELECT email FROM profiles WHERE line_id=?', l.id)?.email || '';
     try {
       const r = await activatePixAuto({ line: l, cpf, name: b.name || l.name, email, phone: b.phone });
+      try { run("UPDATE profiles SET cpf=? WHERE line_id=?", cpf, l.id); } catch { /* best-effort */ }
       return { ok: true, copiaCola: r.copiaCola, qrBase64: r.qrBase64, amountCents: r.amountCents, planName: r.planName };
     } catch (e) { fail(e.status || 502, e.message); }
   },
@@ -546,9 +572,24 @@ export const portalRoutes = {
 
   // Webhook do Asaas (chamado pelos servidores do Asaas; sem cookie/sessão).
   // Não confiamos no corpo: usamos o ID só para BUSCAR o pagamento real na API.
+  // Roteia: 'order:REF' = pedido do checkout/renovação; 'line:ID' = Pix Automático.
   'POST /asaas/webhook': async (ctx) => {
-    try { return await handleAsaasWebhook(ctx.body || {}); }
-    catch (e) { log('Webhook Asaas falhou:', e.message); return { ok: true }; }
+    try {
+      const ev = ctx.body || {};
+      if (!/^PAYMENT_(RECEIVED|CONFIRMED)$/.test(String(ev.event || ''))) return { ok: true };
+      const pid = ev.payment?.id;
+      if (!pid) return { ok: true };
+      const pay = await asaasGetPayment(pid);
+      if (!/^(RECEIVED|CONFIRMED|RECEIVED_IN_CASH)$/.test(String(pay?.status || ''))) return { ok: true };
+      const ext = String(pay.externalReference || '');
+      const mo = /^order:(.+)$/.exec(ext);
+      if (mo) {
+        const order = orderByRef(mo[1]);
+        if (order) await fulfillOrder(order, { id: pay.id, status: 'approved', transaction_amount: Number(pay.value) || 0, payment_type_id: 'pix' });
+        return { ok: true };
+      }
+      return await applyPixAutoPayment(pay); // Pix Automático (line:ID)
+    } catch (e) { log('Webhook Asaas falhou:', e.message); return { ok: true }; }
   },
 
   // Usuário e senha do próprio cliente (para apps que só pedem login, como o Max Player).

@@ -12,6 +12,7 @@ import { combinedByKey } from './catalog.js';
 import { seal, open } from './crypto-box.js';
 import { mpConfig, createPixPayment } from './mercadopago.js';
 import { pauseCardForPixCycle } from './subscriptions-pix.js';
+import { createPixForOrder, pixReady } from './pix.js';
 import { recordReferralCommission } from './referrals.js';
 import { wa, log, nowIso } from './util.js';
 import { randomBytes } from 'node:crypto';
@@ -68,7 +69,7 @@ export function createOrder({ type = 'new', lineId = null, plan, payer = {}, cou
 // para não gerar vários códigos. Quando pago, o webhook renova a conta sozinho.
 export async function ensureRenewalPix(line) {
   try {
-    if (!mpConfig().configured) return null;
+    if (!pixReady() && !mpConfig().configured) return null;
     const plan = one('SELECT * FROM sale_plans WHERE id=(SELECT plan_id FROM profiles WHERE line_id=?)', line.id);
     if (!plan || !plan.price_cents) return null;
     const cycle = String(line.expDate || '').slice(0, 10);
@@ -79,16 +80,24 @@ export async function ensureRenewalPix(line) {
     const renovarUrl = (ref) => `${baseUrl}/renovar/?ref=${encodeURIComponent(ref)}`;
     const existing = one("SELECT * FROM checkout_orders WHERE line_id=? AND type='renew' AND renew_cycle=? AND status='pending' AND pix_code IS NOT NULL ORDER BY id DESC LIMIT 1", line.id, cycle);
     if (existing && existing.pix_code) return { copiaCola: existing.pix_code, renovarUrl: renovarUrl(existing.ref), amountCents: existing.amount_cents, planName: existing.plan_name };
-    const email = one('SELECT email FROM profiles WHERE line_id=?', line.id)?.email || '';
+    const prof = one('SELECT email, cpf FROM profiles WHERE line_id=?', line.id) || {};
+    const email = prof.email || '';
     const order = createOrder({ type: 'renew', lineId: line.id, plan, payer: { email } });
     run('UPDATE checkout_orders SET renew_cycle=? WHERE id=?', cycle, order.id);
     const expiresAt = `${cycle}T23:59:59.000-03:00`; // válido até o fim do dia do vencimento (Brasília)
-    const pix = await createPixPayment(
-      { amountCents: order.amount_cents, planName: `Renovação ${plan.name}`, ref: order.ref, dateOfExpiration: expiresAt },
-      { email, name: '' }, baseUrl,
-    );
-    run('UPDATE checkout_orders SET mp_payment_id=?, mp_status=?, pix_code=?, pix_ticket=?, pix_qr=?, updated_at=? WHERE id=?', String(pix.paymentId), pix.status, pix.qrCode || '', pix.ticketUrl || '', pix.qrBase64 || '', nowIso(), order.id);
-    return pix.qrCode ? { copiaCola: pix.qrCode, renovarUrl: renovarUrl(order.ref), amountCents: order.amount_cents, planName: plan.name } : null;
+    // Segue o seletor do painel. O Asaas exige CPF: se o cliente ainda não tem CPF
+    // salvo, cai no Mercado Pago para o cliente não ficar sem o Pix do e-mail.
+    let pix;
+    try {
+      const r = await createPixForOrder({ ...order, plan_name: `Renovação ${plan.name}` }, { email, cpf: prof.cpf, name: '' }, baseUrl, { dueYmd: cycle });
+      pix = { gateway: r.gateway, paymentId: r.paymentId, status: r.status, copiaCola: r.copiaCola, qrBase64: r.qrBase64 };
+    } catch (e) {
+      if (!e.needCpf || !mpConfig().configured) throw e;
+      const mp = await createPixPayment({ amountCents: order.amount_cents, planName: `Renovação ${plan.name}`, ref: order.ref, dateOfExpiration: expiresAt }, { email, name: '' }, baseUrl);
+      pix = { gateway: 'mercadopago', paymentId: mp.paymentId, status: mp.status, copiaCola: mp.qrCode, qrBase64: mp.qrBase64 };
+    }
+    run('UPDATE checkout_orders SET gateway=?, mp_payment_id=?, mp_status=?, pix_code=?, pix_qr=?, updated_at=? WHERE id=?', pix.gateway, String(pix.paymentId), pix.status, pix.copiaCola || '', pix.qrBase64 || '', nowIso(), order.id);
+    return pix.copiaCola ? { copiaCola: pix.copiaCola, renovarUrl: renovarUrl(order.ref), amountCents: order.amount_cents, planName: plan.name } : null;
   } catch (e) { log('ensureRenewalPix falhou:', e.message); return null; }
 }
 

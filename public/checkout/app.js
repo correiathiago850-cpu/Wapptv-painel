@@ -400,18 +400,23 @@ function renderCheckout(plan) {
   const cpf = el('input', { class: 'input', inputmode: 'numeric', placeholder: '000.000.000-00 (para o PIX)' });
 
   const methodBox = el('div', { class: 'method-box' });
+  const BOLETO = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="M7 9v6M10 9v6M13 9v6M17 9v6"/></svg>';
   const payPix = el('div', { class: 'pay sel', onclick: () => setMethod('pix') }, el('span', { html: PIX }), 'PIX', el('small', {}, 'Aprovação na hora'));
   const payCard = el('div', { class: 'pay', onclick: () => setMethod('card') }, el('span', { html: CARD }), 'Cartão', el('small', {}, 'Renova sozinho'));
+  const payBoleto = el('div', { class: 'pay', style: 'display:none', onclick: () => setMethod('boleto') }, el('span', { html: BOLETO }), 'Boleto', el('small', {}, 'Compensa em dias'));
+  // Boleto só aparece quando o Mercado Pago está configurado (é um recurso do MP).
+  getPublic().then((p) => { if (p && p.boletoEnabled) payBoleto.style.display = ''; }).catch(() => {});
 
   function setMethod(m) {
     method = m;
     payPix.classList.toggle('sel', m === 'pix');
     payCard.classList.toggle('sel', m === 'card');
-    // Com o Checkout Pro, o pagamento é finalizado no ambiente seguro do Mercado Pago
-    // (PIX, cartão ou boleto). Não pedimos dados de cartão aqui.
+    payBoleto.classList.toggle('sel', m === 'boleto');
     const txt = m === 'pix'
       ? 'O QR Code do PIX aparece aqui mesmo, nesta tela. Você paga pelo app do seu banco e a confirmação é automática — sem sair do site.'
-      : 'Você digita o cartão num formulário seguro do Mercado Pago, aqui mesmo na tela (sem sair do site). Crédito ou débito, pode parcelar.';
+      : m === 'boleto'
+        ? 'Você será levado ao ambiente seguro do Mercado Pago para gerar o boleto. Atenção: o boleto leva de 1 a 3 dias úteis para compensar — seu acesso é liberado assim que o pagamento é confirmado.'
+        : 'Você digita o cartão num formulário seguro do Mercado Pago, aqui mesmo na tela (sem sair do site). Crédito ou débito, pode parcelar.';
     methodBox.replaceChildren(el('div', {}, txt));
   }
   setMethod('pix');
@@ -487,13 +492,17 @@ function renderCheckout(plan) {
     if (!name.value.trim() || !email.value.trim()) { showErr('Preencha seu nome e e-mail para continuar.'); return; }
     finalize.disabled = true;
     const old = finalize.textContent;
-    finalize.textContent = method === 'pix' ? 'Gerando PIX…' : 'Abrindo o pagamento…';
+    finalize.textContent = method === 'pix' ? 'Gerando PIX…' : method === 'boleto' ? 'Gerando boleto…' : 'Abrindo o pagamento…';
     try {
       if (method === 'pix') {
         if (!cpf.value.trim()) { showErr('Informe seu CPF para gerar o PIX.'); finalize.disabled = false; finalize.textContent = old; return; }
         const r = await apiPost('/api/portal/checkout/pix', { ...commonBody(), cpf: cpf.value.trim() });
         if (r.qrCode || r.qrBase64) { showPix(r); return; }
         showErr(r.error ? `Mercado Pago: ${r.error}` : 'Não foi possível gerar o PIX agora. Tente de novo em instantes.');
+      } else if (method === 'boleto') {
+        const r = await apiPost('/api/portal/checkout/boleto', commonBody());
+        if (r.initPoint) { location.href = r.initPoint; return; }
+        showErr(r.error ? `Mercado Pago: ${r.error}` : 'Não foi possível gerar o boleto agora. Tente de novo em instantes.');
       } else {
         const init = await apiPost('/api/portal/checkout/order-init', commonBody());
         if (init.ref && init.publicKey) { await showCard(init); return; }
@@ -559,7 +568,7 @@ function renderCheckout(plan) {
     refPanel,
     el('div', { class: 'panel' },
       el('h4', {}, 'Forma de pagamento'),
-      el('div', { class: 'pays' }, payPix, payCard),
+      el('div', { class: 'pays' }, payPix, payCard, payBoleto),
       methodBox),
     finalize,
     payErr,

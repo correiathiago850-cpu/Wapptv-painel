@@ -46,10 +46,10 @@ export async function testConnection(key, baseUrl) {
   return { ok: true, account };
 }
 
-// Garante um cliente no Asaas (procura por externalReference = linha; cria se não houver).
-// O Pix Automático exige CPF/CNPJ do pagador — por isso ele é pedido na ativação.
-export async function ensureCustomer({ lineId, name, email, cpf, phone }) {
-  const ext = `line:${lineId}`;
+// Garante um cliente no Asaas (procura por externalReference; cria se não houver).
+// `ext` identifica o cliente (ex.: 'line:12' para o Pix Automático, 'order:ABC' no checkout).
+// O Pix do Asaas exige CPF/CNPJ do pagador — por isso ele é pedido.
+export async function ensureCustomer({ ext, name, email, cpf, phone }) {
   try {
     const found = await asaasFetch(`/customers?externalReference=${encodeURIComponent(ext)}&limit=1`);
     if (found?.data?.[0]?.id) return found.data[0].id;
@@ -115,8 +115,9 @@ export async function cancelAuthorization(id) {
 }
 
 // ---------- PIX AVULSO (quando "Pix" está apontado para o Asaas) ----------
-// Cria uma cobrança Pix única e devolve o QR + copia-e-cola. `dueDate` = dia do vencimento.
-export async function createPix({ lineId, planName, amountCents, customer, dueDate }) {
+// Cria uma cobrança Pix única e devolve o QR + copia-e-cola. `ext` = referência do
+// pedido (ex.: 'order:ABC') para o webhook achar e liberar. `dueDate` = vencimento.
+export async function createPix({ ext, planName, amountCents, customer, dueDate }) {
   const pay = await asaasFetch('/payments', {
     method: 'POST',
     body: {
@@ -125,7 +126,7 @@ export async function createPix({ lineId, planName, amountCents, customer, dueDa
       value: reais(amountCents),
       dueDate: ymd(dueDate || Date.now()),
       description: String(planName || 'Renovação Wapp TV').slice(0, 100),
-      externalReference: `line:${lineId}`,
+      externalReference: String(ext || ''),
     },
   });
   const qr = await asaasFetch(`/payments/${encodeURIComponent(pay.id)}/pixQrCode`);

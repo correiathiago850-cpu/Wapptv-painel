@@ -186,6 +186,8 @@ try { db.exec('ALTER TABLE referral_payouts ADD COLUMN affiliate_id INTEGER'); }
 try { db.exec('ALTER TABLE referral_ledger ADD COLUMN affiliate_id INTEGER'); } catch { /* já existe */ }
 // Guarda o plano que o cliente usa (para gerar o Pix de renovação no valor certo).
 try { db.exec('ALTER TABLE profiles ADD COLUMN plan_id INTEGER'); } catch { /* já existe */ }
+// CPF do cliente (quando informado): necessário para gerar Pix pelo Asaas nas renovações.
+try { db.exec("ALTER TABLE profiles ADD COLUMN cpf TEXT NOT NULL DEFAULT ''"); } catch { /* já existe */ }
 // Contadores da assinatura (bancos criados na 1ª versão da tabela).
 try { db.exec('ALTER TABLE subscriptions ADD COLUMN charges_seen INTEGER NOT NULL DEFAULT 0'); } catch { /* já existe */ }
 try { db.exec('ALTER TABLE subscriptions ADD COLUMN periods_granted INTEGER NOT NULL DEFAULT 0'); } catch { /* já existe */ }

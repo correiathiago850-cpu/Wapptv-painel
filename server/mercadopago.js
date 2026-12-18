@@ -51,7 +51,7 @@ export async function testConnection(token) {
 // Cria uma preferência de Checkout Pro (a tela hospedada do Mercado Pago, com
 // PIX, cartão e boleto). Devolve o link (init_point) para redirecionar o cliente.
 // `order` traz: ref, planName, amountCents, payer {name,email}. baseUrl = origem do site.
-export async function createPreference(order, baseUrl) {
+export async function createPreference(order, baseUrl, { restrictTo } = {}) {
   const unit = Math.max(0.5, Math.round(order.amountCents) / 100); // MP usa reais (float)
   const back = (p) => `${baseUrl}/checkout/retorno.html?ref=${encodeURIComponent(order.ref)}&st=${p}`;
   const body = {
@@ -64,7 +64,11 @@ export async function createPreference(order, baseUrl) {
     statement_descriptor: 'WAPPTV',
     metadata: { ref: order.ref, type: order.type || 'new' },
   };
-  const r = await mpFetch('/checkout/preferences', { method: 'POST', body, idempotencyKey: order.ref });
+  // Deixa SÓ o boleto disponível (exclui os outros tipos) quando restrictTo === 'ticket'.
+  if (restrictTo === 'ticket') {
+    body.payment_methods = { excluded_payment_types: [{ id: 'credit_card' }, { id: 'debit_card' }, { id: 'prepaid_card' }, { id: 'bank_transfer' }, { id: 'account_money' }] };
+  }
+  const r = await mpFetch('/checkout/preferences', { method: 'POST', body, idempotencyKey: restrictTo ? `${order.ref}:${restrictTo}` : order.ref });
   return { id: r.id, initPoint: r.init_point || r.sandbox_init_point, sandboxInitPoint: r.sandbox_init_point };
 }
 

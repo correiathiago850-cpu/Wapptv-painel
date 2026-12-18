@@ -6,7 +6,7 @@
 //   no MP é PAUSADO para aquele ciclo e RETOMADO antes do próximo vencimento, para o MP
 //   não cobrar duas vezes. (Os gateways não se falam: nosso sistema é o cérebro.)
 import { one, run, all } from './db.js';
-import { ensureCustomer, createPixAutoAuthorization, cancelAuthorization, getPayment } from './asaas.js';
+import { ensureCustomer, createPixAutoAuthorization, cancelAuthorization } from './asaas.js';
 import { cancelSubscription, pauseSubscription, resumeSubscription } from './mercadopago.js';
 import { api } from './supplier.js';
 import { cachedLines } from './lines.js';
@@ -32,7 +32,7 @@ const subByExternalPayment = (pid) => one('SELECT * FROM subscriptions WHERE las
 export async function activatePixAuto({ line, cpf, name, email, phone }) {
   const plan = one('SELECT * FROM sale_plans WHERE id=(SELECT plan_id FROM profiles WHERE line_id=?)', line.id);
   if (!plan || !plan.price_cents) { const e = new Error('Não encontrei o plano atual deste cliente para gerar o Pix Automático.'); e.status = 400; throw e; }
-  const customer = await ensureCustomer({ lineId: line.id, name, email, cpf, phone });
+  const customer = await ensureCustomer({ ext: `line:${line.id}`, name, email, cpf, phone });
   const auth = await createPixAutoAuthorization({
     lineId: line.id, planName: plan.name, amountCents: plan.price_cents, frequencyDays: plan.days,
     customer, nextDueDate: line.expDate || Date.now(),
@@ -91,18 +91,13 @@ export async function runSubReactivations() {
   }
 }
 
-// ---------- WEBHOOK do Asaas ----------
-// O Asaas chama esta rota quando uma cobrança é recebida. Não confiamos no corpo:
-// usamos o ID para buscar o pagamento real e confirmar.
-export async function handleAsaasWebhook(event) {
-  const type = String(event?.event || '');
-  if (!/^PAYMENT_(RECEIVED|CONFIRMED)$/.test(type)) return { ok: true };
-  const pid = event?.payment?.id;
-  if (!pid) return { ok: true };
-  let pay; try { pay = await getPayment(pid); } catch (e) { log('Asaas getPayment falhou:', e.message); return { ok: true }; }
-  if (!/^(RECEIVED|CONFIRMED|RECEIVED_IN_CASH)$/.test(String(pay?.status || ''))) return { ok: true };
-  const m = /^line:(\d+)$/.exec(String(pay.externalReference || ''));
-  if (!m) return { ok: true };
+// ---------- PIX AUTOMÁTICO: aplica um pagamento recebido ----------
+// Recebe o pagamento JÁ buscado na API do Asaas (externalReference = 'line:ID') e
+// renova a linha. O roteamento do webhook (pedido x Pix Automático) fica em routes-portal.
+export async function applyPixAutoPayment(pay) {
+  const pid = pay?.id;
+  const m = /^line:(\d+)$/.exec(String(pay?.externalReference || ''));
+  if (!pid || !m) return { ok: true };
   const lineId = Number(m[1]);
   const sub = pixAutoByLine(lineId);
 
