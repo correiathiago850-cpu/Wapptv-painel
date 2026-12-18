@@ -166,6 +166,17 @@ export const portalRoutes = {
       audit({ actorType: 'customer', actorId: line.id, actorName: line.username, action: 'portal.login', ok: false, detail: 'conta somente-app (bloqueada no portal)', ip: ctx.ip });
       fail(403, 'Esta conta é somente para o aplicativo e não tem acesso ao portal do cliente.');
     }
+    // Contas criadas ANTES da data configurada não entram no portal (continuam no app).
+    // A data vale a partir de 00:00 no horário de Brasília. Contas sem data de criação passam.
+    const cutoffDay = String(appSettings().portal_block_created_before || '').trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(cutoffDay) && line.createdAt) {
+      const cutoff = Date.parse(`${cutoffDay}T00:00:00-03:00`);
+      const created = Date.parse(line.createdAt);
+      if (Number.isFinite(cutoff) && Number.isFinite(created) && created < cutoff) {
+        audit({ actorType: 'customer', actorId: line.id, actorName: line.username, action: 'portal.login', ok: false, detail: `conta criada antes de ${cutoffDay} (bloqueada no portal)`, ip: ctx.ip });
+        fail(403, 'Sua conta não tem acesso ao portal do cliente. Fale com o suporte pelo WhatsApp.');
+      }
+    }
     loginOk(key); loginOk(keyUser);
     const sid = createSession('customer', line.id, ctx.ip);
     const url = buildServerUrl(line.username, password);

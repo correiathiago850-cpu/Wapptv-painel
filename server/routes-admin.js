@@ -1013,6 +1013,12 @@ export const adminRoutes = {
       const raw = Array.isArray(b.portal_blocked_usernames) ? b.portal_blocked_usernames : String(b.portal_blocked_usernames || '').split(/[\n,;]+/);
       next.portal_blocked_usernames = [...new Set(raw.map((u) => String(u).trim().toLowerCase()).filter(Boolean))].slice(0, 200);
     }
+    // Bloqueio por data: contas criadas ANTES desta data (AAAA-MM-DD) não entram no portal.
+    if (b.portal_block_created_before !== undefined) {
+      const d = String(b.portal_block_created_before || '').trim();
+      if (d && !/^\d{4}-\d{2}-\d{2}$/.test(d)) fail(400, 'Data de bloqueio do portal inválida (use AAAA-MM-DD).');
+      next.portal_block_created_before = d;
+    }
     if (b.referral_discount_percent !== undefined) next.referral_discount_percent = intIn(b.referral_discount_percent, 0, 100, 'Desconto da indicação');
     if (b.referral_bonus_days !== undefined) next.referral_bonus_days = intIn(b.referral_bonus_days, 0, 3650, 'Dias de bônus da indicação');
     // Programa "Indique e Ganhe" (comissão em dinheiro)
