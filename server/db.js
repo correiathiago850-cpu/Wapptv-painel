@@ -236,8 +236,11 @@ export const DEFAULT_SETTINGS = {
   server_url: '',
   server_url_backup: '',   // servidor reserva (não vai pro app; vira principal ao "trocar")
   // Checkout: gateway de pagamento ativo e reserva (a integração entra quando houver conta).
-  payment_gateway: 'none', // none | mercadopago | asaas | outro
+  payment_gateway: 'none', // none | mercadopago | asaas | outro (legado/global)
   payment_gateway_backup: 'none',
+  // Seleção POR TIPO de pagamento (o que o cliente escolheu: cartão no MP, Pix no Asaas).
+  payment_gateway_card: 'mercadopago',
+  payment_gateway_pix: 'mercadopago',
   // Mensagem de boas-vindas (ao assinar) — pronta para disparar quando e-mail/WhatsApp ligarem.
   welcome_enabled: false,
   welcome_channels: ['whatsapp'],

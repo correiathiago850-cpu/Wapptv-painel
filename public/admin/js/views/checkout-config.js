@@ -12,15 +12,38 @@ export async function renderCheckoutConfig() {
   const d = await get('/settings');
   const s = d.settings;
   const mp = d.mp || {};
-  const active = h('select', { class: 'input' }, GATEWAYS.map(([v, l]) => h('option', { value: v }, l)));
-  active.value = s.payment_gateway || 'none';
-  const backup = h('select', { class: 'input' }, GATEWAYS.map(([v, l]) => h('option', { value: v }, l)));
-  backup.value = s.payment_gateway_backup || 'none';
+  const asaas = d.asaas || {};
+  // Seleção POR TIPO de pagamento: um gateway para o cartão, outro para o Pix.
+  const cardGw = h('select', { class: 'input' }, GATEWAYS.filter(([v]) => v !== 'none').map(([v, l]) => h('option', { value: v }, l)));
+  cardGw.value = s.payment_gateway_card || 'mercadopago';
+  const pixGw = h('select', { class: 'input' }, GATEWAYS.filter(([v]) => v !== 'none').map(([v, l]) => h('option', { value: v }, l)));
+  pixGw.value = s.payment_gateway_pix || 'mercadopago';
   const save = h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
     save.disabled = true;
-    try { await put('/settings', { payment_gateway: active.value, payment_gateway_backup: backup.value }); toast('Checkout salvo.'); }
+    try { await put('/settings', { payment_gateway_card: cardGw.value, payment_gateway_pix: pixGw.value }); toast('Checkout salvo.'); }
     catch (e) { toast(e.message, 'err'); } finally { save.disabled = false; }
   } }, icon('check', 18), 'Salvar');
+
+  // ----- Asaas (chave guardada com segurança no servidor) -----
+  const asMode = h('select', { class: 'input' }, h('option', { value: 'sandbox' }, 'Sandbox (teste)'), h('option', { value: 'prod' }, 'Produção (cobrança real)'));
+  asMode.value = asaas.mode || 'sandbox';
+  const asKey = h('input', { class: 'input', type: 'password', value: '', maxlength: 500, autocomplete: 'off', spellcheck: 'false',
+    placeholder: asaas.has_api_key ? '•••• já configurada (deixe em branco para manter)' : '$aact_... (API key secreta do Asaas)' });
+  const asStatus = h('span', { class: `pill ${asaas.has_api_key ? 'active' : ''}` }, asaas.has_api_key ? 'API key configurada' : 'API key pendente');
+  const saveAsaas = h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
+    saveAsaas.disabled = true;
+    try {
+      const body = { mode: asMode.value };
+      if (asKey.value.trim()) body.api_key = asKey.value.trim();
+      const r = await put('/settings/asaas', body);
+      asKey.value = '';
+      const na = r.asaas || {};
+      asStatus.className = `pill ${na.has_api_key ? 'active' : ''}`;
+      asStatus.textContent = na.has_api_key ? 'API key configurada' : 'API key pendente';
+      asKey.placeholder = na.has_api_key ? '•••• já configurada (deixe em branco para manter)' : '$aact_... (API key secreta do Asaas)';
+      toast('Asaas salvo com segurança.');
+    } catch (e) { toast(e.message, 'err'); } finally { saveAsaas.disabled = false; }
+  } }, icon('check', 18), 'Salvar chave');
 
   // ----- Mensagem de boas-vindas (ao assinar) — fica aqui no Checkout, pois é
   // disparada no momento da compra. -----
@@ -84,7 +107,7 @@ export async function renderCheckoutConfig() {
     h('div', { class: 'page-head' }, h('h1', {}, 'Checkout')),
     h('div', { class: 'note-box' },
       h('strong', {}, 'Como funciona: '),
-      'a tela que o cliente vê (layout) é sempre a mesma. Aqui você escolhe qual "motor de pagamento" ela usa por trás e deixa um reserva. Trocar aqui ', h('strong', {}, 'não muda nada'), ' para o cliente.'),
+      'a tela que o cliente vê (layout) é sempre a mesma. Aqui você escolhe qual "motor de pagamento" cobra o cartão e o Pix. Trocar aqui ', h('strong', {}, 'não muda nada'), ' para o cliente.'),
     h('section', { class: 'panel panel-pad form-grid' },
       h('div', { class: 'page-head' }, h('h3', {}, 'Mercado Pago'), h('div', { class: 'spacer' }), mpStatus),
       h('p', { class: 'muted' }, 'Cole aqui as chaves do Mercado Pago. O Access Token é guardado criptografado no servidor e nunca volta para a tela, nunca vai para o navegador do cliente e nunca para o GitHub. Comece pelo modo "Teste" para validar sem dinheiro de verdade.'),
@@ -95,10 +118,18 @@ export async function renderCheckoutConfig() {
       h('div', { class: 'btn-row' }, saveMp, testMp),
       mpTestResult),
     h('section', { class: 'panel panel-pad form-grid' },
-      h('h3', {}, 'Gateway de pagamento'),
+      h('div', { class: 'page-head' }, h('h3', {}, 'Asaas'), h('div', { class: 'spacer' }), asStatus),
+      h('p', { class: 'muted' }, 'Cole aqui a API key do Asaas (usada para o Pix Automático). É guardada criptografada no servidor e nunca volta para a tela. Comece pelo Sandbox para testar sem dinheiro de verdade.'),
       h('div', { class: 'form-grid two' },
-        h('div', { class: 'field' }, h('label', {}, 'Gateway ativo'), active, h('span', { class: 'hint' }, 'O que será usado para cobrar.')),
-        h('div', { class: 'field' }, h('label', {}, 'Gateway reserva'), backup, h('span', { class: 'hint' }, 'Para trocar rápido se o ativo falhar.'))),
+        h('div', { class: 'field' }, h('label', {}, 'Modo'), asMode, h('span', { class: 'hint' }, 'Sandbox para testes; Produção para cobrança real.')),
+        h('div', { class: 'field' }, h('label', {}, 'API key (secreta)'), asKey, h('span', { class: 'hint' }, 'Depois de salva não aparece mais. Para trocar, cole uma nova; para manter, deixe em branco.'))),
+      h('div', {}, saveAsaas)),
+    h('section', { class: 'panel panel-pad form-grid' },
+      h('h3', {}, 'Gateway por tipo de pagamento'),
+      h('p', { class: 'muted' }, 'Escolha qual "motor" cobra cada forma de pagamento. Você pode trocar a qualquer momento — o cliente não vê diferença.'),
+      h('div', { class: 'form-grid two' },
+        h('div', { class: 'field' }, h('label', {}, '💳 Cartão'), cardGw, h('span', { class: 'hint' }, 'Quem processa o cartão (e a renovação automática no cartão).')),
+        h('div', { class: 'field' }, h('label', {}, '📱 Pix'), pixGw, h('span', { class: 'hint' }, 'Quem processa o Pix (o Pix Automático recorrente só existe no Asaas).'))),
       h('div', {}, save)),
     h('section', { class: 'panel panel-pad form-grid' },
       h('h3', {}, 'Mensagem de boas-vindas (ao assinar)'),

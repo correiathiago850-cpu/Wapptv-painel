@@ -949,10 +949,12 @@ export const adminRoutes = {
     // Só informamos se já está configurado, o modo (teste/produção) e a Public Key
     // (que é pública por natureza, usada na telinha do cartão).
     const mp = getSetting('mp', {}) || {};
+    const asaas = getSetting('asaas', {}) || {};
     return {
       settings: appSettings(),
       api: { base_url: c.baseUrl, auth_mode: c.authMode, api_key_masked: mask(c.apiKey), has_api_key: Boolean(c.apiKey), username: c.username, has_password: Boolean(c.password), configured: apiConfigured() },
       mp: { mode: mp.mode || 'test', public_key: mp.public_key || '', has_access_token: Boolean(mp.access_token_enc) },
+      asaas: { mode: asaas.mode || 'sandbox', has_api_key: Boolean(asaas.api_key_enc) },
     };
   },
 
@@ -1024,6 +1026,9 @@ export const adminRoutes = {
     const GW = ['none', 'mercadopago', 'asaas', 'outro'];
     if (b.payment_gateway !== undefined) next.payment_gateway = GW.includes(b.payment_gateway) ? b.payment_gateway : 'none';
     if (b.payment_gateway_backup !== undefined) next.payment_gateway_backup = GW.includes(b.payment_gateway_backup) ? b.payment_gateway_backup : 'none';
+    // Seleção por tipo de pagamento (cartão / Pix).
+    if (b.payment_gateway_card !== undefined) next.payment_gateway_card = GW.includes(b.payment_gateway_card) ? b.payment_gateway_card : 'mercadopago';
+    if (b.payment_gateway_pix !== undefined) next.payment_gateway_pix = GW.includes(b.payment_gateway_pix) ? b.payment_gateway_pix : 'mercadopago';
     // Mensagem de boas-vindas
     if (b.welcome_enabled !== undefined) next.welcome_enabled = Boolean(b.welcome_enabled);
     if (b.welcome_message !== undefined) next.welcome_message = str(b.welcome_message, 1000, 'Mensagem de boas-vindas') || '';
@@ -1080,6 +1085,23 @@ export const adminRoutes = {
     }
     audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'settings.mp_update', ok: true, detail: next.mode || 'test', ip: ctx.ip });
     return adminRoutes['GET /settings'](ctx);
+  },
+  // Asaas: guarda a API key CRIPTOGRAFADA no servidor (nunca volta para a tela nem
+  // vai para o GitHub). Usada para Pix Automático / cobranças pelo Asaas.
+  'PUT /settings/asaas': (ctx) => {
+    const b = ctx.body || {};
+    const cur = getSetting('asaas', {}) || {};
+    const next = { ...cur };
+    if (b.mode !== undefined) next.mode = b.mode === 'prod' ? 'prod' : 'sandbox';
+    if (b.api_key) {
+      const k = String(b.api_key).trim();
+      if (k.length < 20) fail(400, 'API key do Asaas parece curta demais. Confira e cole de novo.');
+      next.api_key_enc = seal(k); // criptografada; nunca é devolvida
+    }
+    if (b.clear) { delete next.api_key_enc; }
+    setSetting('asaas', next);
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'settings.asaas_update', ok: true, detail: next.mode || 'sandbox', ip: ctx.ip });
+    return { asaas: { mode: next.mode || 'sandbox', has_api_key: Boolean(next.api_key_enc) } };
   },
   // Testa, a partir do servidor, se a chave do Mercado Pago salva funciona.
   'POST /settings/mp/test': async (ctx) => {
