@@ -10,7 +10,7 @@ import { normalizeLine, syncLines, cachedLines, absorbLine } from './lines.js';
 import { sendActionEmail } from './email.js';
 import { combinedByKey } from './catalog.js';
 import { seal, open } from './crypto-box.js';
-import { mpConfig } from './mercadopago.js';
+import { mpConfig, createPixPayment } from './mercadopago.js';
 import { recordReferralCommission } from './referrals.js';
 import { wa, log, nowIso } from './util.js';
 import { randomBytes } from 'node:crypto';
@@ -60,6 +60,34 @@ export function createOrder({ type = 'new', lineId = null, plan, payer = {}, cou
     (payer.name || '').slice(0, 120) || null, (payer.email || '').slice(0, 160) || null, (payer.whatsapp || '').slice(0, 40) || null,
     couponCode, refCode, mpConfig().mode || 'test', nowIso(), nowIso());
   return one('SELECT * FROM checkout_orders WHERE id=?', Number(r.lastInsertRowid));
+}
+
+// Pix de RENOVAÇÃO do cliente (copia-e-cola dos e-mails): no valor do plano que ele
+// já usa e válido até o dia do vencimento. Reaproveita o mesmo Pix dentro do ciclo,
+// para não gerar vários códigos. Quando pago, o webhook renova a conta sozinho.
+export async function ensureRenewalPix(line) {
+  try {
+    if (!mpConfig().configured) return null;
+    const plan = one('SELECT * FROM sale_plans WHERE id=(SELECT plan_id FROM profiles WHERE line_id=?)', line.id);
+    if (!plan || !plan.price_cents) return null;
+    const cycle = String(line.expDate || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cycle)) return null;
+    const site = appSettings().site_url || appSettings().app_site_url || '';
+    let baseUrl = '';
+    try { baseUrl = new URL(site).origin; } catch { return null; } // sem URL pública não dá p/ confirmar o pagamento
+    const existing = one("SELECT * FROM checkout_orders WHERE line_id=? AND type='renew' AND renew_cycle=? AND status='pending' AND pix_code IS NOT NULL ORDER BY id DESC LIMIT 1", line.id, cycle);
+    if (existing && existing.pix_code) return { copiaCola: existing.pix_code, amountCents: existing.amount_cents, planName: existing.plan_name };
+    const email = one('SELECT email FROM profiles WHERE line_id=?', line.id)?.email || '';
+    const order = createOrder({ type: 'renew', lineId: line.id, plan, payer: { email } });
+    run('UPDATE checkout_orders SET renew_cycle=? WHERE id=?', cycle, order.id);
+    const expiresAt = `${cycle}T23:59:59.000-03:00`; // válido até o fim do dia do vencimento (Brasília)
+    const pix = await createPixPayment(
+      { amountCents: order.amount_cents, planName: `Renovação ${plan.name}`, ref: order.ref, dateOfExpiration: expiresAt },
+      { email, name: '' }, baseUrl,
+    );
+    run('UPDATE checkout_orders SET mp_payment_id=?, mp_status=?, pix_code=?, updated_at=? WHERE id=?', String(pix.paymentId), pix.status, pix.qrCode || '', nowIso(), order.id);
+    return pix.qrCode ? { copiaCola: pix.qrCode, amountCents: order.amount_cents, planName: plan.name } : null;
+  } catch (e) { log('ensureRenewalPix falhou:', e.message); return null; }
 }
 
 export const orderByRef = (ref) => one('SELECT * FROM checkout_orders WHERE ref=?', String(ref));

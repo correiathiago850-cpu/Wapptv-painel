@@ -150,6 +150,7 @@ export async function createPixPayment(order, payer, baseUrl) {
     payment_method_id: 'pix',
     external_reference: order.ref,
     notification_url: `${baseUrl}/api/portal/mp/webhook`,
+    ...(order.dateOfExpiration ? { date_of_expiration: order.dateOfExpiration } : {}),
     payer: {
       email: payer.email || 'cliente@wapptv.app',
       first_name: name.split(' ')[0] || 'Cliente',

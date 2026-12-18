@@ -192,10 +192,21 @@ function shell(cardHtml) {
   </body></html>`;
 }
 
-function renderTemplate({ title, message, creds, ctaLabel, ctaUrl, footerNote }) {
+// Bloco de Pix copia-e-cola para os e-mails de renovação.
+function pixHtml(pix) {
+  if (!pix || !pix.copiaCola) return '';
+  const val = (pix.amountCents / 100).toFixed(2).replace('.', ',');
+  return `<div style="margin:18px 0;padding:16px;border:1px solid #cfe6d8;border-radius:12px;background:#f1f9f4">
+    <p style="margin:0 0 6px;font-size:15px;color:#0a1120"><strong>Renove agora com Pix${pix.planName ? ` — ${esc(pix.planName)}` : ''} (R$ ${val})</strong></p>
+    <p style="margin:0 0 10px;font-size:13px;color:#56655c">Copie o código abaixo e pague no app do seu banco (Pix copia e cola). Seu acesso renova sozinho logo após o pagamento.</p>
+    <div style="font-family:Consolas,Menlo,monospace;font-size:12px;word-break:break-all;background:#ffffff;border:1px solid #cfe6d8;border-radius:8px;padding:12px;color:#0a1120">${esc(pix.copiaCola)}</div>
+  </div>`;
+}
+
+function renderTemplate({ title, message, creds, ctaLabel, ctaUrl, footerNote, pix }) {
   const paras = String(message || '').split(/\n+/).filter(Boolean).map((x) => para(esc(x))).join('');
   const card = `<h1 style="margin:0 0 16px;font-size:22px;line-height:1.3;color:#0a1120">${esc(title)}</h1>
-    ${paras}${credsHtml(creds)}${btnHtml(ctaLabel, ctaUrl)}
+    ${paras}${credsHtml(creds)}${pixHtml(pix)}${btnHtml(ctaLabel, ctaUrl)}
     ${footerNote ? `<p style="margin:16px 0 0;font-size:13px;color:#8a978f">${esc(footerNote)}</p>` : ''}`;
   return shell(card);
 }
@@ -315,6 +326,12 @@ export async function sendStageEmail(stageKey, ctx) {
   };
   const isRenewed = stageKey === 'renewed';
   const wantCta = !isRenewed && full.renewUrl;
+  // Nos lembretes de renovação, inclui o Pix copia-e-cola do plano do cliente
+  // (válido até o vencimento). Não entra na confirmação ('renewed').
+  let pix = null;
+  if (!isRenewed && ctx.line) {
+    try { const { ensureRenewalPix } = await import('./checkout.js'); pix = await ensureRenewalPix(ctx.line); } catch { /* sem Pix, e-mail segue normal */ }
+  }
   // Na confirmação de renovação, mostramos o plano do cliente no rodapé.
   const footerNote = isRenewed
     ? (full.planPhrase ? `Seu plano: ${full.planPhrase}` : (full.validade ? `Válido até ${full.validade}` : ''))
@@ -326,6 +343,7 @@ export async function sendStageEmail(stageKey, ctx) {
     ctaLabel: wantCta ? 'Renovar agora' : null,
     ctaUrl: wantCta ? full.renewUrl : null,
     footerNote,
+    pix,
   });
   return sendEmail(ctx.email, fillVars(stage.subject, full) || stage.label, html, fromForStage(stageKey, emCfg));
 }
@@ -352,7 +370,7 @@ export async function sendActionEmail(stageKey, line, extra = {}) {
     const r = await sendStageEmail(stageKey, {
       name: prof.name || line.username, email, username: line.username,
       password: extra.password || '', validade: venc, daysLeft: daysLeft(line),
-      planPhrase, welcomeMsg: extra.welcomeMsg, welcomeSubject: extra.welcomeSubject,
+      planPhrase, welcomeMsg: extra.welcomeMsg, welcomeSubject: extra.welcomeSubject, line,
     });
     if (r.ok) markSent(line.id, stageKey, ref);
     return r;
@@ -377,7 +395,7 @@ export async function runAutoEmails() {
         if (!prof.email) continue;
         const ref = `${s.key}:${l.expDate || ''}`;
         if (alreadySent(l.id, s.key, ref)) continue;
-        const r = await sendStageEmail(s.key, { name: prof.name || l.username, email: prof.email, username: l.username, daysLeft: dl, validade: fmtDate(l.expDate) });
+        const r = await sendStageEmail(s.key, { name: prof.name || l.username, email: prof.email, username: l.username, daysLeft: dl, validade: fmtDate(l.expDate), line: l });
         if (r.ok) { markSent(l.id, s.key, ref); sent++; }
       }
     }
