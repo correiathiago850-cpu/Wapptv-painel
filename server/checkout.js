@@ -76,7 +76,7 @@ export async function ensureRenewalPix(line) {
     let baseUrl = '';
     try { baseUrl = new URL(site).origin; } catch { return null; } // sem URL pública não dá p/ confirmar o pagamento
     const existing = one("SELECT * FROM checkout_orders WHERE line_id=? AND type='renew' AND renew_cycle=? AND status='pending' AND pix_code IS NOT NULL ORDER BY id DESC LIMIT 1", line.id, cycle);
-    if (existing && existing.pix_code) return { copiaCola: existing.pix_code, amountCents: existing.amount_cents, planName: existing.plan_name };
+    if (existing && existing.pix_code) return { copiaCola: existing.pix_code, ticketUrl: existing.pix_ticket || '', amountCents: existing.amount_cents, planName: existing.plan_name };
     const email = one('SELECT email FROM profiles WHERE line_id=?', line.id)?.email || '';
     const order = createOrder({ type: 'renew', lineId: line.id, plan, payer: { email } });
     run('UPDATE checkout_orders SET renew_cycle=? WHERE id=?', cycle, order.id);
@@ -85,8 +85,8 @@ export async function ensureRenewalPix(line) {
       { amountCents: order.amount_cents, planName: `Renovação ${plan.name}`, ref: order.ref, dateOfExpiration: expiresAt },
       { email, name: '' }, baseUrl,
     );
-    run('UPDATE checkout_orders SET mp_payment_id=?, mp_status=?, pix_code=?, updated_at=? WHERE id=?', String(pix.paymentId), pix.status, pix.qrCode || '', nowIso(), order.id);
-    return pix.qrCode ? { copiaCola: pix.qrCode, amountCents: order.amount_cents, planName: plan.name } : null;
+    run('UPDATE checkout_orders SET mp_payment_id=?, mp_status=?, pix_code=?, pix_ticket=?, updated_at=? WHERE id=?', String(pix.paymentId), pix.status, pix.qrCode || '', pix.ticketUrl || '', nowIso(), order.id);
+    return pix.qrCode ? { copiaCola: pix.qrCode, ticketUrl: pix.ticketUrl || '', amountCents: order.amount_cents, planName: plan.name } : null;
   } catch (e) { log('ensureRenewalPix falhou:', e.message); return null; }
 }
 
@@ -150,8 +150,15 @@ export async function fulfillOrder(order, payment) {
     if (plan) { try { run('UPDATE profiles SET plan_id=?, updated_at=? WHERE line_id=?', plan.id, nowIso(), order.line_id); } catch { /* best-effort */ } }
     setOrder(order.id, { status: testMode ? 'test_fulfilled' : 'fulfilled', mp_payment_id: String(payment.id), mp_status: payment.status });
     const rline = cachedLines().find((x) => x.id === Number(order.line_id));
-    // e-mail de renovação confirmada — agora mostrando o plano (2º plano).
-    if (rline) sendActionEmail('renewed', rline, { email: order.payer_email, planDays: plan?.days, planName: plan?.name }).catch(() => {});
+    // Novo vencimento = (maior entre hoje e o vencimento atual) + dias do plano.
+    // Calculado aqui porque o cache da linha só atualiza em 2º plano (syncLines).
+    let newExp = null;
+    if (plan?.days) {
+      const cur = rline?.expDate && Date.parse(rline.expDate) > Date.now() ? Date.parse(rline.expDate) : Date.now();
+      newExp = new Date(cur + plan.days * 86400000).toISOString();
+    }
+    // e-mail de renovação confirmada — mostra o plano e o NOVO vencimento.
+    if (rline) sendActionEmail('renewed', rline, { email: order.payer_email, planDays: plan?.days, planName: plan?.name, expDate: newExp }).catch(() => {});
     return orderByRef(order.ref);
   }
 

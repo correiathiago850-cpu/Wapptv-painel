@@ -192,21 +192,38 @@ function shell(cardHtml) {
   </body></html>`;
 }
 
-// Bloco de Pix copia-e-cola para os e-mails de renovação.
+// Resumo da conta (usuário, plano, vencimento) para os e-mails de renovação.
+function summaryHtml(summary) {
+  if (!summary || !summary.username) return '';
+  const row = (lbl, val) => (val ? `<tr>
+    <td style="padding:6px 0;font-size:13px;color:#5c6b64">${esc(lbl)}</td>
+    <td style="padding:6px 0;font-size:15px;font-weight:700;color:#0a1120;text-align:right">${esc(val)}</td></tr>` : '');
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:6px 0 16px;background:#f6f8f7;border:1px solid #e2e8e4;border-radius:12px">
+    <tr><td style="padding:6px 16px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+      ${row('Usuário', summary.username)}${row('Plano', summary.plano)}${row('Vencimento', summary.vencimento)}
+    </table></td></tr></table>`;
+}
+
+// Bloco de Pix copia-e-cola + botão "Pagar com Pix" para os e-mails de renovação.
 function pixHtml(pix) {
   if (!pix || !pix.copiaCola) return '';
   const val = (pix.amountCents / 100).toFixed(2).replace('.', ',');
-  return `<div style="margin:18px 0;padding:16px;border:1px solid #cfe6d8;border-radius:12px;background:#f1f9f4">
-    <p style="margin:0 0 6px;font-size:15px;color:#0a1120"><strong>Renove agora com Pix${pix.planName ? ` — ${esc(pix.planName)}` : ''} (R$ ${val})</strong></p>
-    <p style="margin:0 0 10px;font-size:13px;color:#56655c">Copie o código abaixo e pague no app do seu banco (Pix copia e cola). Seu acesso renova sozinho logo após o pagamento.</p>
+  const btn = pix.ticketUrl
+    ? `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:12px 0 2px"><tr><td style="border-radius:10px;background:#16a34a">
+        <a href="${esc(pix.ticketUrl)}" style="display:inline-block;padding:13px 22px;font-size:15px;font-weight:700;color:#ffffff;text-decoration:none">Pagar com Pix (copiar / QR Code)</a>
+      </td></tr></table>` : '';
+  return `<div style="margin:18px 0;padding:18px;border:1px solid #cfe6d8;border-radius:12px;background:#f1f9f4">
+    <p style="margin:0 0 6px;font-size:16px;color:#0a1120"><strong>Renove agora com Pix — R$ ${val}</strong></p>
+    <p style="margin:0 0 10px;font-size:13px;color:#56655c">Toque e segure no código abaixo para copiar, ou use o botão para abrir o Pix com QR Code. Seu acesso renova sozinho logo após o pagamento.</p>
     <div style="font-family:Consolas,Menlo,monospace;font-size:12px;word-break:break-all;background:#ffffff;border:1px solid #cfe6d8;border-radius:8px;padding:12px;color:#0a1120">${esc(pix.copiaCola)}</div>
+    ${btn}
   </div>`;
 }
 
-function renderTemplate({ title, message, creds, ctaLabel, ctaUrl, footerNote, pix }) {
+function renderTemplate({ title, message, creds, ctaLabel, ctaUrl, footerNote, pix, summary }) {
   const paras = String(message || '').split(/\n+/).filter(Boolean).map((x) => para(esc(x))).join('');
   const card = `<h1 style="margin:0 0 16px;font-size:22px;line-height:1.3;color:#0a1120">${esc(title)}</h1>
-    ${paras}${credsHtml(creds)}${pixHtml(pix)}${btnHtml(ctaLabel, ctaUrl)}
+    ${paras}${credsHtml(creds)}${summaryHtml(summary)}${pixHtml(pix)}${btnHtml(ctaLabel, ctaUrl)}
     ${footerNote ? `<p style="margin:16px 0 0;font-size:13px;color:#8a978f">${esc(footerNote)}</p>` : ''}`;
   return shell(card);
 }
@@ -336,6 +353,10 @@ export async function sendStageEmail(stageKey, ctx) {
   const footerNote = isRenewed
     ? (full.planPhrase ? `Seu plano: ${full.planPhrase}` : (full.validade ? `Válido até ${full.validade}` : ''))
     : (full.validade ? `Validade do seu plano: ${full.validade}` : '');
+  // Resumo (usuário/plano/vencimento) nos lembretes de renovação.
+  const summary = (!isRenewed && ctx.username)
+    ? { username: ctx.username, plano: (pix && pix.planName) || full.planPhrase || '', vencimento: ctx.validade || '' }
+    : null;
   const html = renderTemplate({
     title: stage.subject || stage.label,
     message: fillVars(stage.message, full),
@@ -344,6 +365,7 @@ export async function sendStageEmail(stageKey, ctx) {
     ctaUrl: wantCta ? full.renewUrl : null,
     footerNote,
     pix,
+    summary,
   });
   return sendEmail(ctx.email, fillVars(stage.subject, full) || stage.label, html, fromForStage(stageKey, emCfg));
 }
@@ -362,8 +384,9 @@ export async function sendActionEmail(stageKey, line, extra = {}) {
     const ref = `${stageKey}:${line.expDate || extra.createdAt || ''}`;
     if (alreadySent(line.id, stageKey, ref)) return { ok: false, skipped: true };
     // Frase do plano para o e-mail de compra: teste mostra o nome do plano (pago!),
-    // pago mostra "3 meses — válido até DD/MM/AAAA".
-    const venc = fmtDate(line.expDate);
+    // pago mostra "3 meses — válido até DD/MM/AAAA". `extra.expDate` permite informar
+    // o vencimento NOVO (ex.: renovação) antes do cache da linha atualizar.
+    const venc = fmtDate(extra.expDate || line.expDate);
     let planPhrase = '';
     if (extra.isTrial) { planPhrase = extra.planName || 'Teste'; }
     else { const lbl = planLabel(extra.planDays); planPhrase = lbl ? (venc ? `${lbl} — válido até ${venc}` : lbl) : (venc ? `válido até ${venc}` : ''); }
