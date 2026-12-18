@@ -14,6 +14,7 @@ import { fail, period, money, wa, str, situation, daysLeft, page, DAY, nowIso, l
 import { financeStats, dayStartIso, dayEndIso } from './finance.js';
 import { seal, open } from './crypto-box.js';
 import { testConnection as mpTestConnection, getPayment } from './mercadopago.js';
+import { testConnection as asaasTestConnection } from './asaas.js';
 import { fulfillOrder, orderByRef } from './checkout.js';
 import { autoConfig, sendTestEmail, welcomeConfig, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
 import { refConfig, balance as refBalance, verifyCommission, verifyClientCommissions, verifyOwnerCommissions, adminSetCommission, adminAdjustByCode, markPayoutPaid, rejectPayout } from './referrals.js';
@@ -1114,6 +1115,11 @@ export const adminRoutes = {
       const mismatch = tokenMode && tokenMode !== savedMode;
       return { ok: true, methods: r.methods, account: r.account, tokenMode, savedMode, mismatch };
     } catch (e) { return { ok: false, error: e.message, status: e.status || 0 }; }
+  },
+  // Testa, a partir do servidor, se a API key do Asaas salva funciona.
+  'POST /settings/asaas/test': async (ctx) => {
+    try { const r = await asaasTestConnection(); return { ok: true, account: r.account || '' }; }
+    catch (e) { return { ok: false, error: e.message, status: e.status || 0 }; }
   },
   // Conexão com a API: grava no servidor; a chave nunca volta para o navegador.
   'PUT /settings/api': (ctx) => {

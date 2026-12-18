@@ -285,6 +285,12 @@ import('./referrals.js').then(({ scanRefunds }) => {
   setTimeout(() => scanRefunds().catch(() => {}), 180_000); // 1ª passada ~3min após subir
   setInterval(() => scanRefunds().catch(() => {}), 6 * 60 * 60 * 1000);
 }).catch(() => {});
+// Coordenação cartão/Pix: retoma os cartões que foram pausados porque o cliente pagou
+// um ciclo no Pix, um pouco antes do próximo vencimento (verifica a cada 1h).
+import('./subscriptions-pix.js').then(({ runSubReactivations }) => {
+  setTimeout(() => runSubReactivations().catch(() => {}), 150_000);
+  setInterval(() => runSubReactivations().catch(() => {}), 60 * 60 * 1000);
+}).catch(() => {});
 server.listen(config.port, config.host, () => {
   log(`Servidor no ar em http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}`);
   log(`Área do cliente: /   ·   Painel: /admin/   ·   API configurada: ${apiConfigured() ? 'sim' : 'NÃO (veja o .env)'}`);

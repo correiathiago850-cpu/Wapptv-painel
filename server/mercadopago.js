@@ -113,6 +113,18 @@ export async function cancelSubscription(id) {
   return mpFetch(`/preapproval/${encodeURIComponent(id)}`, { method: 'PUT', body: { status: 'cancelled' } });
 }
 
+// PAUSA a assinatura do cartão (quando o cliente paga o ciclo por Pix, para o MP não
+// cobrar de novo no cartão). Retomar depois com resumeSubscription.
+export async function pauseSubscription(id) {
+  return mpFetch(`/preapproval/${encodeURIComponent(id)}`, { method: 'PUT', body: { status: 'paused' } });
+}
+
+// RETOMA a assinatura do cartão antes do próximo vencimento (volta a cobrar no cartão).
+// Obs.: ao retomar, o MP recalcula a data da próxima cobrança.
+export async function resumeSubscription(id) {
+  return mpFetch(`/preapproval/${encodeURIComponent(id)}`, { method: 'PUT', body: { status: 'authorized' } });
+}
+
 // Consulta uma cobrança recorrente (authorized_payment) — diz se a tentativa foi
 // aprovada/recusada e a qual assinatura (preapproval_id) pertence.
 export async function getAuthorizedPayment(id) {

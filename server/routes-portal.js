@@ -15,6 +15,8 @@ import { mpConfig, createPreference, createPixPayment, createCardPayment, getPay
 import { createOrder, fulfillOrder, orderByRef, orderPublic, fulfillFreeTrial, freeTrialBlocked, existingTrialCredentials } from './checkout.js';
 import { refConfig, balance, clientHistory, clientPayouts, getPixKeyMasked, setPixKey, requestPixPayout, requestDaysPayout, daySwapOptions } from './referrals.js';
 import { activateCardSubscription, cancelCardSubscription, subByLine, handleSubscriptionWebhook } from './subscriptions.js';
+import { activatePixAuto, cancelPixAuto, pixAutoByLine, handleAsaasWebhook } from './subscriptions-pix.js';
+import { asaasConfig } from './asaas.js';
 
 // Confirmação do pagamento em SEGUNDO PLANO: a tela do checkout consulta o pedido
 // a cada 2-3s e precisa de resposta INSTANTÂNEA. As chamadas ao Mercado Pago e ao
@@ -513,6 +515,40 @@ export const portalRoutes = {
     const l = me(ctx);
     await cancelCardSubscription(l.id);
     return { ok: true };
+  },
+
+  // Pix Automático (recorrente, via Asaas): situação atual do cliente.
+  'GET /me/pix-auto': (ctx) => {
+    const l = me(ctx);
+    const available = asaasConfig().configured;
+    const s = pixAutoByLine(l.id);
+    return { available, active: Boolean(s && s.status === 'authorized'), pending: Boolean(s && s.status === 'pending') };
+  },
+  // Ativar o Pix Automático: devolve o 1º QR (pagamento inicial + mandato). Pede CPF.
+  'POST /me/pix-auto/activate': async (ctx) => {
+    const l = me(ctx);
+    if (!asaasConfig().configured) fail(400, 'O Pix Automático ainda não está configurado. Fale com o suporte.');
+    const b = ctx.body || {};
+    const cpf = String(b.cpf || '').replace(/\D/g, '');
+    if (cpf.length !== 11) fail(400, 'Informe um CPF válido (11 dígitos) para ativar o Pix Automático.');
+    const email = b.email || one('SELECT email FROM profiles WHERE line_id=?', l.id)?.email || '';
+    try {
+      const r = await activatePixAuto({ line: l, cpf, name: b.name || l.name, email, phone: b.phone });
+      return { ok: true, copiaCola: r.copiaCola, qrBase64: r.qrBase64, amountCents: r.amountCents, planName: r.planName };
+    } catch (e) { fail(e.status || 502, e.message); }
+  },
+  // Desligar o Pix Automático.
+  'POST /me/pix-auto/cancel': async (ctx) => {
+    const l = me(ctx);
+    await cancelPixAuto(l.id);
+    return { ok: true };
+  },
+
+  // Webhook do Asaas (chamado pelos servidores do Asaas; sem cookie/sessão).
+  // Não confiamos no corpo: usamos o ID só para BUSCAR o pagamento real na API.
+  'POST /asaas/webhook': async (ctx) => {
+    try { return await handleAsaasWebhook(ctx.body || {}); }
+    catch (e) { log('Webhook Asaas falhou:', e.message); return { ok: true }; }
   },
 
   // Usuário e senha do próprio cliente (para apps que só pedem login, como o Max Player).

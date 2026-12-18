@@ -30,6 +30,17 @@ export async function renderCheckoutConfig() {
   const asKey = h('input', { class: 'input', type: 'password', value: '', maxlength: 500, autocomplete: 'off', spellcheck: 'false',
     placeholder: asaas.has_api_key ? '•••• já configurada (deixe em branco para manter)' : '$aact_... (API key secreta do Asaas)' });
   const asStatus = h('span', { class: `pill ${asaas.has_api_key ? 'active' : ''}` }, asaas.has_api_key ? 'API key configurada' : 'API key pendente');
+  const asTestResult = h('div', {});
+  const testAsaas = h('button', { class: 'btn', type: 'button', onclick: async () => {
+    testAsaas.disabled = true;
+    asTestResult.replaceChildren(h('p', { class: 'muted' }, 'Testando a conexão com o Asaas…'));
+    try {
+      const r = await post('/settings/asaas/test', {});
+      if (!r.ok) { asTestResult.replaceChildren(h('div', { class: 'error-box' }, `❌ A chave não funcionou: ${r.error || 'erro desconhecido'}. Confira se colou a API key certa e salvou, e se o Modo (Sandbox/Produção) bate com a chave.`)); return; }
+      const conta = r.account ? ` · conta: ${r.account}` : '';
+      asTestResult.replaceChildren(h('div', { class: 'note-box' }, `✅ Conexão OK!${conta} Tudo certo para o Pix Automático.`));
+    } catch (e) { asTestResult.replaceChildren(h('div', { class: 'error-box' }, e.message)); } finally { testAsaas.disabled = false; }
+  } }, icon('signal', 18), 'Testar conexão');
   const saveAsaas = h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
     saveAsaas.disabled = true;
     try {
@@ -123,7 +134,8 @@ export async function renderCheckoutConfig() {
       h('div', { class: 'form-grid two' },
         h('div', { class: 'field' }, h('label', {}, 'Modo'), asMode, h('span', { class: 'hint' }, 'Sandbox para testes; Produção para cobrança real.')),
         h('div', { class: 'field' }, h('label', {}, 'API key (secreta)'), asKey, h('span', { class: 'hint' }, 'Depois de salva não aparece mais. Para trocar, cole uma nova; para manter, deixe em branco.'))),
-      h('div', {}, saveAsaas)),
+      h('div', { class: 'btn-row' }, saveAsaas, testAsaas),
+      asTestResult),
     h('section', { class: 'panel panel-pad form-grid' },
       h('h3', {}, 'Gateway por tipo de pagamento'),
       h('p', { class: 'muted' }, 'Escolha qual "motor" cobra cada forma de pagamento. Você pode trocar a qualquer momento — o cliente não vê diferença.'),

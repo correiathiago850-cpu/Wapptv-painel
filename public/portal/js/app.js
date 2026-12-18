@@ -1,6 +1,6 @@
 // Área do cliente: login, início, pagamentos, suporte e conta.
 import {
-  h, icon, spinner, errorBox, meter, pill, fmtDate, fmtDateTime, fmtMoney, METHODS, toast, empty, copyText, modal, confirmModal,
+  h, icon, spinner, errorBox, meter, pill, fmtDate, fmtDateTime, fmtMoney, METHODS, toast, empty, copyText, modal, confirmModal, formModal,
 } from './ui.js';
 import { get, post, patch, setUnauthorizedHandler } from './api.js';
 
@@ -211,6 +211,7 @@ async function pageHome() {
   const me = await freshMe();
   const a = me.account;
   const sub = await get('/me/subscription').catch(() => ({ active: false }));
+  const pixAuto = await get('/me/pix-auto').catch(() => ({ available: false, active: false }));
   const [big, small] = daysText(a.daysLeft);
   const first = (a.profile.name || '').split(' ')[0];
   const code = a.situation.code;
@@ -230,6 +231,33 @@ async function pageHome() {
     ? h('a', { class: 'btn', href: renewUrl, target: '_blank', rel: 'noopener noreferrer' }, icon('zap', 18), 'Ativar renovação automática')
     : waButton('Ativar renovação automática', 'Quero ativar a renovação automática da minha assinatura.')));
 
+  // Mostra o QR do Pix Automático (1ª cobrança + autorização das próximas) num modal,
+  // com botão que COPIA o código de verdade.
+  const showPixAutoQr = (r) => {
+    const copyBtn = h('button', { class: 'btn btn-primary', onclick: async () => { await copyText(r.copiaCola); copyBtn.replaceChildren(icon('check', 18), 'Código copiado!'); } }, icon('copy', 18), 'Copiar código Pix');
+    modal('Pix Automático', h('div', { class: 'form-grid', style: 'text-align:center' },
+      h('p', { class: 'muted' }, `Pague este Pix de ${fmtMoney(r.amountCents)} para ativar. A partir daqui, a sua renovação acontece sozinha por Pix — sem precisar copiar código de novo.`),
+      r.qrBase64 ? h('img', { src: r.qrBase64.startsWith('data:') ? r.qrBase64 : `data:image/png;base64,${r.qrBase64}`, alt: 'QR Code Pix', style: 'width:220px;height:220px;margin:0 auto;border-radius:12px;background:#fff;padding:8px' }) : null,
+      h('div', { class: 'btn-row', style: 'justify-content:center' }, copyBtn)));
+  };
+  // Botão "Ativar Pix Automático" (recorrente, via Asaas). Pede o CPF (exigência do Pix
+  // Automático) e mostra o 1º QR. Só aparece quando o lojista ligou o Asaas.
+  const pixAutoButton = () => ((!pixAuto.available || pixAuto.active || sub.active) ? null :
+    h('button', { class: 'btn', onclick: () => {
+      formModal('Ativar Pix Automático', [
+        { name: 'cpf', label: 'CPF', type: 'text', required: true, inputmode: 'numeric', placeholder: 'Somente números', hint: 'Necessário para o Pix Automático do seu banco.' },
+      ], { submitLabel: 'Gerar Pix', note: 'Você paga um Pix agora e autoriza as próximas renovações automáticas. Dá para desligar quando quiser.', onSubmit: async (v, m) => {
+        const r = await post('/me/pix-auto/activate', { cpf: v.cpf });
+        m.close(); showPixAutoQr(r);
+      } });
+    } }, icon('zap', 18), 'Ativar Pix Automático'));
+  const cancelPixAuto = async () => {
+    const ok = await confirmModal('Desligar Pix Automático', 'Vamos desligar o Pix Automático. Seu acesso continua até o vencimento; depois você renova quando quiser. Deseja continuar?', { confirmLabel: 'Desligar' });
+    if (!ok) return;
+    try { await post('/me/pix-auto/cancel', {}); toast('Pix Automático desligado.'); location.reload(); }
+    catch (e) { toast(e.message, 'err'); }
+  };
+
   // Cartão de renovação automática (quando o cliente tem assinatura ativa no cartão).
   const removeCard = async () => {
     const ok = await confirmModal('Remover cartão', 'Vamos desligar a renovação automática. Seu acesso continua até o vencimento; depois você renova por Pix ou cadastra o cartão de novo. Deseja continuar?', { confirmLabel: 'Remover cartão' });
@@ -242,7 +270,12 @@ async function pageHome() {
       h('strong', {}, 'Renovação automática ativa ✅'),
       h('p', { class: 'muted' }, `Seu cartão ${sub.cardMasked || 'salvo'} renova sozinho${sub.nextChargeAt ? ` · próxima cobrança em ${fmtDate(sub.nextChargeAt)}` : ''}.`),
       h('div', { class: 'btn-row' }, h('button', { class: 'btn btn-sm', onclick: removeCard }, icon('trash', 16), 'Remover cartão'))))
-    : null;
+    : (pixAuto.active
+      ? h('section', { class: 'callout', role: 'status' }, icon('zap', 22), h('div', { class: 'grow' },
+        h('strong', {}, 'Pix Automático ativo ✅'),
+        h('p', { class: 'muted' }, 'Sua renovação acontece sozinha por Pix, sem precisar copiar código toda vez.'),
+        h('div', { class: 'btn-row' }, h('button', { class: 'btn btn-sm', onclick: cancelPixAuto }, icon('trash', 16), 'Desligar Pix Automático'))))
+      : null);
 
   let callout = null;
   if (code === 'blocked') {
@@ -252,13 +285,13 @@ async function pageHome() {
     callout = h('div', { class: 'callout bad', role: 'status' }, icon('alert', 22), h('div', { class: 'grow' },
       h('strong', {}, code === 'trial_expired' ? 'Seu período de teste terminou' : 'Sua assinatura venceu'),
       h('p', { class: 'muted' }, 'Renove agora para voltar a assistir na hora.'),
-      h('div', { class: 'btn-row' }, renewButton('Renovar agora'), autoRenewButton())));
+      h('div', { class: 'btn-row' }, renewButton('Renovar agora'), autoRenewButton(), pixAutoButton())));
   } else if (code === 'expiring' || (code === 'trial' && d !== null && d <= 3)) {
     const quando = d === 0 ? 'Vence hoje!' : d === 1 ? 'Vence amanhã' : `Faltam ${d} dias`;
     callout = h('div', { class: 'callout warn', role: 'status' }, icon('clock', 22), h('div', { class: 'grow' },
       h('strong', {}, `${quando} — vence em ${fmtDate(a.expDate)}`),
       h('p', { class: 'muted' }, 'Fica ligado: renove antes para não ficar sem acesso.'),
-      h('div', { class: 'btn-row' }, renewButton('Renovar agora'), autoRenewButton())));
+      h('div', { class: 'btn-row' }, renewButton('Renovar agora'), autoRenewButton(), pixAutoButton())));
   }
 
   return h('div', { class: 'p-main-inner form-grid' },

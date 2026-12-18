@@ -11,6 +11,7 @@ import { sendActionEmail } from './email.js';
 import { combinedByKey } from './catalog.js';
 import { seal, open } from './crypto-box.js';
 import { mpConfig, createPixPayment } from './mercadopago.js';
+import { pauseCardForPixCycle } from './subscriptions-pix.js';
 import { recordReferralCommission } from './referrals.js';
 import { wa, log, nowIso } from './util.js';
 import { randomBytes } from 'node:crypto';
@@ -160,6 +161,9 @@ export async function fulfillOrder(order, payment) {
     }
     // e-mail de renovação confirmada — mostra o plano e o NOVO vencimento.
     if (rline) sendActionEmail('renewed', rline, { email: order.payer_email, planDays: plan?.days, planName: plan?.name, expDate: newExp }).catch(() => {});
+    // Coordenação: se o cliente tem cartão ativo no MP e pagou este ciclo por Pix,
+    // pausa o cartão para o MP não cobrar de novo (retoma antes do próximo vencimento).
+    if (!testMode && mpMethod(payment) === 'pix') { try { pauseCardForPixCycle(order.line_id); } catch { /* best-effort */ } }
     return orderByRef(order.ref);
   }
 

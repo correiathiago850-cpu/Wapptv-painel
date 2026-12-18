@@ -194,6 +194,13 @@ try { db.exec('ALTER TABLE checkout_orders ADD COLUMN renew_cycle TEXT'); } catc
 try { db.exec('ALTER TABLE checkout_orders ADD COLUMN pix_code TEXT'); } catch { /* já existe */ }
 try { db.exec('ALTER TABLE checkout_orders ADD COLUMN pix_ticket TEXT'); } catch { /* já existe */ }
 try { db.exec('ALTER TABLE checkout_orders ADD COLUMN pix_qr TEXT'); } catch { /* já existe */ }
+// Qual "motor" (gateway) gerou este Pix do pedido: mercadopago | asaas.
+try { db.exec("ALTER TABLE checkout_orders ADD COLUMN gateway TEXT NOT NULL DEFAULT 'mercadopago'"); } catch { /* já existe */ }
+// Assinatura: qual gateway, e a coordenação cartão/Pix (pausa quando o cliente paga Pix).
+try { db.exec("ALTER TABLE subscriptions ADD COLUMN gateway TEXT NOT NULL DEFAULT 'mercadopago'"); } catch { /* já existe */ }
+try { db.exec('ALTER TABLE subscriptions ADD COLUMN paused_reason TEXT'); } catch { /* já existe */ }      // ex.: 'pix_paid'
+try { db.exec('ALTER TABLE subscriptions ADD COLUMN reactivate_at TEXT'); } catch { /* já existe */ }       // quando retomar o cartão (antes do próximo ciclo)
+try { db.exec('ALTER TABLE subscriptions ADD COLUMN last_payment_ref TEXT'); } catch { /* já existe */ }    // id do último pagamento externo (evita processar 2x)
 
 export const one = (sql, ...a) => db.prepare(sql).get(...a) ?? null;
 export const all = (sql, ...a) => db.prepare(sql).all(...a);
