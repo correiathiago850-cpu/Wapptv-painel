@@ -193,6 +193,7 @@ try { db.exec('ALTER TABLE subscriptions ADD COLUMN periods_granted INTEGER NOT 
 try { db.exec('ALTER TABLE checkout_orders ADD COLUMN renew_cycle TEXT'); } catch { /* já existe */ }
 try { db.exec('ALTER TABLE checkout_orders ADD COLUMN pix_code TEXT'); } catch { /* já existe */ }
 try { db.exec('ALTER TABLE checkout_orders ADD COLUMN pix_ticket TEXT'); } catch { /* já existe */ }
+try { db.exec('ALTER TABLE checkout_orders ADD COLUMN pix_qr TEXT'); } catch { /* já existe */ }
 
 export const one = (sql, ...a) => db.prepare(sql).get(...a) ?? null;
 export const all = (sql, ...a) => db.prepare(sql).all(...a);

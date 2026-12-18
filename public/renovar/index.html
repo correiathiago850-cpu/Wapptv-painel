@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Renovar — Wapp TV</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <style>
+    :root { --bg:#0b1324; --card:#111c33; --line:#1f2d49; --ink:#e7edf7; --mut:#9fb0c9; --green:#22c55e; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--ink); font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;
+      min-height:100dvh; display:flex; align-items:center; justify-content:center; padding:20px; }
+    .wrap { width:100%; max-width:440px; }
+    .brand { text-align:center; margin-bottom:16px; font-size:26px; font-weight:800; letter-spacing:-.5px; }
+    .brand span { color:var(--green); }
+    .brand small { color:var(--mut); font-size:14px; font-weight:700; }
+    .card { background:var(--card); border:1px solid var(--line); border-top:3px solid var(--green);
+      border-radius:18px; padding:24px 20px; }
+    h1 { font-size:20px; margin:0 0 4px; }
+    .sub { color:var(--mut); font-size:14px; margin:0 0 18px; }
+    .rows { background:#0e192e; border:1px solid var(--line); border-radius:12px; padding:4px 14px; margin-bottom:16px; }
+    .row { display:flex; justify-content:space-between; align-items:center; padding:9px 0; border-bottom:1px solid var(--line); font-size:14px; }
+    .row:last-child { border-bottom:0; }
+    .row b { font-size:16px; }
+    .val { color:var(--green); font-weight:800; font-size:20px; }
+    .qr { text-align:center; margin:4px 0 16px; }
+    .qr img { width:200px; height:200px; background:#fff; border-radius:12px; padding:10px; }
+    .qr p { color:var(--mut); font-size:13px; margin:8px 0 0; }
+    button { width:100%; border:0; border-radius:12px; padding:16px; font-size:16px; font-weight:800; cursor:pointer;
+      background:var(--green); color:#04140b; }
+    button:active { transform:translateY(1px); }
+    .copied { background:#0e192e; color:var(--green); border:1px solid var(--green); }
+    .note { color:var(--mut); font-size:13px; text-align:center; margin:14px 0 0; line-height:1.5; }
+    .ok { text-align:center; padding:10px 0; }
+    .ok .big { font-size:40px; }
+    .hidden { display:none; }
+    .err { color:#fca5a5; text-align:center; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="brand"><span>&#187;</span> wapp <small>tv</small></div>
+    <div class="card" id="card"><p class="sub">Carregando…</p></div>
+    <p class="note">Pagamento 100% seguro via Pix. Seu acesso renova sozinho logo após o pagamento.</p>
+  </div>
+  <script>
+    var card = document.getElementById('card');
+    var ref = new URLSearchParams(location.search).get('ref') || '';
+    var brl = function (c) { return 'R$ ' + (c / 100).toFixed(2).replace('.', ','); };
+    function esc(s){ return String(s).replace(/[&<>"]/g, function(m){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]; }); }
+
+    function render(d) {
+      if (d.paid) {
+        card.innerHTML = '<div class="ok"><div class="big">✅</div><h1>Renovação confirmada!</h1>'
+          + '<p class="sub">Seu plano ' + esc(d.planName || '') + ' já está ativo. Bom proveito! 📺</p></div>';
+        return;
+      }
+      var qr = d.qrBase64 ? '<div class="qr"><img alt="QR Code Pix" src="data:image/png;base64,' + d.qrBase64 + '"><p>Ou escaneie o QR Code no app do seu banco</p></div>' : '';
+      card.innerHTML =
+        '<h1>Renove sua Wapp TV</h1>'
+        + '<p class="sub">Pague com Pix e continue assistindo sem interrupção.</p>'
+        + '<div class="rows">'
+        + '<div class="row"><span>Plano</span><b>' + esc(d.planName || '—') + '</b></div>'
+        + '<div class="row"><span>Valor</span><span class="val">' + brl(d.amountCents) + '</span></div>'
+        + '</div>'
+        + qr
+        + '<button id="copy">Copiar código Pix</button>'
+        + '<p class="note">Toque em copiar, abra o app do seu banco, escolha <b>Pix &gt; Copia e cola</b> e confirme.</p>';
+      var btn = document.getElementById('copy');
+      btn.onclick = function () {
+        var done = function () { btn.textContent = '✅ Código copiado!'; btn.className = 'copied'; setTimeout(function(){ btn.textContent = 'Copiar código Pix'; btn.className = ''; }, 2500); };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(d.copiaCola).then(done).catch(function(){ legacy(); });
+        } else { legacy(); }
+        function legacy() {
+          var t = document.createElement('textarea'); t.value = d.copiaCola; t.style.position = 'fixed'; t.style.opacity = '0';
+          document.body.appendChild(t); t.focus(); t.select();
+          try { document.execCommand('copy'); done(); } catch (e) { btn.textContent = 'Toque e segure para copiar'; }
+          document.body.removeChild(t);
+        }
+      };
+    }
+
+    if (!ref) { card.innerHTML = '<p class="err">Link inválido.</p>'; }
+    else {
+      fetch('/api/portal/renew-pix?ref=' + encodeURIComponent(ref), { headers: { 'x-requested-with': 'fetch' } })
+        .then(function (r) { if (!r.ok) throw new Error('Renovação não encontrada ou expirada.'); return r.json(); })
+        .then(render)
+        .catch(function (e) { card.innerHTML = '<p class="err">' + esc(e.message) + '</p>'; });
+    }
+  </script>
+</body>
+</html>

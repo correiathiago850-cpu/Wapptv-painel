@@ -209,11 +209,12 @@ function summaryHtml(summary) {
 function pixHtml(pix) {
   if (!pix || !pix.copiaCola) return '';
   const val = (pix.amountCents / 100).toFixed(2).replace('.', ',');
-  // Com link de pagamento (padrão): botão que abre o Pix com "copiar" e QR Code.
-  const inner = pix.ticketUrl
+  // Com link (padrão): botão que abre a PÁGINA da Wapp TV com o botão "copiar" e o QR.
+  const payUrl = pix.renovarUrl || pix.ticketUrl;
+  const inner = payUrl
     ? `<p style="margin:0 0 12px;font-size:13px;color:#56655c">Toque no botão para copiar o código Pix e pagar (com QR Code). Seu acesso renova sozinho logo após o pagamento.</p>
       <table role="presentation" cellpadding="0" cellspacing="0" style="margin:2px 0"><tr><td style="border-radius:10px;background:#16a34a">
-        <a href="${esc(pix.ticketUrl)}" style="display:inline-block;padding:14px 26px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none">Copiar código Pix e pagar</a>
+        <a href="${esc(payUrl)}" style="display:inline-block;padding:14px 26px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none">Copiar código Pix e pagar</a>
       </td></tr></table>`
     // Sem link (raro): mostra o copia-e-cola como alternativa para não deixar o cliente sem opção.
     : `<p style="margin:0 0 10px;font-size:13px;color:#56655c">Toque e segure no código abaixo para copiar e pague no app do seu banco. Seu acesso renova sozinho após o pagamento.</p>

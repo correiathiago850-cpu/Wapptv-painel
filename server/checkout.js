@@ -75,8 +75,9 @@ export async function ensureRenewalPix(line) {
     const site = appSettings().site_url || appSettings().app_site_url || '';
     let baseUrl = '';
     try { baseUrl = new URL(site).origin; } catch { return null; } // sem URL pública não dá p/ confirmar o pagamento
+    const renovarUrl = (ref) => `${baseUrl}/renovar/?ref=${encodeURIComponent(ref)}`;
     const existing = one("SELECT * FROM checkout_orders WHERE line_id=? AND type='renew' AND renew_cycle=? AND status='pending' AND pix_code IS NOT NULL ORDER BY id DESC LIMIT 1", line.id, cycle);
-    if (existing && existing.pix_code) return { copiaCola: existing.pix_code, ticketUrl: existing.pix_ticket || '', amountCents: existing.amount_cents, planName: existing.plan_name };
+    if (existing && existing.pix_code) return { copiaCola: existing.pix_code, renovarUrl: renovarUrl(existing.ref), amountCents: existing.amount_cents, planName: existing.plan_name };
     const email = one('SELECT email FROM profiles WHERE line_id=?', line.id)?.email || '';
     const order = createOrder({ type: 'renew', lineId: line.id, plan, payer: { email } });
     run('UPDATE checkout_orders SET renew_cycle=? WHERE id=?', cycle, order.id);
@@ -85,8 +86,8 @@ export async function ensureRenewalPix(line) {
       { amountCents: order.amount_cents, planName: `Renovação ${plan.name}`, ref: order.ref, dateOfExpiration: expiresAt },
       { email, name: '' }, baseUrl,
     );
-    run('UPDATE checkout_orders SET mp_payment_id=?, mp_status=?, pix_code=?, pix_ticket=?, updated_at=? WHERE id=?', String(pix.paymentId), pix.status, pix.qrCode || '', pix.ticketUrl || '', nowIso(), order.id);
-    return pix.qrCode ? { copiaCola: pix.qrCode, ticketUrl: pix.ticketUrl || '', amountCents: order.amount_cents, planName: plan.name } : null;
+    run('UPDATE checkout_orders SET mp_payment_id=?, mp_status=?, pix_code=?, pix_ticket=?, pix_qr=?, updated_at=? WHERE id=?', String(pix.paymentId), pix.status, pix.qrCode || '', pix.ticketUrl || '', pix.qrBase64 || '', nowIso(), order.id);
+    return pix.qrCode ? { copiaCola: pix.qrCode, renovarUrl: renovarUrl(order.ref), amountCents: order.amount_cents, planName: plan.name } : null;
   } catch (e) { log('ensureRenewalPix falhou:', e.message); return null; }
 }
 

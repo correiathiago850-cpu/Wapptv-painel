@@ -491,6 +491,16 @@ export const portalRoutes = {
   // Apps recomendados (editados pelo lojista no painel ADM).
   'GET /portal-apps': (ctx) => { me(ctx); return { items: appSettings().portal_apps || [] }; },
 
+  // Pix de renovação para a PÁGINA pública /renovar/ (o cliente chega pelo link do e-mail).
+  // É público de propósito: o `ref` é um token secreto do pedido; sem ele não há acesso.
+  'GET /renew-pix': (ctx) => {
+    const ref = String(ctx.query.ref || '');
+    const o = ref ? orderByRef(ref) : null;
+    if (!o || o.type !== 'renew' || !o.pix_code) fail(404, 'Renovação não encontrada ou expirada.');
+    const paid = ['fulfilled', 'test_fulfilled'].includes(o.status);
+    return { planName: o.plan_name, amountCents: o.amount_cents, copiaCola: o.pix_code, qrBase64: o.pix_qr || '', paid };
+  },
+
   // Renovação automática no cartão: status da assinatura do cliente.
   'GET /me/subscription': (ctx) => {
     const l = me(ctx);
