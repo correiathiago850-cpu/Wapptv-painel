@@ -405,6 +405,30 @@ export async function sendActionEmail(stageKey, line, extra = {}) {
   } catch (e) { log('sendActionEmail erro:', stageKey, e.message); return { ok: false, reason: e.message }; }
 }
 
+// Fallback do cartão: depois de 3 tentativas falhas na assinatura, manda o cliente
+// renovar por Pix (mesmo tema escuro, com o botão de copiar). Uma vez por ciclo.
+export async function sendCardFallbackPix(line, extra = {}) {
+  try {
+    const prof = profileEmail(line.id);
+    const email = extra.email || prof.email;
+    if (!email) return { ok: false, skipped: true };
+    const ref = `card_fallback:${line.expDate || ''}`;
+    if (alreadySent(line.id, 'card_fallback', ref)) return { ok: false, skipped: true };
+    let pix = null;
+    try { const m = await import('./checkout.js'); pix = await m.ensureRenewalPix(line); } catch { /* sem Pix, segue mesmo assim */ }
+    const venc = fmtDate(line.expDate);
+    const html = renderTemplate({
+      title: 'Não conseguimos renovar no seu cartão',
+      message: `Oi ${prof.name || line.username}! Tentamos renovar sua assinatura no cartão, mas não deu certo. Sem problema: renove agora pelo Pix abaixo e continue assistindo.`,
+      summary: { username: line.username, plano: (pix && pix.planName) || '', vencimento: venc },
+      pix,
+    });
+    const r = await sendEmail(email, 'Renove sua Wapp TV com Pix', html, emailConfig().senderRenewal);
+    if (r.ok) markSent(line.id, 'card_fallback', ref);
+    return r;
+  } catch (e) { log('sendCardFallbackPix erro:', e.message); return { ok: false, reason: e.message }; }
+}
+
 // Varredura periódica: envia os e-mails por TEMPO (antes/depois de vencer), uma vez por ciclo.
 let autoRunning = false;
 export async function runAutoEmails() {

@@ -8,7 +8,7 @@ import { createSubscription, getSubscription, cancelSubscription, getAuthorizedP
 import { fulfillOrder, orderByRef } from './checkout.js';
 import { api } from './supplier.js';
 import { cachedLines } from './lines.js';
-import { sendActionEmail } from './email.js';
+import { sendActionEmail, sendCardFallbackPix } from './email.js';
 import { log, nowIso } from './util.js';
 
 function durationBody(days) {
@@ -109,8 +109,17 @@ export async function handleSubscriptionWebhook(topic, id) {
   }
 
   if (status === 'rejected' || status === 'cancelled') {
-    run('UPDATE subscriptions SET fail_count=COALESCE(fail_count,0)+1, updated_at=? WHERE id=?', nowIso(), sub.id);
-    log('Cobrança de assinatura recusada', 'linha=', sub.line_id, 'tentativa=', (sub.fail_count || 0) + 1);
-    // O fallback (enviar Pix após 3 tentativas) é tratado na régua de e-mails/dunning.
+    const fails = (sub.fail_count || 0) + 1;
+    run('UPDATE subscriptions SET fail_count=?, updated_at=? WHERE id=?', fails, nowIso(), sub.id);
+    log('Cobrança de assinatura recusada', 'linha=', sub.line_id, 'tentativa=', fails);
+    // Depois de 3 tentativas falhas, manda o Pix (uma vez por ciclo). O Mercado Pago
+    // segue tentando o cartão em paralelo, no calendário dele.
+    if (fails >= 3 && !sub.fallback_sent_at) {
+      const line = cachedLines().find((x) => x.id === Number(sub.line_id));
+      if (line) {
+        run('UPDATE subscriptions SET fallback_sent_at=? WHERE id=?', nowIso(), sub.id);
+        sendCardFallbackPix(line, { email: sub.payer_email }).catch((e) => log('fallback Pix falhou:', e.message));
+      }
+    }
   }
 }
