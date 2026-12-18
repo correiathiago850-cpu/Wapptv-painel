@@ -123,7 +123,7 @@ function fromForStage(stageKey, cfg) {
 const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 // Peças reutilizáveis (HTML seguro para clientes de e-mail: tabelas + estilo inline).
-const para = (t) => `<p style="margin:0 0 14px;font-size:16px;line-height:1.6;color:#2b3a33">${t}</p>`;
+const para = (t) => `<p style="margin:0 0 14px;font-size:16px;line-height:1.6;color:#cdd8ea">${t}</p>`;
 function btnHtml(label, url, color = '#16a34a') {
   if (!label || !url) return '';
   return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:6px 0 12px"><tr>
@@ -134,7 +134,7 @@ function btnHtml(label, url, color = '#16a34a') {
 function btnOutline(label, url, color = '#16a34a') {
   if (!label || !url) return '';
   return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:6px 0 12px"><tr>
-    <td style="border-radius:999px;background:#ffffff;border:2px solid ${color}"><a href="${esc(url)}" style="display:inline-block;padding:11px 26px;font-size:16px;font-weight:700;color:${color};text-decoration:none;border-radius:999px">${esc(label)}</a></td>
+    <td style="border-radius:999px;background:#0e192e;border:2px solid ${color}"><a href="${esc(url)}" style="display:inline-block;padding:11px 26px;font-size:16px;font-weight:700;color:#4ade80;text-decoration:none;border-radius:999px">${esc(label)}</a></td>
   </tr></table>`;
 }
 // Número de suporte (WhatsApp) salvo no painel, para o rodapé dos e-mails.
@@ -157,34 +157,34 @@ function supportEmailLine() {
 function credsHtml(creds) {
   if (!creds || !creds.username) return '';
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 18px">
-    <tr><td style="background:#f0f7f3;border:1px solid #cfe7da;border-radius:12px;padding:16px">
-      <div style="font-size:13px;color:#5c6b64;margin-bottom:2px">Usuário</div>
-      <div style="font-size:18px;font-weight:700;color:#0a1120;margin-bottom:10px">${esc(creds.username)}</div>
-      <div style="font-size:13px;color:#5c6b64;margin-bottom:2px">Senha</div>
-      <div style="font-size:18px;font-weight:700;color:#0a1120">${esc(creds.password || '')}</div>
+    <tr><td style="background:#0e192e;border:1px solid #1f2d49;border-radius:12px;padding:16px">
+      <div style="font-size:13px;color:#9fb0c9;margin-bottom:2px">Usuário</div>
+      <div style="font-size:18px;font-weight:700;color:#e7edf7;margin-bottom:10px">${esc(creds.username)}</div>
+      <div style="font-size:13px;color:#9fb0c9;margin-bottom:2px">Senha</div>
+      <div style="font-size:18px;font-weight:700;color:#e7edf7">${esc(creds.password || '')}</div>
     </td></tr></table>`;
 }
 // Casca do e-mail: cabeçalho com logo + card branco + rodapé. `cardHtml` é o conteúdo do card.
 function shell(cardHtml) {
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-  <body style="margin:0;padding:0;background:#f2f5f3">
+  <body style="margin:0;padding:0;background:#0b1324">
     <!-- Cabeçalho claro: nome "wapp tv" em preto com o traço verde da marca -->
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2f5f3">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0b1324">
       <tr><td align="center" style="padding:28px 12px 10px;font-family:Arial,Helvetica,sans-serif">
-        <span style="font-size:32px;font-weight:800;color:#0a1120;letter-spacing:-0.5px"><span style="color:#16a34a">&#187;</span> wapp<span style="font-size:16px;font-weight:700;color:#8a978f"> tv</span></span>
+        <span style="font-size:32px;font-weight:800;color:#e7edf7;letter-spacing:-0.5px"><span style="color:#16a34a">&#187;</span> wapp<span style="font-size:16px;font-weight:700;color:#8294ad"> tv</span></span>
       </td></tr>
     </table>
     <!-- Conteúdo -->
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f2f5f3;padding:24px 12px">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#0b1324;padding:24px 12px">
       <tr><td align="center">
         <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%">
-          <tr><td style="background:#ffffff;border-radius:16px;border:1px solid #e2e8e4;border-top:4px solid #16a34a;padding:30px 26px;font-family:Arial,Helvetica,sans-serif">
+          <tr><td style="background:#111c33;border-radius:16px;border:1px solid #1f2d49;border-top:4px solid #16a34a;padding:30px 26px;font-family:Arial,Helvetica,sans-serif">
             ${cardHtml}
           </td></tr>
-          <tr><td align="center" style="padding:18px 14px;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.6;color:#5c6b64">
+          <tr><td align="center" style="padding:18px 14px;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.6;color:#9fb0c9">
             ${supportLine()}
             ${supportEmailLine()}
-            <div style="margin-top:6px;font-size:12px;color:#8a978f">Wapp TV · Este é um e-mail automático, não precisa responder.</div>
+            <div style="margin-top:6px;font-size:12px;color:#8294ad">Wapp TV · Este é um e-mail automático, não precisa responder.</div>
           </td></tr>
         </table>
       </td></tr>
@@ -196,9 +196,9 @@ function shell(cardHtml) {
 function summaryHtml(summary) {
   if (!summary || !summary.username) return '';
   const row = (lbl, val) => (val ? `<tr>
-    <td style="padding:6px 0;font-size:13px;color:#5c6b64">${esc(lbl)}</td>
-    <td style="padding:6px 0;font-size:15px;font-weight:700;color:#0a1120;text-align:right">${esc(val)}</td></tr>` : '');
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:6px 0 16px;background:#f6f8f7;border:1px solid #e2e8e4;border-radius:12px">
+    <td style="padding:6px 0;font-size:13px;color:#9fb0c9">${esc(lbl)}</td>
+    <td style="padding:6px 0;font-size:15px;font-weight:700;color:#e7edf7;text-align:right">${esc(val)}</td></tr>` : '');
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:6px 0 16px;background:#0e192e;border:1px solid #1f2d49;border-radius:12px">
     <tr><td style="padding:6px 16px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">
       ${row('Usuário', summary.username)}${row('Plano', summary.plano)}${row('Vencimento', summary.vencimento)}
     </table></td></tr></table>`;
@@ -212,24 +212,24 @@ function pixHtml(pix) {
   // Com link (padrão): botão que abre a PÁGINA da Wapp TV com o botão "copiar" e o QR.
   const payUrl = pix.renovarUrl || pix.ticketUrl;
   const inner = payUrl
-    ? `<p style="margin:0 0 12px;font-size:13px;color:#56655c">Toque no botão para copiar o código Pix e pagar (com QR Code). Seu acesso renova sozinho logo após o pagamento.</p>
+    ? `<p style="margin:0 0 12px;font-size:13px;color:#9fb0c9">Toque no botão para copiar o código Pix e pagar (com QR Code). Seu acesso renova sozinho logo após o pagamento.</p>
       <table role="presentation" cellpadding="0" cellspacing="0" style="margin:2px 0"><tr><td style="border-radius:10px;background:#16a34a">
         <a href="${esc(payUrl)}" style="display:inline-block;padding:14px 26px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none">Copiar código Pix e pagar</a>
       </td></tr></table>`
     // Sem link (raro): mostra o copia-e-cola como alternativa para não deixar o cliente sem opção.
-    : `<p style="margin:0 0 10px;font-size:13px;color:#56655c">Toque e segure no código abaixo para copiar e pague no app do seu banco. Seu acesso renova sozinho após o pagamento.</p>
-      <div style="font-family:Consolas,Menlo,monospace;font-size:12px;word-break:break-all;background:#ffffff;border:1px solid #cfe6d8;border-radius:8px;padding:12px;color:#0a1120">${esc(pix.copiaCola)}</div>`;
-  return `<div style="margin:18px 0;padding:18px;border:1px solid #cfe6d8;border-radius:12px;background:#f1f9f4">
-    <p style="margin:0 0 6px;font-size:16px;color:#0a1120"><strong>Renove agora com Pix — R$ ${val}</strong></p>
+    : `<p style="margin:0 0 10px;font-size:13px;color:#9fb0c9">Toque e segure no código abaixo para copiar e pague no app do seu banco. Seu acesso renova sozinho após o pagamento.</p>
+      <div style="font-family:Consolas,Menlo,monospace;font-size:12px;word-break:break-all;background:#0b1324;border:1px solid #1f2d49;border-radius:8px;padding:12px;color:#e7edf7">${esc(pix.copiaCola)}</div>`;
+  return `<div style="margin:18px 0;padding:18px;border:1px solid #1f2d49;border-radius:12px;background:#0e192e">
+    <p style="margin:0 0 6px;font-size:16px;color:#e7edf7"><strong>Renove agora com Pix — R$ ${val}</strong></p>
     ${inner}
   </div>`;
 }
 
 function renderTemplate({ title, message, creds, ctaLabel, ctaUrl, footerNote, pix, summary }) {
   const paras = String(message || '').split(/\n+/).filter(Boolean).map((x) => para(esc(x))).join('');
-  const card = `<h1 style="margin:0 0 16px;font-size:22px;line-height:1.3;color:#0a1120">${esc(title)}</h1>
+  const card = `<h1 style="margin:0 0 16px;font-size:22px;line-height:1.3;color:#e7edf7">${esc(title)}</h1>
     ${paras}${credsHtml(creds)}${summaryHtml(summary)}${pixHtml(pix)}${btnHtml(ctaLabel, ctaUrl)}
-    ${footerNote ? `<p style="margin:16px 0 0;font-size:13px;color:#8a978f">${esc(footerNote)}</p>` : ''}`;
+    ${footerNote ? `<p style="margin:16px 0 0;font-size:13px;color:#8294ad">${esc(footerNote)}</p>` : ''}`;
   return shell(card);
 }
 
@@ -264,7 +264,7 @@ function renderWelcomeTemplate(tmpl, ctx) {
     const line = raw.trim();
     if (!line) continue;
     if (blocks[line]) { html += blocks[line](); continue; }
-    if (line.startsWith('# ')) { html += `<h1 style="margin:0 0 14px;font-size:23px;line-height:1.3;color:#0a1120">${mdInline(fillTokens(line.slice(2)))}</h1>`; continue; }
+    if (line.startsWith('# ')) { html += `<h1 style="margin:0 0 14px;font-size:23px;line-height:1.3;color:#e7edf7">${mdInline(fillTokens(line.slice(2)))}</h1>`; continue; }
     // "Wapp TV" ganha a cor da marca automaticamente; tokens inline preenchidos.
     html += para(mdInline(fillTokens(line)).replace(/Wapp TV/g, '<strong style="color:#16a34a">Wapp TV</strong>'));
   }
