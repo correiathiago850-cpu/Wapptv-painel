@@ -159,6 +159,13 @@ export const portalRoutes = {
       audit({ actorType: 'customer', actorName: username.slice(0, 60), action: 'portal.login', ok: false, detail: valid && !line ? 'acesso válido, mas linha não encontrada na API' : 'credenciais inválidas', ip: ctx.ip });
       fail(401, valid && !line ? 'Seu acesso existe, mas sua conta ainda não aparece no sistema. Fale com o suporte.' : 'Usuário ou senha incorretos.');
     }
+    // Contas "somente app": usuários que o lojista marcou para NÃO acessar o portal
+    // do cliente (ex.: conta de teste). Continuam funcionando no aplicativo.
+    const blocked = (appSettings().portal_blocked_usernames || []).map((u) => String(u).trim().toLowerCase()).filter(Boolean);
+    if (blocked.includes(username.toLowerCase())) {
+      audit({ actorType: 'customer', actorId: line.id, actorName: line.username, action: 'portal.login', ok: false, detail: 'conta somente-app (bloqueada no portal)', ip: ctx.ip });
+      fail(403, 'Esta conta é somente para o aplicativo e não tem acesso ao portal do cliente.');
+    }
     loginOk(key); loginOk(keyUser);
     const sid = createSession('customer', line.id, ctx.ip);
     const url = buildServerUrl(line.username, password);

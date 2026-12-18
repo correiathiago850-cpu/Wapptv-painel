@@ -49,6 +49,8 @@ export async function renderPortalConfig() {
   const msg = h('textarea', { class: 'input', maxlength: 300 }); msg.value = s.whatsapp_message;
   const allowPwd = h('input', { type: 'checkbox', id: 'allow-pwd' }); allowPwd.checked = Boolean(s.allow_client_password_change);
   const allowPkg = h('input', { type: 'checkbox', id: 'allow-pkg' }); allowPkg.checked = Boolean(s.allow_client_package_change);
+  const blockedUsers = h('textarea', { class: 'input', maxlength: 4000, rows: '3', placeholder: 'teste_google\noutro_usuario' });
+  blockedUsers.value = (s.portal_blocked_usernames || []).join('\n');
 
   const faqList = h('div', { class: 'form-grid' });
   const addFaq = (q = '', a = '') => {
@@ -73,7 +75,11 @@ export async function renderPortalConfig() {
       h('label', { class: 'check', for: 'allow-pwd' }, allowPwd, 'Permitir que o cliente troque a própria senha'),
       h('p', { class: 'muted' }, 'É a mesma senha usada nos aplicativos. O cliente sempre pode alterar nome, e-mail e WhatsApp.'),
       h('label', { class: 'check', for: 'allow-pkg' }, allowPkg, 'Permitir que o cliente troque o próprio pacote'),
-      h('p', { class: 'muted' }, 'O cliente escolhe o pacote pelo nome e o sistema muda IPTV e P2P de uma vez. Use com cuidado: a troca vale na hora.')),
+      h('p', { class: 'muted' }, 'O cliente escolhe o pacote pelo nome e o sistema muda IPTV e P2P de uma vez. Use com cuidado: a troca vale na hora.'),
+      h('div', { class: 'field', style: 'margin-top:14px' },
+        h('label', {}, 'Contas somente-app (sem acesso ao portal)'),
+        blockedUsers,
+        h('span', { class: 'hint' }, 'Um usuário por linha. Essas contas funcionam no aplicativo normalmente, mas NÃO entram no portal do cliente. Útil para a conta de teste da Play Store.'))),
     h('div', { class: 'form-section' }, h('h3', {}, 'Perguntas frequentes'), faqList,
       h('button', { type: 'button', class: 'btn btn-sm', onclick: () => addFaq() }, icon('plus', 16), 'Adicionar pergunta')),
     h('div', { class: 'form-actions' }, save));
@@ -83,6 +89,7 @@ export async function renderPortalConfig() {
       await put('/settings', {
         company_name: company.value.trim(), support_whatsapp: wa.value.trim(), support_hours: hours.value.trim(),
         whatsapp_message: msg.value.trim(), allow_client_password_change: allowPwd.checked, allow_client_package_change: allowPkg.checked,
+        portal_blocked_usernames: blockedUsers.value,
         faq: [...faqList.children].map((x) => x._get()).filter((x) => x.q && x.a),
       });
       toast('Portal do cliente salvo.');

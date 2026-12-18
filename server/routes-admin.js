@@ -1007,6 +1007,12 @@ export const adminRoutes = {
     if (b.whatsapp_message !== undefined) next.whatsapp_message = str(b.whatsapp_message, 300, 'Mensagem');
     if (b.allow_client_password_change !== undefined) next.allow_client_password_change = Boolean(b.allow_client_password_change);
     if (b.allow_client_package_change !== undefined) next.allow_client_package_change = Boolean(b.allow_client_package_change);
+    // Contas "somente app" (não entram no portal do cliente). Aceita lista ou texto
+    // separado por vírgula/linha; guarda nomes de usuário únicos, em minúsculas.
+    if (b.portal_blocked_usernames !== undefined) {
+      const raw = Array.isArray(b.portal_blocked_usernames) ? b.portal_blocked_usernames : String(b.portal_blocked_usernames || '').split(/[\n,;]+/);
+      next.portal_blocked_usernames = [...new Set(raw.map((u) => String(u).trim().toLowerCase()).filter(Boolean))].slice(0, 200);
+    }
     if (b.referral_discount_percent !== undefined) next.referral_discount_percent = intIn(b.referral_discount_percent, 0, 100, 'Desconto da indicação');
     if (b.referral_bonus_days !== undefined) next.referral_bonus_days = intIn(b.referral_bonus_days, 0, 3650, 'Dias de bônus da indicação');
     // Programa "Indique e Ganhe" (comissão em dinheiro)

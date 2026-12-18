@@ -242,6 +242,7 @@ export const DEFAULT_SETTINGS = {
   whatsapp_message: 'Olá! Preciso de ajuda com minha assinatura.',
   allow_client_password_change: false,
   allow_client_package_change: false,
+  portal_blocked_usernames: [], // contas "somente app" — não entram no portal do cliente
   server_url: '',
   server_url_backup: '',   // servidor reserva (não vai pro app; vira principal ao "trocar")
   // Checkout: gateway de pagamento ativo e reserva (a integração entra quando houver conta).
