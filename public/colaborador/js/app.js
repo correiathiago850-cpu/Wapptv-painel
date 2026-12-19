@@ -153,11 +153,11 @@ function renderDashboard(me) {
     h('h2', {}, 'Usar meu saldo'),
     h('div', { class: 'btn-row' },
       h('button', { class: 'btn btn-primary', onclick: openPix }, icon('wallet', 18), 'Solicitar por Pix'),
-      h('button', { class: 'btn', onclick: openAccess }, icon('tv', 18), 'Trocar por acesso')),
+      me.accessSwapEnabled ? h('button', { class: 'btn', onclick: openAccess }, icon('tv', 18), 'Trocar por acesso') : null),
     h('div', { class: 'row', style: 'justify-content:space-between' },
       h('div', { class: 'who' }, h('strong', {}, 'Chave Pix'), h('span', { class: 'muted' }, me.pixKey ? `${PIX_TYPES.find((t) => t[0] === me.pixKey.type)?.[1] || ''}: ${me.pixKey.masked}` : 'Não cadastrada')),
       h('button', { class: 'btn btn-sm', onclick: () => openPixKey() }, icon('key', 16), me.pixKey ? 'Alterar' : 'Cadastrar')),
-    me.hasAccess ? h('p', { class: 'muted', style: 'font-size:.84rem' }, 'Você já tem um acesso — novas trocas por acesso somam dias nele.') : null);
+    me.hasAccess && me.accessSwapEnabled ? h('p', { class: 'muted', style: 'font-size:.84rem' }, 'Você já tem um acesso — novas trocas por acesso somam dias nele.') : null);
 
   // ----- Meu acesso (quando o colaborador já trocou saldo por acesso) -----
   const meuAcesso = me.hasAccess ? h('section', { class: 'panel panel-pad form-grid' },
@@ -168,7 +168,7 @@ function renderDashboard(me) {
         h('strong', { style: 'font-size:1.1rem' }, me.access.username),
         me.access.expDate ? h('div', { class: 'muted', style: 'font-size:.82rem;margin-top:6px' }, `Vence em ${me.access.expDate.split('-').reverse().join('/')}`) : null)
       : h('p', { class: 'muted' }, 'Seu acesso foi criado e está sincronizando com o fornecedor. Atualize em instantes para ver o usuário.'),
-    h('p', { class: 'muted', style: 'font-size:.82rem' }, 'A senha aparece só no momento em que o acesso é criado, por segurança. Os e-mails de boas-vindas, vencimento e renovação chegam automaticamente no seu e-mail cadastrado. Para somar dias, use "Trocar por acesso".')) : null;
+    h('p', { class: 'muted', style: 'font-size:.82rem' }, 'A senha aparece só no momento em que o acesso é criado, por segurança. Os e-mails de boas-vindas, vencimento e renovação chegam automaticamente no seu e-mail cadastrado.' + (me.accessSwapEnabled ? ' Para somar dias, use "Trocar por acesso".' : ''))) : null;
 
   const histRows = me.history.length
     ? h('div', { class: 'rows' }, me.history.map((it) => {
@@ -186,7 +186,7 @@ function renderDashboard(me) {
       h('li', {}, 'Compartilhe seu código com amigos e familiares.'),
       h('li', {}, `Quando alguém assinar com seu código, essa pessoa ganha ${me.discountPercent}% de desconto.`),
       h('li', {}, `Após a compra confirmada, você ganha a comissão (${brl(me.commissionTiers.base)} a ${brl(me.commissionTiers.m12)}, conforme o plano).`),
-      h('li', {}, `Junte ${brl(me.minPayoutCents)} e receba via Pix — ou troque seu saldo por um acesso do streaming.`)));
+      h('li', {}, me.accessSwapEnabled ? `Junte ${brl(me.minPayoutCents)} e receba via Pix — ou troque seu saldo por um acesso do streaming.` : `Junte ${brl(me.minPayoutCents)} e receba via Pix.`)));
 
   // ----- Aba Divulgação: textos prontos, link/código e materiais do painel -----
   const copyBtn = (text, label) => h('button', { class: 'btn btn-sm', onclick: () => copyText(text) }, icon('copy', 15), label || 'Copiar');

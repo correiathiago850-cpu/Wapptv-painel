@@ -22,6 +22,10 @@ function pub() {
   };
 }
 
+// "Trocar saldo por acesso" no portal do colaborador. OCULTO por enquanto (a pedido
+// do dono). O código continua aqui: para voltar, é só trocar para true.
+const ACCESS_SWAP_ENABLED = false;
+
 function meData(aff) {
   const owner = { aff: aff.id }; const cfg = refConfig(); const p = pub();
   return {
@@ -29,7 +33,7 @@ function meData(aff) {
     hasAccess: !!aff.line_id, access: accessInfo(aff.line_id), code: aff.code, createUrl: p.createUrl, supportWhatsapp: p.supportWhatsapp, siteUrl: p.siteUrl,
     commissionTiers: { base: cfg.commissionCents, m3: cfg.commission3mCents, m6: cfg.commission6mCents, m12: cfg.commission12mCents },
     discountPercent: cfg.discountPercent, minPayoutCents: cfg.minPayoutCents,
-    swapOptions: affiliateSwapOptions(), marketing: p.marketing,
+    accessSwapEnabled: ACCESS_SWAP_ENABLED, swapOptions: ACCESS_SWAP_ENABLED ? affiliateSwapOptions() : [], marketing: p.marketing,
     balance: balance(owner), history: clientHistory(owner), payouts: clientPayouts(owner), pixKey: getPixKeyMasked(owner),
   };
 }
@@ -84,6 +88,7 @@ export const affiliateRoutes = {
     return { ok: true, payout: { id: p.id, amountCents: p.amount_cents, status: p.status }, me: meData(ctx.affiliate) };
   },
   'POST /payout/days': async (ctx) => {
+    if (!ACCESS_SWAP_ENABLED) fail(403, 'A troca de saldo por acesso está indisponível no momento.');
     const r = await requestDaysPayout(affOwner(ctx), Math.round(Number(ctx.body.days) || 0));
     const aff = one('SELECT * FROM affiliates WHERE id=?', ctx.affiliate.id);
     return { ...r, me: meData(aff) };
