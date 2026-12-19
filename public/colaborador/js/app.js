@@ -30,6 +30,8 @@ let ACTIVE_TAB = 'painel'; // aba atual do painel do colaborador
 // Botões que enviam a mensagem com o código pelo WhatsApp: OCULTOS por enquanto
 // (a pedido do dono). Os botões de copiar continuam. Para mostrar de novo: true.
 const SHOW_WA_SHARE = false;
+// Aba "Divulgação": OCULTA por enquanto (a pedido do dono). Para mostrar de novo: true.
+const SHOW_DIVULGACAO = false;
 // Banner do topo OCULTO por enquanto (a pedido do dono). Para mostrar de novo: true.
 const SHOW_BANNER = false;
 // Banner ilustrado do topo (celular com a plataforma de streaming + tags dos apps + 💰).
@@ -238,7 +240,9 @@ function renderDashboard(me) {
   const tabbar = h('div', { style: 'display:flex;gap:8px;margin-bottom:14px' }, tabBtn('painel', 'Painel', 'wallet'), tabBtn('divulgacao', 'Divulgação', 'zap'));
 
   const painel = h('div', { class: 'form-grid' }, resumo, comissao, codigo, resgate, meuAcesso, historico, como);
-  root.replaceChildren(wrap(header, tabbar, ACTIVE_TAB === 'divulgacao' ? divulgacao : painel));
+  // Sem a aba Divulgação sobra só "Painel": a barra de abas some junto.
+  if (!SHOW_DIVULGACAO) ACTIVE_TAB = 'painel';
+  root.replaceChildren(wrap(header, SHOW_DIVULGACAO ? tabbar : null, ACTIVE_TAB === 'divulgacao' ? divulgacao : painel));
 
   // ----- Modais -----
   function openPixKey(then) {
