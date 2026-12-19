@@ -12,7 +12,9 @@ export const db = new DatabaseSync(config.dbFile);
 // Backup do link do servidor (m3u8) em arquivo, no MESMO disco persistente do banco.
 // Garante que a última m3u8 salva nunca se perde, mesmo que o banco seja recriado.
 const SRV_BACKUP = join(dirname(config.dbFile), 'server-link.backup.json');
-db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+// synchronous=NORMAL é o recomendado com WAL: seguro contra corrupção e MUITO mais
+// rápido (não força gravação no disco a cada linha). busy_timeout evita erro de banco ocupado.
+db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS admins (

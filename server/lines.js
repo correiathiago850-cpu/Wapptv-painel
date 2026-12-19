@@ -69,8 +69,23 @@ export function normalizeLine(raw) {
   };
 }
 
+// Cópia em memória da lista já lida do banco (evita reler e converter milhares de
+// linhas a cada tela). É descartada sempre que o cache muda.
+let memo = null;
+const invalidate = () => { memo = null; };
+
+// Executa várias gravações numa única transação (uma gravação no disco em vez de uma por linha).
+function inTx(fn) {
+  db.exec('BEGIN');
+  try { const r = fn(); db.exec('COMMIT'); return r; } catch (e) { try { db.exec('ROLLBACK'); } catch { /* já desfeito */ } throw e; }
+}
+
 // Grava no cache. A senha da linha NÃO é guardada no banco.
 function store(rawList) {
+  invalidate();
+  return inTx(() => storeRows(rawList));
+}
+function storeRows(rawList) {
   const now = new Date().toISOString();
   const ins = db.prepare('INSERT INTO lines_cache(id, username, data, synced_at) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET username = excluded.username, data = excluded.data, synced_at = excluded.synced_at');
   const out = [];
@@ -116,23 +131,47 @@ async function fetchAllRaw() {
 }
 
 function storeAll(items) {
-  const kept = store(items);
-  const ids = new Set(kept.map((l) => l.id));
-  // Linhas que sumiram da API saem do cache (foram excluídas no fornecedor).
-  for (const r of all('SELECT id FROM lines_cache')) if (!ids.has(r.id)) run('DELETE FROM lines_cache WHERE id = ?', r.id);
+  invalidate();
+  const kept = inTx(() => {
+    const k = storeRows(items);
+    const ids = new Set(k.map((l) => l.id));
+    // Linhas que sumiram da API saem do cache (foram excluídas no fornecedor).
+    const del = db.prepare('DELETE FROM lines_cache WHERE id = ?');
+    for (const r of all('SELECT id FROM lines_cache')) if (!ids.has(r.id)) del.run(r.id);
+    return k;
+  });
+  invalidate();
   lastSync = Date.now();
   log('Linhas sincronizadas:', kept.length);
   return kept;
 }
 
-export function syncLines({ force = false } = {}) {
-  if (!force && Date.now() - lastSync < config.linesSyncMinutes * 60_000) return Promise.resolve();
+function startSync() {
   syncing ??= fetchAllRaw().then(storeAll).finally(() => { syncing = null; });
   return syncing;
 }
+const hasCache = () => Boolean(one('SELECT 1 AS x FROM lines_cache LIMIT 1'));
+
+// Leitura de clientes SEM travar a tela: se já existe cópia local, responde com ela
+// na hora e atualiza em segundo plano. Só espera a API quando o cache está vazio
+// (primeira vez) ou quando a atualização é forçada (botão "Atualizar", após uma ação).
+export function syncLines({ force = false } = {}) {
+  if (force) return startSync();
+  if (Date.now() - lastSync < config.linesSyncMinutes * 60_000) return Promise.resolve();
+  if (syncing) return hasCache() ? Promise.resolve() : syncing;
+  if (hasCache()) { startSync().catch((e) => log('Atualização de clientes em 2º plano falhou:', e.message)); return Promise.resolve(); }
+  return startSync();
+}
+
+/** Mantém o cache sempre recente, atualizando sozinho em segundo plano. */
+export function startAutoSync() {
+  const every = Math.max(1, config.linesSyncMinutes) * 60_000;
+  setInterval(() => { startSync().catch((e) => log('Atualização automática de clientes falhou:', e.message)); }, every).unref();
+}
 
 export function cachedLines() {
-  return all('SELECT data FROM lines_cache').map((r) => JSON.parse(r.data));
+  memo ??= all('SELECT data FROM lines_cache').map((r) => JSON.parse(r.data));
+  return memo.slice();
 }
 export function cachedLine(id) {
   const r = one('SELECT data FROM lines_cache WHERE id = ?', Number(id));
@@ -147,10 +186,11 @@ export function patchCachedLine(id, changes) {
   const l = cachedLine(id);
   if (!l) return null;
   const next = { ...l, ...changes };
+  invalidate();
   run('UPDATE lines_cache SET data = ?, username = ? WHERE id = ?', JSON.stringify(next), next.username, Number(id));
   return next;
 }
-export const removeCachedLine = (id) => run('DELETE FROM lines_cache WHERE id = ?', Number(id));
+export const removeCachedLine = (id) => { invalidate(); return run('DELETE FROM lines_cache WHERE id = ?', Number(id)); };
 /** Se a resposta de uma escrita trouxer a linha, aproveita para atualizar o cache. */
 export function absorbLine(data) {
   const raw = data?.line || data?.data || data;
@@ -172,6 +212,7 @@ export async function fetchLineWithPassword(username) {
       if (found) {
         // Atualiza só essa linha no cache (sem apagar as outras nem marcar sync completo).
         const { password, ...safe } = found;
+        invalidate();
         db.prepare('INSERT INTO lines_cache(id, username, data, synced_at) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET username = excluded.username, data = excluded.data, synced_at = excluded.synced_at')
           .run(found.id, found.username, JSON.stringify(safe), new Date().toISOString());
         return found;
@@ -184,6 +225,7 @@ export async function fetchLineWithPassword(username) {
     const found = listFrom(r.data).map(normalizeLine).find((l) => Number.isFinite(l.id) && String(l.username) === String(username));
     if (found) {
       const { password, ...safe } = found;
+      invalidate();
       db.prepare('INSERT INTO lines_cache(id, username, data, synced_at) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET username = excluded.username, data = excluded.data, synced_at = excluded.synced_at')
         .run(found.id, found.username, JSON.stringify(safe), new Date().toISOString());
       return found;

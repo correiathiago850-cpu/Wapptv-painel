@@ -1,6 +1,7 @@
 // Servidor HTTP: entrega as telas (public/) e as rotas /api/admin e /api/portal.
 // Sem dependências externas: precisa só do Node.js 22.13 ou mais novo.
 import { createServer } from 'node:http';
+import { gzipSync } from 'node:zlib';
 import { readFile, stat } from 'node:fs/promises';
 import { resolve, extname, normalize, sep } from 'node:path';
 import { config, ROOT } from './env.js';
@@ -12,7 +13,7 @@ import { portalRoutes } from './routes-portal.js';
 import { affiliateRoutes } from './routes-affiliate.js';
 import { HttpError, log } from './util.js';
 import { apiConfigured } from './supplier.js';
-import { syncLines } from './lines.js';
+import { syncLines, startAutoSync } from './lines.js';
 import { financeStats, financePdf, dayStartIso, dayEndIso } from './finance.js';
 
 const PUBLIC = resolve(ROOT, 'public');
@@ -96,13 +97,20 @@ async function readJson(req) {
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new HttpError(400, 'JSON inválido.'); }
 }
 
+// Compressão gzip: textos (JSON, JS, CSS, HTML) chegam 3–5x menores no navegador.
+const acceptsGzip = (req) => /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
+const COMPRESSIBLE = new Set(['.html', '.js', '.css', '.json', '.svg', '.webmanifest', '.xml', '.txt', '.map']);
+const gzCache = new Map(); // arquivo -> { etag, buf } (comprime cada versão uma vez só)
+
 function send(res, status, data, cookies = []) {
-  const body = JSON.stringify(data ?? {});
+  const json = JSON.stringify(data ?? {});
+  const gz = json.length > 1024 && acceptsGzip(res.req);
   res.writeHead(status, {
     ...SECURITY_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
+    Vary: 'Accept-Encoding', ...(gz ? { 'Content-Encoding': 'gzip' } : {}),
     ...(cookies.length ? { 'Set-Cookie': cookies } : {}),
   });
-  res.end(body);
+  res.end(gz ? gzipSync(json, { level: 6 }) : json);
 }
 
 async function handleApi(req, res, area, path, query) {
@@ -177,12 +185,20 @@ async function serveStatic(req, res, path) {
       res.writeHead(304, { ...SECURITY_HEADERS, ...csp, ETag: etag, 'Cache-Control': isCode ? 'no-cache' : 'public, max-age=86400' });
       return res.end();
     }
+    let body = req.method === 'HEAD' ? undefined : await readFile(file);
+    const gz = COMPRESSIBLE.has(ext) && acceptsGzip(req) && st.size > 1024;
+    if (gz && body) {
+      const c = gzCache.get(file);
+      if (c && c.etag === etag) body = c.buf;
+      else { const buf = gzipSync(body, { level: 9 }); gzCache.set(file, { etag, buf }); body = buf; }
+    }
     res.writeHead(200, {
       ...SECURITY_HEADERS, ...csp, 'Content-Type': TYPES[ext] || 'application/octet-stream',
-      ETag: etag, 'Last-Modified': lastModified,
+      ETag: etag, 'Last-Modified': lastModified, Vary: 'Accept-Encoding',
+      ...(gz ? { 'Content-Encoding': 'gzip' } : {}),
       'Cache-Control': isCode ? 'no-cache' : 'public, max-age=86400',
     });
-    res.end(req.method === 'HEAD' ? undefined : await readFile(file));
+    res.end(body);
   } catch {
     res.writeHead(404, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Página não encontrada.');
@@ -294,6 +310,9 @@ import('./subscriptions-pix.js').then(({ runSubReactivations }) => {
 server.listen(config.port, config.host, () => {
   log(`Servidor no ar em http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}`);
   log(`Área do cliente: /   ·   Painel: /admin/   ·   API configurada: ${apiConfigured() ? 'sim' : 'NÃO (veja o .env)'}`);
-  if (apiConfigured()) syncLines({ force: true }).catch((e) => log('Primeira leitura de clientes falhou:', e.message));
+  if (apiConfigured()) {
+    syncLines({ force: true }).catch((e) => log('Primeira leitura de clientes falhou:', e.message));
+    startAutoSync(); // mantém a lista de clientes sempre atualizada em 2º plano
+  }
 });
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { log('Encerrando…'); server.close(() => process.exit(0)); });
