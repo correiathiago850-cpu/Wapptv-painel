@@ -370,7 +370,8 @@ export async function fulfillFreeTrial(order, ip, reservationId = null) {
       } catch { /* perfil é best-effort, não bloqueia a liberação */ }
     }
     setOrder(order.id, { status: 'test_fulfilled', result: seal(JSON.stringify(cred)) });
-    if (line.id) sendActionEmail('welcome', line, { email: order.payer_email, isTrial: true, planName: plan.name, welcomeMsg: plan.welcome_msg, welcomeSubject: plan.welcome_subject }).catch(() => {});
+    // Envia o e-mail do teste COM a senha (antes a senha não ia e o e-mail chegava sem ela).
+    if (line.id) sendActionEmail('welcome', line, { email: order.payer_email, password: line.password || '', isTrial: true, planName: plan.name, welcomeMsg: plan.welcome_msg, welcomeSubject: plan.welcome_subject }).catch(() => {});
     await applyReferral(order, cred.username).catch(() => {});
     log('Teste grátis liberado', order.ref, 'ip=', ip);
     return orderByRef(order.ref);

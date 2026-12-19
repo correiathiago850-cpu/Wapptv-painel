@@ -62,7 +62,7 @@ const NAV = [
   { href: '#/app-wapptv', label: 'Aplicativo Wapp TV', icon: 'tv', match: /^\/app-wapptv/ },
   { section: 'Mensagens' },
   { href: '#/promocoes', label: 'Promoções', icon: 'megaphone', match: /^\/promocoes/ },
-  { href: '#/mensagens-compra', label: 'Mensagens de compra', icon: 'mail', match: /^\/mensagens-compra/ },
+  { href: '#/mensagens-compra', label: 'Mensagens de compra e teste', icon: 'mail', match: /^\/mensagens-compra/ },
   { href: '#/mensagens-automaticas', label: 'Mensagens de renovação', icon: 'bell', match: /^\/mensagens-automaticas/ },
   { href: '#/mensagens-teste', label: 'Mensagens de teste', icon: 'mail', match: /^\/mensagens-teste/ },
   { section: 'Sistema' },

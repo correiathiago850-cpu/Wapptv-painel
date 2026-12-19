@@ -17,7 +17,7 @@ import { testConnection as mpTestConnection, getPayment } from './mercadopago.js
 import { testConnection as asaasTestConnection } from './asaas.js';
 import { fulfillOrder, orderByRef } from './checkout.js';
 import { resolveClientIp, trialKey } from './client-ip.js';
-import { autoConfig, sendTestEmail, welcomeConfig, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
+import { autoConfig, sendTestEmail, welcomeConfig, trialWelcomeConfig, TRIAL_WELCOME_DEFAULT_MSG, TRIAL_WELCOME_DEFAULT_SUBJECT, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
 import { refConfig, balance as refBalance, verifyCommission, verifyClientCommissions, verifyOwnerCommissions, adminSetCommission, adminAdjustByCode, markPayoutPaid, rejectPayout } from './referrals.js';
 
 // ---------- Visões ----------
@@ -530,6 +530,7 @@ export const adminRoutes = {
       };
     }
     const next = {
+      ...rawPrev, // preserva o que não é desta tela (mensagens do teste, reconquista…)
       email_enabled: b.emailEnabled !== undefined ? Boolean(b.emailEnabled) : !!rawPrev.email_enabled,
       senderWhatsapp: str(b.senderWhatsapp, 30, 'Número') || '',
       senderEmail: str(b.senderEmail, 120, 'E-mail') || '',
@@ -549,6 +550,7 @@ export const adminRoutes = {
     // Chave do Resend: guardada CRIPTOGRAFADA; só muda se vier uma nova; nunca é devolvida.
     if (typeof b.resendKey === 'string' && b.resendKey.trim()) next.resend_key_enc = seal(b.resendKey.trim());
     else if (!b.clearResendKey && rawPrev.resend_key_enc) next.resend_key_enc = rawPrev.resend_key_enc;
+    else delete next.resend_key_enc;
     setSetting('automsg', next);
     return autoConfig();
   },
@@ -574,6 +576,23 @@ export const adminRoutes = {
     setSetting('automsg', next);
     const wc = welcomeConfig();
     return { ...wc, defaultMessage: WELCOME_DEFAULT_MSG, defaultSubject: WELCOME_DEFAULT_SUBJECT };
+  },
+  // ---------- Mensagem do TESTE grátis (enviada na hora em que o teste é criado) ----------
+  'GET /trial-welcome': () => ({ ...trialWelcomeConfig(), defaultMessage: TRIAL_WELCOME_DEFAULT_MSG, defaultSubject: TRIAL_WELCOME_DEFAULT_SUBJECT }),
+  'PUT /trial-welcome': (ctx) => {
+    const b = ctx.body || {};
+    const prev = getSetting('automsg', {}) || {};
+    setSetting('automsg', { ...prev,
+      trial_welcome_enabled: b.enabled !== undefined ? Boolean(b.enabled) : (prev.trial_welcome_enabled !== false),
+      trial_welcome_subject: str(b.subject, 160, 'Assunto') || '',
+      trial_welcome_msg: str(b.message, 2000, 'Mensagem') || '' });
+    return { ...trialWelcomeConfig(), defaultMessage: TRIAL_WELCOME_DEFAULT_MSG, defaultSubject: TRIAL_WELCOME_DEFAULT_SUBJECT };
+  },
+  'POST /trial-welcome/test': async (ctx) => {
+    const to = str(ctx.body?.to, 160, 'E-mail') || fail(400, 'Informe um e-mail para o teste.');
+    const r = await sendTestEmail(to, typeof ctx.body?.message === 'string' ? ctx.body.message : undefined, { trial: true });
+    if (!r.ok) fail(400, r.reason || 'Não foi possível enviar (confira a chave do Resend, o remetente e se o domínio está verificado).');
+    return { ok: true, id: r.id };
   },
   'POST /compra-message/test': async (ctx) => {
     const to = str(ctx.body?.to, 160, 'E-mail') || fail(400, 'Informe um e-mail para o teste.');

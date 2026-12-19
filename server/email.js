@@ -28,6 +28,20 @@ Agradecemos pela confiança e desejamos uma ótima experiência!
 Equipe Wapp TV 💙`;
 export const WELCOME_DEFAULT_SUBJECT = 'Bem-vindo à Wapp TV! 🎉';
 
+// E-mail enviado NA HORA em que o TESTE grátis é criado (texto próprio, editável no painel).
+export const TRIAL_WELCOME_DEFAULT_MSG = `Olá {nome}! 👋
+# Seu teste grátis foi liberado! 🎉
+Você já pode assistir à Wapp TV por 4 horas, com canais ao vivo, filmes e séries.
+**Seus dados de acesso:**
+{acesso}
+📲 Baixe nosso aplicativo oficial Wapp TV pela Play Store e entre com o usuário e a senha acima.
+{botao_app}
+Gostou? Antes do teste acabar, escolha um plano no Portal do Cliente e continue assistindo sem interrupção.
+{botao_portal}
+Qualquer dúvida, é só chamar o nosso suporte.
+Equipe Wapp TV 💙`;
+export const TRIAL_WELCOME_DEFAULT_SUBJECT = 'Seu teste grátis da Wapp TV foi liberado! 🎉';
+
 export const AUTO_STAGES = [
   { key: 'before7', label: '7 dias antes de vencer', offset: -7 },
   { key: 'before3', label: '3 dias antes de vencer', offset: -3 },
@@ -93,6 +107,16 @@ export function welcomeConfig() {
     enabled: s.welcome_enabled !== false,
     subject: typeof s.welcome_subject === 'string' && s.welcome_subject.trim() ? s.welcome_subject : WELCOME_DEFAULT_SUBJECT,
     message: typeof s.welcome_msg === 'string' && s.welcome_msg.trim() ? s.welcome_msg : WELCOME_DEFAULT_MSG,
+  };
+}
+
+// Configuração do e-mail do TESTE grátis (enviado na hora da criação do teste).
+export function trialWelcomeConfig() {
+  const s = getSetting('automsg', {}) || {};
+  return {
+    enabled: s.trial_welcome_enabled !== false,
+    subject: typeof s.trial_welcome_subject === 'string' && s.trial_welcome_subject.trim() ? s.trial_welcome_subject : TRIAL_WELCOME_DEFAULT_SUBJECT,
+    message: typeof s.trial_welcome_msg === 'string' && s.trial_welcome_msg.trim() ? s.trial_welcome_msg : TRIAL_WELCOME_DEFAULT_MSG,
   };
 }
 
@@ -324,8 +348,9 @@ export async function sendStageEmail(stageKey, ctx) {
 
   // E-mail de COMPRA (boas-vindas): texto-modelo editável (por plano ou o padrão global).
   if (stageKey === 'welcome') {
-    const wc = welcomeConfig();
-    if (!wc.enabled) return { ok: false, skipped: true, reason: 'Mensagem de compra desligada.' };
+    // Teste grátis usa o texto próprio de TESTE; compra usa o texto de compra.
+    const wc = ctx.isTrial ? trialWelcomeConfig() : welcomeConfig();
+    if (!wc.enabled) return { ok: false, skipped: true, reason: ctx.isTrial ? 'Mensagem do teste desligada.' : 'Mensagem de compra desligada.' };
     const tmpl = (ctx.welcomeMsg && ctx.welcomeMsg.trim()) ? ctx.welcomeMsg : wc.message;
     const subject = (ctx.welcomeSubject && ctx.welcomeSubject.trim()) ? ctx.welcomeSubject : wc.subject;
     const playStoreUrl = saved.play_store_url || 'https://play.google.com/store/search?q=wapp%20tv&c=apps';
@@ -335,7 +360,7 @@ export async function sendStageEmail(stageKey, ctx) {
       portalUrl: ctx.portalUrl || links.site_url || 'https://wapptv.tv/area-cliente/',
       playStoreUrl,
     });
-    return sendEmail(ctx.email, fillVars(subject, ctx) || WELCOME_DEFAULT_SUBJECT, html, emCfg.senderPurchase);
+    return sendEmail(ctx.email, fillVars(subject, ctx) || (ctx.isTrial ? TRIAL_WELCOME_DEFAULT_SUBJECT : WELCOME_DEFAULT_SUBJECT), html, emCfg.senderPurchase);
   }
 
   const cfg = autoConfig();
@@ -398,7 +423,7 @@ export async function sendActionEmail(stageKey, line, extra = {}) {
     const r = await sendStageEmail(stageKey, {
       name: prof.name || line.username, email, username: line.username,
       password: extra.password || '', validade: venc, daysLeft: daysLeft(line),
-      planPhrase, welcomeMsg: extra.welcomeMsg, welcomeSubject: extra.welcomeSubject, line,
+      planPhrase, welcomeMsg: extra.welcomeMsg, welcomeSubject: extra.welcomeSubject, line, isTrial: Boolean(extra.isTrial),
     });
     if (r.ok) markSent(line.id, stageKey, ref);
     return r;
@@ -568,15 +593,15 @@ export async function sendTrialTestEmail(to, stageKey) {
 
 // Envia um e-mail de TESTE: mostra o e-mail de boas-vindas REAL, com dados de exemplo,
 // pra você ver exatamente o que o cliente recebe na compra.
-export async function sendTestEmail(to, tmpl) {
+export async function sendTestEmail(to, tmpl, { trial = false } = {}) {
   const links = getSetting('app', {}) || {};
   const saved = getSetting('automsg', {}) || {};
-  const wc = welcomeConfig();
+  const wc = trial ? trialWelcomeConfig() : welcomeConfig();
   const playStoreUrl = saved.play_store_url || 'https://play.google.com/store/search?q=wapp%20tv&c=apps';
   const venc = new Date(Date.now() + 90 * DAY).toLocaleDateString('pt-BR', { timeZone: 'America/Fortaleza' });
   const html = renderWelcomeTemplate((tmpl && tmpl.trim()) ? tmpl : wc.message, {
     name: 'Cliente', username: 'exemplo123', password: 'senha456',
-    planPhrase: `3 meses — válido até ${venc}`, validade: venc,
+    planPhrase: trial ? 'Teste grátis (4 horas)' : `3 meses — válido até ${venc}`, validade: venc,
     portalUrl: links.site_url || 'https://wapptv.tv/area-cliente/', playStoreUrl,
   });
   return sendEmail(to, `${wc.subject} (teste)`, html, emailConfig().senderPurchase);
