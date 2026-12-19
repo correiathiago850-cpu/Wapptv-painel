@@ -27,6 +27,9 @@ const COMM_STATUS = { pending: ['Aguardando validação', 'expiring'], valid: ['
 const wrap = (...kids) => h('div', { style: 'max-width:620px;margin:0 auto;padding:16px' }, ...kids);
 let ACTIVE_TAB = 'painel'; // aba atual do painel do colaborador
 
+// Botões que enviam a mensagem com o código pelo WhatsApp: OCULTOS por enquanto
+// (a pedido do dono). Os botões de copiar continuam. Para mostrar de novo: true.
+const SHOW_WA_SHARE = false;
 // Banner do topo OCULTO por enquanto (a pedido do dono). Para mostrar de novo: true.
 const SHOW_BANNER = false;
 // Banner ilustrado do topo (celular com a plataforma de streaming + tags dos apps + 💰).
@@ -148,7 +151,7 @@ function renderDashboard(me) {
       h('div', { class: 'ref-code-box' }, h('span', { class: 'muted' }, 'Código'), h('code', { class: 'ref-code-val' }, me.code)),
       h('button', { class: 'btn btn-sm', onclick: () => copyText(me.code) }, icon('copy', 16), 'Copiar')),
     h('div', { class: 'btn-row' },
-      h('a', { class: 'btn btn-primary', href: waShare, target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', 18), 'Compartilhar'),
+      SHOW_WA_SHARE ? h('a', { class: 'btn btn-primary', href: waShare, target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', 18), 'Compartilhar') : null,
       h('button', { class: 'btn', onclick: () => copyText(link) }, icon('copy', 18), 'Copiar link')));
 
   const resgate = h('section', { class: 'panel panel-pad form-grid' },
@@ -192,7 +195,7 @@ function renderDashboard(me) {
 
   // ----- Aba Divulgação: textos prontos, link/código e materiais do painel -----
   const copyBtn = (text, label) => h('button', { class: 'btn btn-sm', onclick: () => copyText(text) }, icon('copy', 15), label || 'Copiar');
-  const waBtn = (text, label) => h('a', { class: 'btn btn-primary btn-sm', href: `https://wa.me/?text=${encodeURIComponent(text)}`, target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', 16), label || 'Enviar');
+  const waBtn = (text, label) => !SHOW_WA_SHARE ? null : h('a', { class: 'btn btn-primary btn-sm', href: `https://wa.me/?text=${encodeURIComponent(text)}`, target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', 16), label || 'Enviar');
   const templates = [
     `📺 Assine a Wapp TV com o meu código ${me.code} e ganhe ${me.discountPercent}% de desconto! Filmes, séries, canais ao vivo e esportes num app só. ${link}`,
     `Cansou de pagar vários streamings? 😱 Na Wapp TV tem tudo num lugar só. Use meu código ${me.code} e ganhe ${me.discountPercent}% OFF: ${link}`,
@@ -207,7 +210,7 @@ function renderDashboard(me) {
     h('p', { class: 'muted', style: 'font-size:.82rem' }, 'O link leva direto ao site, já com o seu código aplicado e o desconto do cliente.'));
   const templatesSec = h('section', { class: 'panel panel-pad form-grid' },
     h('h2', {}, 'Mensagens prontas'),
-    h('p', { class: 'muted', style: 'font-size:.85rem' }, 'Copie e cole no WhatsApp, status ou grupos.'),
+    h('p', { class: 'muted', style: 'font-size:.85rem' }, SHOW_WA_SHARE ? 'Copie e cole no WhatsApp, status ou grupos.' : 'Copie o texto e cole onde quiser divulgar.'),
     ...templates.map((tpl) => h('div', { class: 'panel panel-pad', style: 'display:flex;flex-direction:column;gap:10px' },
       h('div', { style: 'font-size:.9rem;line-height:1.5' }, tpl),
       h('div', { class: 'btn-row' }, waBtn(tpl), copyBtn(tpl, 'Copiar texto')))));
