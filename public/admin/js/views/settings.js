@@ -130,6 +130,7 @@ export async function renderAppConfig() {
     } catch (ex) { toast(ex.message, 'err'); } finally { swapBtn.disabled = false; }
   } }, icon('refresh', 18), 'Trocar: usar o reserva como principal');
   const createUrl = h('input', { class: 'input', type: 'url', value: s.renew_url || '', maxlength: 500, placeholder: 'https://seusite.com.br/assinar' });
+  const renewText = h('input', { class: 'input', maxlength: 30, value: s.app_renew_button_text || '', placeholder: 'Renovar / Assinar' });
   const renewUrl2 = h('input', { class: 'input', type: 'url', value: s.renovar_url || '', maxlength: 500, placeholder: 'https://seusite.com.br/renovar' });
   const portalLink = h('input', { class: 'input', type: 'url', value: s.site_url || '', maxlength: 500, placeholder: 'https://seupainel.com.br/area-cliente/' });
   const siteApp = h('input', { class: 'input', type: 'url', value: s.app_site_url || '', maxlength: 500, placeholder: 'https://seusite.com.br' });
@@ -148,6 +149,7 @@ export async function renderAppConfig() {
       h('p', { class: 'muted' }, 'Lidos pelo app ao abrir, pelo endereço ', h('code', {}, cfgUrl), '. Trocar aqui atualiza todos os apps na hora, sem republicar na loja. O nome "Wapp TV" é fixo no app.'),
       h('div', { class: 'form-grid two' },
         field('s-createurl', 'Botão "Criar conta / Assinar" (novo cliente)', createUrl, 'Abre quando o cliente toca em "Criar conta". Use o link da sua página de assinatura.'),
+        field('s-renewtext', 'Texto do botão "Renovar / Assinar" (cliente já logado no app)', renewText, 'O que aparece escrito no botão dentro do app (tela inicial, Configurações e aviso de vencimento). Vazio = "Renovar / Assinar". Até 30 caracteres. Vale na próxima vez que o cliente abrir o app.'),
         field('s-renewurl', 'Botão "Renovar conta" (cliente atual)', renewUrl2, 'Abre quando o cliente toca em "Renovar". Destino DIFERENTE do "Assinar". Se deixar vazio, usa o link de Assinar.'),
         field('s-portal', 'Link da área do cliente (portal)', portalLink, 'Usado no botão "Alterar senha no portal" e nas mensagens.'),
         field('s-siteapp', 'Botão "Nosso site"', siteApp, 'Abre nas Configurações do app, em "Nosso site".'),
@@ -162,6 +164,7 @@ export async function renderAppConfig() {
         server_url: server.value.trim(), server_url_backup: serverBackup.value.trim(),
         renew_url: createUrl.value.trim(), renovar_url: renewUrl2.value.trim(), site_url: portalLink.value.trim(), app_site_url: siteApp.value.trim(),
         playstore_url: playUrl.value.trim(), appstore_url: appleUrl.value.trim(),
+        app_renew_button_text: renewText.value.trim(),
       });
       toast('Aplicativo Wapp TV salvo.');
     } catch (ex) { toast(ex.message, 'err'); } finally { save.disabled = false; }

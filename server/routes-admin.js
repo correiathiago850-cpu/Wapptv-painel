@@ -1079,6 +1079,7 @@ export const adminRoutes = {
     // Campos lidos pelo app do cliente (rota pública /app-config.json)
     if (b.app_name !== undefined) next.app_name = str(b.app_name, 60, 'Nome do app') || cur.app_name;
     if (b.app_notice !== undefined) next.app_notice = str(b.app_notice, 160, 'Aviso do app');
+    if (b.app_renew_button_text !== undefined) next.app_renew_button_text = str(b.app_renew_button_text, 30, 'Texto do botão Renovar') || '';
     for (const [k, label] of [['renew_url', 'Link de assinar'], ['renovar_url', 'Link de renovar'], ['site_url', 'Link do site'], ['app_site_url', 'Link do site do app'], ['playstore_url', 'Link da Google Play'], ['appstore_url', 'Link da App Store']]) {
       if (b[k] !== undefined) {
         const v = String(b[k] || '').trim();

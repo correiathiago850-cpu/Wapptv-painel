@@ -319,6 +319,7 @@ export function appPublicConfig() {
     portalUrl: s.site_url || '',         // "Alterar senha no portal" -> area do cliente
     siteUrl: s.app_site_url || '',       // "Nosso site"
     supportWhatsapp: s.support_whatsapp || '', // "Ajuda" (WhatsApp)
+    renewButtonText: s.app_renew_button_text || '', // texto do botão "Renovar / Assinar" (cliente logado)
   };
 }
 
