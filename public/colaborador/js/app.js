@@ -27,6 +27,8 @@ const COMM_STATUS = { pending: ['Aguardando validação', 'expiring'], valid: ['
 const wrap = (...kids) => h('div', { style: 'max-width:620px;margin:0 auto;padding:16px' }, ...kids);
 let ACTIVE_TAB = 'painel'; // aba atual do painel do colaborador
 
+// Banner do topo OCULTO por enquanto (a pedido do dono). Para mostrar de novo: true.
+const SHOW_BANNER = false;
 // Banner ilustrado do topo (celular com a plataforma de streaming + tags dos apps + 💰).
 const BANNER_TAG = (dot, name) => `<span style="display:inline-flex;align-items:center;gap:5px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);color:#fff;font-size:.68rem;font-weight:700;padding:3px 8px;border-radius:7px"><i style="width:7px;height:7px;border-radius:50%;background:${dot};display:inline-block"></i>${name}</span>`;
 const BANNER_PHONE = `<svg viewBox="0 0 110 212" style="width:100%;height:auto;display:block;transform:rotate(-7deg);filter:drop-shadow(0 10px 18px rgba(0,0,0,.45))">
@@ -102,7 +104,7 @@ function renderAuth(mode = 'login') {
     h('div', { class: 'field' }, h('label', {}, 'Usuário'), u),
     h('div', { class: 'field' }, h('label', {}, 'Senha'), p),
     err, submit, toggle);
-  root.replaceChildren(wrap(title, banner, panel));
+  root.replaceChildren(wrap(title, SHOW_BANNER ? banner : null, panel));
 }
 
 // ---------- Painel do parceiro ----------
