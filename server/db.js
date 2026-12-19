@@ -59,6 +59,8 @@ CREATE TABLE IF NOT EXISTS sale_plans (
   supplier_plan_id INTEGER, package_key TEXT, active INTEGER NOT NULL DEFAULT 1,
   welcome_msg TEXT NOT NULL DEFAULT '', welcome_subject TEXT NOT NULL DEFAULT '',
   sort INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS checkout_profiles (
+  username TEXT PRIMARY KEY COLLATE NOCASE, name TEXT, email TEXT, phone TEXT, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS free_trials (
   id INTEGER PRIMARY KEY, ip TEXT NOT NULL, email TEXT, whatsapp TEXT, username TEXT, order_ref TEXT, created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_free_trials_ip ON free_trials(ip);

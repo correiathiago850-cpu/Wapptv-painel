@@ -17,6 +17,19 @@ import { recordReferralCommission } from './referrals.js';
 import { wa, log, nowIso } from './util.js';
 import { randomBytes } from 'node:crypto';
 
+// Guarda nome/e-mail/WhatsApp do checkout pelo USUÁRIO criado. É a garantia de que o
+// portal mostra esses dados mesmo se o id devolvido pelo fornecedor na criação não
+// bater com o id da lista (ou vier vazio).
+export function rememberCheckoutProfile(username, order) {
+  const u = String(username || '').trim();
+  if (!u || u.startsWith('(')) return;
+  try {
+    run(`INSERT INTO checkout_profiles(username, name, email, phone, created_at) VALUES(?,?,?,?,?)
+         ON CONFLICT(username) DO UPDATE SET name=COALESCE(excluded.name, name), email=COALESCE(excluded.email, email), phone=COALESCE(excluded.phone, phone)`,
+      u, order.payer_name || null, order.payer_email || null, order.payer_whatsapp || null, nowIso());
+  } catch (e) { log('Falha ao guardar perfil do checkout:', e.message); }
+}
+
 const newRef = () => 'WT' + Date.now().toString(36).toUpperCase() + randomBytes(3).toString('hex').toUpperCase();
 
 // O fornecedor, no endpoint de plano PAGO (/lines/v2), só aceita `days: 15` ou
@@ -200,6 +213,7 @@ export async function fulfillOrder(order, payment) {
       const line = normalizeLine(r.data?.line || r.data?.data || r.data || {});
       try { absorbLine(r.data); } catch { /* cache best-effort */ }
       const cred = { username: line.username || '(ver no painel)', password: line.password || '(ver no painel)' };
+    rememberCheckoutProfile(line.username, order);
       syncLines({ force: true }).catch(() => {}); // em 2º plano: nao bloqueia a liberacao
       if (line.id) {
         run(`INSERT INTO profiles(line_id, name, email, phone, updated_at) VALUES(?,?,?,?,?)
@@ -234,6 +248,7 @@ export async function fulfillOrder(order, payment) {
     const line = normalizeLine(r.data?.line || r.data?.data || r.data || {});
     try { absorbLine(r.data); } catch { /* cache best-effort */ }
     const cred = { username: line.username || '(ver no painel)', password: line.password || '(ver no painel)' };
+    rememberCheckoutProfile(line.username, order);
     syncLines({ force: true }).catch(() => {}); // em 2º plano: nao bloqueia a liberacao
     if (line.id) {
       run(`INSERT INTO profiles(line_id, name, email, phone, plan_id, updated_at) VALUES(?,?,?,?,?,?)
@@ -356,6 +371,7 @@ export async function fulfillFreeTrial(order, ip, reservationId = null) {
     const line = normalizeLine(r.data?.line || r.data?.data || r.data || {});
     try { absorbLine(r.data); } catch { /* cache best-effort */ }
     const cred = { username: line.username || '(ver no painel)', password: line.password || '(ver no painel)' };
+    rememberCheckoutProfile(line.username, order);
     try {
       if (reservationId) run('UPDATE free_trials SET username=?, order_ref=? WHERE id=?', cred.username, order.ref, Number(reservationId));
       else run('INSERT INTO free_trials(ip, email, whatsapp, username, order_ref, created_at, email_key, phone_key) VALUES(?,?,?,?,?,?,?,?)', String(ip || ''), order.payer_email || '', order.payer_whatsapp || '', cred.username, order.ref, nowIso(), emailKey(order.payer_email) || null, phoneKey(order.payer_whatsapp) || null);

@@ -56,16 +56,38 @@ const pubSettings = () => {
   // createUrl (link de pagamento/assinatura) é público: o app já o expõe em /app-config.json.
   return { companyName: s.company_name, supportWhatsapp: s.support_whatsapp, supportHours: s.support_hours, whatsappMessage: s.whatsapp_message, allowPasswordChange: s.allow_client_password_change, allowPackageChange: s.allow_client_package_change, faq: s.faq, createUrl: s.renew_url || '', renewUrl: s.renovar_url || s.renew_url || '', playstoreUrl: s.playstore_url || '', appstoreUrl: s.appstore_url || '', boletoEnabled: mpConfig().configured, pixGateway: pixGateway() };
 };
-const profileOf = (id) => one('SELECT name, email FROM profiles WHERE line_id = ?', id) || {};
-function customerView(l) {
+const profileOf = (id) => one('SELECT name, email, phone FROM profiles WHERE line_id = ?', id) || {};
+// Completa o perfil com os dados digitados no checkout (compra ou teste), caso ainda
+// faltem. Procura pelo usuário, pelo pedido ligado à linha e pelo registro do teste.
+// Funciona também para quem comprou/testou antes desta correção.
+function ensureProfile(l) {
   const p = profileOf(l.id);
+  if (p.name && p.email && p.phone) return p;
+  const src = [
+    one('SELECT name, email, phone FROM checkout_profiles WHERE username = ?', String(l.username || '')),
+    one("SELECT payer_name AS name, payer_email AS email, payer_whatsapp AS phone FROM checkout_orders WHERE line_id = ? AND (payer_email != '' OR payer_name != '') ORDER BY id DESC LIMIT 1", l.id),
+    one("SELECT NULL AS name, email, whatsapp AS phone FROM free_trials WHERE username = ? ORDER BY id DESC LIMIT 1", String(l.username || '')),
+  ].filter(Boolean);
+  const pick = (k) => p[k] || src.map((x) => x[k]).find((v) => v && String(v).trim()) || null;
+  const next = { name: pick('name'), email: pick('email'), phone: pick('phone') };
+  if (next.name === (p.name || null) && next.email === (p.email || null) && next.phone === (p.phone || null)) return p;
+  try {
+    run(`INSERT INTO profiles(line_id, name, email, phone, updated_at) VALUES(?,?,?,?,?)
+         ON CONFLICT(line_id) DO UPDATE SET name=excluded.name, email=excluded.email, phone=excluded.phone, updated_at=excluded.updated_at`,
+      l.id, next.name, next.email, next.phone, nowIso());
+  } catch { /* best-effort */ }
+  return next;
+}
+function customerView(l) {
+  const p = ensureProfile(l);
   return {
     username: l.username, status: l.status, isTrial: l.isTrial, expDate: l.expDate, daysLeft: daysLeft(l), situation: situation(l),
     // Rótulo do plano exibido ao cliente (apenas visual; não afeta a assinatura).
     plan: { id: l.planId, name: 'Pacote Wapp TV' }, addons: (l.addons || []).map((id) => CAT.ADDONS.find((a) => a.id === id)?.name).filter(Boolean),
     // Pacote atual como UM nome só (IPTV+P2P pareados por país).
     package: { name: CAT.combinedName(l.packageIptv, l.packageP2p), iptv: l.packageIptv ?? null, p2p: l.packageP2p ?? null },
-    whatsapp: l.whatsapp, createdAt: l.createdAt, profile: { name: p.name || null, email: p.email || null },
+    // WhatsApp: o da conta no fornecedor; se não houver, o informado no checkout.
+    whatsapp: l.whatsapp || p.phone || null, createdAt: l.createdAt, profile: { name: p.name || null, email: p.email || null, phone: p.phone || null },
   };
 }
 const pubPay = (p) => ({ id: p.id, amountCents: p.amount_cents, method: p.method, paidAt: p.paid_at, periodDays: p.period_days, periodMonths: p.period_months, reference: p.reference });
@@ -271,6 +293,8 @@ export const portalRoutes = {
     }
     if (b.whatsapp !== undefined && b.whatsapp !== '') {
       const w = wa(b.whatsapp);
+      // Guarda também no perfil (o portal mostra daqui se o fornecedor não devolver).
+      try { run('INSERT INTO profiles(line_id, phone, updated_at) VALUES(?,?,?) ON CONFLICT(line_id) DO UPDATE SET phone=excluded.phone, updated_at=excluded.updated_at', l.id, w, nowIso()); } catch { /* best-effort */ }
       return api('PATCH', `/lines/${l.id}`, { body: { whatsapp: w } }).then(() => {
         audit({ actorType: 'customer', actorId: l.id, actorName: l.username, action: 'portal.update_whatsapp', line: l, endpoint: 'PATCH /lines/{id}', ok: true, ip: ctx.ip });
         return { account: customerView({ ...l, whatsapp: w }) };
