@@ -177,6 +177,10 @@ CREATE INDEX IF NOT EXISTS idx_subs_line ON subscriptions(line_id);
 
 // Bancos criados antes desta versão: acrescenta colunas novas.
 try { db.exec('ALTER TABLE sessions ADD COLUMN extra TEXT'); } catch { /* já existe */ }
+// Teste grátis: chaves normalizadas de e-mail e WhatsApp (1 teste por pessoa, não só por IP).
+try { db.exec('ALTER TABLE free_trials ADD COLUMN email_key TEXT'); } catch { /* já existe */ }
+try { db.exec('ALTER TABLE free_trials ADD COLUMN phone_key TEXT'); } catch { /* já existe */ }
+db.exec('CREATE INDEX IF NOT EXISTS idx_free_trials_email_key ON free_trials(email_key); CREATE INDEX IF NOT EXISTS idx_free_trials_phone_key ON free_trials(phone_key);');
 try { db.exec('ALTER TABLE referrals ADD COLUMN bonus_applied INTEGER NOT NULL DEFAULT 0'); } catch { /* já existe */ }
 try { db.exec('ALTER TABLE sale_plans ADD COLUMN old_price_cents INTEGER NOT NULL DEFAULT 0'); } catch { /* já existe */ }
 try { db.exec("ALTER TABLE sale_plans ADD COLUMN welcome_msg TEXT NOT NULL DEFAULT ''"); } catch { /* já existe */ }

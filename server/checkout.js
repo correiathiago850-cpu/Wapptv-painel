@@ -4,7 +4,7 @@
 // SEGURANÇA DE CRÉDITOS: o fornecedor não tem "modo teste". Então, quando o
 // Mercado Pago está em modo TESTE, a liberação é SIMULADA (não cria linha de
 // verdade, não gasta crédito). Só no modo PRODUÇÃO a conta é criada na API.
-import { one, run, appSettings } from './db.js';
+import { one, run, db, appSettings } from './db.js';
 import { api } from './supplier.js';
 import { normalizeLine, syncLines, cachedLines, absorbLine } from './lines.js';
 import { sendActionEmail } from './email.js';
@@ -284,20 +284,60 @@ export function freeTrialConfig() {
     windowDays: Math.max(0, Number(s.free_trial_window_days ?? 30)), // 0 = permanente (nunca reseta)
   };
 }
-// Teste GRÁTIS: este IP já atingiu o limite no período configurado?
-export function freeTrialBlocked(ip) {
-  if (!ip) return false;
-  const { maxPerIp, windowDays } = freeTrialConfig();
-  let sql = 'SELECT COUNT(*) c FROM free_trials WHERE ip=?';
-  const args = [String(ip)];
-  if (windowDays > 0) { sql += ' AND created_at >= ?'; args.push(new Date(Date.now() - windowDays * 86_400_000).toISOString()); }
-  const used = (one(sql, ...args) || {}).c || 0;
-  return used >= maxPerIp;
+// E-mail normalizado: minúsculas; no Gmail ignora pontos e o "+apelido"
+// (joao.silva+1@gmail.com é a MESMA caixa de joaosilva@gmail.com).
+export function emailKey(email) {
+  let [user = '', domain = ''] = String(email || '').trim().toLowerCase().split('@');
+  if (!user || !domain) return '';
+  if (domain === 'googlemail.com') domain = 'gmail.com';
+  user = user.split('+')[0];
+  if (domain === 'gmail.com') user = user.replace(/\./g, '');
+  return `${user}@${domain}`;
 }
+// WhatsApp normalizado: só os últimos 8 dígitos + DDD (ignora +55, 0, 9º dígito).
+export function phoneKey(phone) {
+  let d = String(phone || '').replace(/\D/g, '');
+  if (d.startsWith('55') && d.length >= 12) d = d.slice(2);
+  d = d.replace(/^0+/, '');
+  if (d.length < 10) return '';
+  return `${d.slice(0, 2)}${d.slice(-8)}`;
+}
+
+const sinceIso = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
+// Teste GRÁTIS: este visitante já atingiu o limite no período configurado?
+// Confere o IP (rede /64 no IPv6), o e-mail e o WhatsApp — qualquer um repetido bloqueia.
+// Devolve o motivo ('ip' | 'email' | 'phone') ou null se pode liberar.
+export function freeTrialBlockReason({ ipKey, email, whatsapp }) {
+  const { maxPerIp, windowDays } = freeTrialConfig();
+  const win = windowDays > 0 ? ' AND created_at >= ?' : '';
+  const extra = windowDays > 0 ? [sinceIso(windowDays)] : [];
+  const count = (col, v) => (v ? (one(`SELECT COUNT(*) c FROM free_trials WHERE ${col}=?${win}`, v, ...extra) || {}).c || 0 : 0);
+  if (ipKey && count('ip', ipKey) >= maxPerIp) return 'ip';
+  if (count('email_key', emailKey(email)) >= 1) return 'email';
+  if (count('phone_key', phoneKey(whatsapp)) >= 1) return 'phone';
+  return null;
+}
+export const freeTrialBlocked = (ipKey) => freeTrialBlockReason({ ipKey }) !== null;
+
+// Reserva a vaga ANTES de chamar o fornecedor (numa transação): assim dois cliques
+// ou várias abas ao mesmo tempo não criam vários testes. Devolve o id da reserva ou
+// o motivo do bloqueio.
+export function reserveFreeTrial({ ipKey, email, whatsapp }) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const reason = freeTrialBlockReason({ ipKey, email, whatsapp });
+    if (reason) { db.exec('ROLLBACK'); return { reason }; }
+    const r = run('INSERT INTO free_trials(ip, email, whatsapp, username, order_ref, created_at, email_key, phone_key) VALUES(?,?,?,?,?,?,?,?)',
+      String(ipKey || ''), String(email || ''), String(whatsapp || ''), '', '', nowIso(), emailKey(email) || null, phoneKey(whatsapp) || null);
+    db.exec('COMMIT');
+    return { id: Number(r.lastInsertRowid) };
+  } catch (e) { try { db.exec('ROLLBACK'); } catch { /* já desfeito */ } throw e; }
+}
+export const releaseFreeTrial = (id) => run('DELETE FROM free_trials WHERE id=?', Number(id));
 
 // Libera um teste GRÁTIS (sem pagamento). Cria a conta de teste no fornecedor,
 // registra o IP (1 por IP) e envia o e-mail de boas-vindas. Idempotente por pedido.
-export async function fulfillFreeTrial(order, ip) {
+export async function fulfillFreeTrial(order, ip, reservationId = null) {
   if (['fulfilled', 'test_fulfilled', 'manual'].includes(order.status)) return order;
   const stale = new Date(Date.now() - 90_000).toISOString();
   const claim = run("UPDATE checkout_orders SET status='processing', updated_at=? WHERE id=? AND (status IN ('pending','error') OR (status='processing' AND updated_at < ?))", nowIso(), order.id, stale);
@@ -316,7 +356,10 @@ export async function fulfillFreeTrial(order, ip) {
     const line = normalizeLine(r.data?.line || r.data?.data || r.data || {});
     try { absorbLine(r.data); } catch { /* cache best-effort */ }
     const cred = { username: line.username || '(ver no painel)', password: line.password || '(ver no painel)' };
-    try { run('INSERT INTO free_trials(ip, email, whatsapp, username, order_ref, created_at) VALUES(?,?,?,?,?,?)', String(ip || ''), order.payer_email || '', order.payer_whatsapp || '', cred.username, order.ref, nowIso()); } catch { /* não bloqueia a liberação */ }
+    try {
+      if (reservationId) run('UPDATE free_trials SET username=?, order_ref=? WHERE id=?', cred.username, order.ref, Number(reservationId));
+      else run('INSERT INTO free_trials(ip, email, whatsapp, username, order_ref, created_at, email_key, phone_key) VALUES(?,?,?,?,?,?,?,?)', String(ip || ''), order.payer_email || '', order.payer_whatsapp || '', cred.username, order.ref, nowIso(), emailKey(order.payer_email) || null, phoneKey(order.payer_whatsapp) || null);
+    } catch (e) { log('Falha ao registrar teste grátis:', e.message); }
     // Salva o perfil (nome/e-mail/telefone) também para o TESTE grátis: assim os dados
     // aparecem no portal do cliente e os e-mails automáticos (fim do teste, renovação) disparam.
     if (line.id) {
@@ -340,7 +383,7 @@ export async function fulfillFreeTrial(order, ip) {
 // Dados de acesso do teste que este IP já criou (para mostrar em vez de barrar).
 export function existingTrialCredentials(ip) {
   if (!ip) return null;
-  const ft = one('SELECT order_ref, username FROM free_trials WHERE ip=? ORDER BY id DESC LIMIT 1', String(ip));
+  const ft = one("SELECT order_ref, username FROM free_trials WHERE ip=? AND username != '' ORDER BY id DESC LIMIT 1", String(ip));
   if (!ft) return null;
   if (ft.order_ref) {
     const o = one('SELECT result FROM checkout_orders WHERE ref=?', ft.order_ref);

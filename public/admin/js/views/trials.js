@@ -109,7 +109,8 @@ export async function renderTrials({ navigate }) {
   });
   const ftPanel = h('section', { class: 'panel' },
     h('div', { class: 'panel-head' }, h('h2', {}, 'Teste grátis (site/checkout)')),
-    h('p', { class: 'muted', style: 'margin:0 0 12px' }, 'IPs que já usaram o teste grátis: ', ftCount, '.'),
+    h('p', { class: 'muted', style: 'margin:0 0 12px' }, 'Testes grátis já liberados: ', ftCount, '. Limite: por conexão (IP), por e-mail e por WhatsApp — também em aba anônima ou outro navegador.'),
+    h('p', { class: 'muted', style: 'margin:0 0 12px' }, 'Seu IP visto pelo sistema agora: ', h('b', {}, ft.yourIp || '—'), ft.ipSource ? ` (via ${ft.ipSource})` : '', '. Abra o site no celular pelo 4G e compare: os IPs devem ser diferentes.'),
     h('div', { class: 'two-col', style: 'gap:12px' },
       h('div', { class: 'field' }, h('label', {}, 'Testes grátis por IP'), ftMax),
       h('div', { class: 'field' }, h('label', {}, 'A cada quantos dias (0 = sempre)'), ftWindow)),

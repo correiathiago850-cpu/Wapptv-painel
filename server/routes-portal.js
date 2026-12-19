@@ -12,7 +12,8 @@ import { createSession, destroySession, destroySessionsOf, sessionCookie, loginA
 import { seal, open } from './crypto-box.js';
 import { fail, situation, daysLeft, str, wa, nowIso, log } from './util.js';
 import { mpConfig, createPreference, createPixPayment, createCardPayment, getPayment } from './mercadopago.js';
-import { createOrder, fulfillOrder, orderByRef, orderPublic, fulfillFreeTrial, freeTrialBlocked, existingTrialCredentials } from './checkout.js';
+import { createOrder, fulfillOrder, orderByRef, orderPublic, fulfillFreeTrial, existingTrialCredentials, reserveFreeTrial, releaseFreeTrial } from './checkout.js';
+import { trialKey } from './client-ip.js';
 import { refConfig, balance, clientHistory, clientPayouts, getPixKeyMasked, setPixKey, requestPixPayout, requestDaysPayout, daySwapOptions } from './referrals.js';
 import { activateCardSubscription, cancelCardSubscription, subByLine, handleSubscriptionWebhook } from './subscriptions.js';
 import { activatePixAuto, cancelPixAuto, pixAutoByLine, applyPixAutoPayment } from './subscriptions-pix.js';
@@ -437,19 +438,32 @@ export const portalRoutes = {
     if (!plan) fail(400, 'Plano indisponível.');
     if (!plan.is_test || (plan.price_cents || 0) > 0) fail(400, 'Este plano não é um teste grátis.');
     if (!str(b.name, 120) || !str(b.email, 160)) fail(400, 'Preencha seu nome e e-mail para liberar o teste.');
-    if (freeTrialBlocked(ctx.ip)) {
-      // Já tem um teste neste dispositivo: em vez de barrar, mostra os dados dele.
-      const prev = existingTrialCredentials(ctx.ip);
+    const ipKey = trialKey(ctx.ip);
+    if (!ipKey) fail(400, 'Não foi possível identificar sua conexão. Tente de novo.');
+    // Limite REAL de teste: por IP (rede /64 no IPv6), por e-mail e por WhatsApp.
+    // A vaga é reservada antes de criar o teste, então cliques repetidos e várias
+    // abas/navegadores ao mesmo tempo não passam.
+    const resv = reserveFreeTrial({ ipKey, email: b.email, whatsapp: b.whatsapp });
+    if (resv.reason) {
+      audit({ actorType: 'customer', actorName: String(b.email || '').slice(0, 60), action: 'free_trial.blocked', ok: false, detail: `repetido por ${resv.reason} (${ipKey})`, ip: ctx.ip });
+      // Mesmo dispositivo/conexão: mostra os dados do teste que ele já tem.
+      const prev = resv.reason === 'ip' ? existingTrialCredentials(ipKey) : null;
       if (prev && prev.username) {
         return { paid: true, type: 'trial', existing: true, freeTrial: true, credentials: prev,
-          note: 'Você já tem um teste ativo neste dispositivo. Aqui estão seus dados de acesso. Para continuar assistindo depois do teste, é só escolher um plano. 😊' };
+          note: 'Você já usou o teste grátis nesta conexão. Aqui estão os dados do teste que você já tem. Para continuar assistindo, é só escolher um plano. 😊' };
       }
-      fail(409, 'Este dispositivo já usou o teste grátis. Para continuar assistindo, é só escolher um plano. 😊');
+      fail(409, resv.reason === 'ip'
+        ? 'O teste grátis já foi usado nesta conexão. Para continuar assistindo, é só escolher um plano. 😊'
+        : 'Este e-mail ou WhatsApp já usou o teste grátis. Para continuar assistindo, é só escolher um plano. 😊');
     }
-    const order = createOrder({ type: 'new', plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp }, ref: b.ref });
-    const done = await fulfillFreeTrial(order, ctx.ip);
+    let done;
+    try {
+      const order = createOrder({ type: 'new', plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp }, ref: b.ref });
+      done = await fulfillFreeTrial(order, ipKey, resv.id);
+    } catch (e) { releaseFreeTrial(resv.id); throw e; }
     const pub = orderPublic(done);
-    if (!pub.paid) fail(502, pub.note || 'Não foi possível liberar o teste agora. Tente de novo ou fale com o suporte.');
+    // Não liberou (erro no fornecedor): devolve a vaga para a pessoa tentar de novo.
+    if (!pub.paid) { releaseFreeTrial(resv.id); fail(502, pub.note || 'Não foi possível liberar o teste agora. Tente de novo ou fale com o suporte.'); }
     return { ...pub, freeTrial: true };
   },
 

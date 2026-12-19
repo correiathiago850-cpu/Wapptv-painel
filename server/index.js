@@ -14,6 +14,7 @@ import { affiliateRoutes } from './routes-affiliate.js';
 import { HttpError, log } from './util.js';
 import { apiConfigured } from './supplier.js';
 import { syncLines, startAutoSync } from './lines.js';
+import { resolveClientIp } from './client-ip.js';
 import { financeStats, financePdf, dayStartIso, dayEndIso } from './finance.js';
 
 const PUBLIC = resolve(ROOT, 'public');
@@ -62,15 +63,9 @@ function compile(table) {
 }
 const ROUTES = { admin: compile(adminRoutes), portal: compile(portalRoutes), affiliate: compile(affiliateRoutes) };
 
+// IP real do visitante (à prova de cabeçalho falso). Detalhes em client-ip.js.
 function clientIp(req) {
-  // Atrás de um proxy (Render, Nginx, Caddy) o IP real do cliente vem no
-  // cabeçalho x-forwarded-for. A Render SEMPRE envia esse cabeçalho, então, se
-  // ele existir, usamos o primeiro IP da lista (o cliente). Sem o cabeçalho
-  // (ex.: rodando local), caímos no endereço do socket. Isso faz o limite de
-  // teste grátis por IP funcionar corretamente em produção.
-  const xf = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
-  if (xf && (config.trustProxy || true)) return xf;
-  return req.socket.remoteAddress || '';
+  return resolveClientIp(req).ip;
 }
 // Detecta HTTPS. Atrás de um proxy (Render, Nginx, Caddy) a conexão até o Node é
 // HTTP, mas o cabeçalho x-forwarded-proto indica o protocolo original. Confiar

@@ -16,6 +16,7 @@ import { seal, open } from './crypto-box.js';
 import { testConnection as mpTestConnection, getPayment } from './mercadopago.js';
 import { testConnection as asaasTestConnection } from './asaas.js';
 import { fulfillOrder, orderByRef } from './checkout.js';
+import { resolveClientIp, trialKey } from './client-ip.js';
 import { autoConfig, sendTestEmail, welcomeConfig, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
 import { refConfig, balance as refBalance, verifyCommission, verifyClientCommissions, verifyOwnerCommissions, adminSetCommission, adminAdjustByCode, markPayoutPaid, rejectPayout } from './referrals.js';
 
@@ -310,10 +311,14 @@ export const adminRoutes = {
     return { ok: true, removed: n };
   },
   // Testes grátis: quantos IPs já usaram, limite configurável, e botão para liberar todos.
-  'GET /free-trials': () => {
+  'GET /free-trials': (ctx) => {
     const s = appSettings();
+    // Diagnóstico: o IP que o sistema enxerga para QUEM está no painel agora.
+    // Se aparecer um IP de servidor (igual para todo mundo), o limite não funciona.
+    const det = resolveClientIp(ctx.req);
     return {
-      count: (one('SELECT COUNT(*) c FROM free_trials') || {}).c || 0,
+      yourIp: det.ip, yourKey: trialKey(det.ip), ipSource: det.source,
+      count: (one("SELECT COUNT(*) c FROM free_trials WHERE username != ''") || {}).c || 0,
       maxPerIp: Math.max(1, Number(s.free_trial_max_per_ip) || 1),
       windowDays: Math.max(0, Number(s.free_trial_window_days ?? 30)),
     };
