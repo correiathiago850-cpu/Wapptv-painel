@@ -12,6 +12,7 @@ import { adminRoutes } from './routes-admin.js';
 import { portalRoutes } from './routes-portal.js';
 import { affiliateRoutes } from './routes-affiliate.js';
 import { HttpError, log } from './util.js';
+import { serveDemo } from './demo.js';
 import { apiConfigured } from './supplier.js';
 import { syncLines, startAutoSync } from './lines.js';
 import { resolveClientIp } from './client-ip.js';
@@ -259,6 +260,15 @@ const server = createServer(async (req, res) => {
   const m = url.pathname.match(/^\/api\/(admin|portal|affiliate)(\/.*)?$/);
   if (m) return handleApi(req, res, m[1], m[2] || '/', Object.fromEntries(url.searchParams));
   if (url.pathname === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
+  // Conta ADM de teste do app (catálogo fictício no formato do Xtream).
+  if (url.pathname.startsWith('/demo/')) {
+    const origin = config.publicUrl.replace(/\/+$/, '') || `${isSecure(req) ? 'https' : 'http'}://${req.headers.host}`;
+    return serveDemo(req, res, url, { origin, ip: clientIp(req) }).catch((e) => {
+      log('Erro na conta de teste:', e?.message || e);
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    });
+  }
   // O portal mudou de /app/ para /area-cliente/ — redireciona quem acessar o antigo.
   if (url.pathname === '/app' || url.pathname.startsWith('/app/')) {
     res.writeHead(301, { Location: `/area-cliente${url.pathname.slice(4)}${url.search}` });

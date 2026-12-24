@@ -1,7 +1,7 @@
 // Configurações divididas em 3 telas: Portal do cliente, Aplicativo Wapp TV e
 // Sistema (API + senha do painel). Cada tela salva só os seus campos (o backend
 // atualiza apenas o que recebe).
-import { h, icon, toast } from '../ui.js';
+import { h, icon, toast, copyText } from '../ui.js';
 import { get, put, post } from '../api.js';
 
 const field = (id, label, el, hint) => { el.id = id; return h('div', { class: 'field' }, h('label', { for: id }, label), el, hint ? h('span', { class: 'hint' }, hint) : null); };
@@ -115,9 +115,81 @@ export async function renderPortalConfig() {
     form);
 }
 
+// Chave liga/desliga. `onChange(novoValor)` salva; se falhar, a chave volta.
+function switchBtn(label, on, onChange) {
+  const b = h('button', { class: 'switch', type: 'button', role: 'switch', 'aria-label': label });
+  const set = (v) => { b.setAttribute('aria-checked', String(v)); b.dataset.on = v ? '1' : ''; };
+  set(on);
+  b.onclick = async () => {
+    const v = !b.dataset.on;
+    b.disabled = true; set(v);
+    try { await onChange(v); } catch (ex) { set(!v); toast(ex.message, 'err'); } finally { b.disabled = false; }
+  };
+  return { el: b, set, isOn: () => Boolean(b.dataset.on) };
+}
+const switchRow = (title, hint, sw) => h('div', { class: 'switch-row' },
+  h('div', {}, h('strong', {}, title), hint ? h('span', { class: 'hint' }, hint) : null), sw.el);
+
+// Botões que podem ser escondidos do app. Cada chave salva na hora.
+const APP_BUTTONS = [
+  ['login_create', 'Criar conta', 'Tela inicial (login)'],
+  ['login_renew', 'Renovar conta', 'Tela inicial (login)'],
+  ['renew', 'Renovar / Assinar', 'Configurações do app'],
+  ['password', 'Alterar senha no portal', 'Configurações do app'],
+  ['site', 'Nosso site', 'Configurações do app'],
+  ['support', 'Suporte (WhatsApp)', 'Configurações do app'],
+];
+function appButtonsPanel(saved = {}) {
+  const sws = {};
+  const allBtn = h('button', { class: 'btn', type: 'button' });
+  const refresh = () => { allBtn.textContent = Object.values(sws).some((s) => s.isOn()) ? 'Desativar todos' : 'Ativar todos'; };
+  const rows = APP_BUTTONS.map(([key, title, where]) => {
+    sws[key] = switchBtn(title, saved[key] !== false, async (v) => {
+      await put('/settings', { app_buttons: { [key]: v } });
+      refresh(); toast(`"${title}" ${v ? 'ativado' : 'desativado'} no app.`);
+    });
+    return switchRow(title, where, sws[key]);
+  });
+  allBtn.onclick = async () => {
+    const v = !Object.values(sws).some((s) => s.isOn());
+    allBtn.disabled = true;
+    try {
+      await put('/settings', { app_buttons: Object.fromEntries(APP_BUTTONS.map(([k]) => [k, v])) });
+      Object.values(sws).forEach((s) => s.set(v));
+      refresh(); toast(v ? 'Todos os botões ativados.' : 'Todos os botões desativados.');
+    } catch (ex) { toast(ex.message, 'err'); } finally { allBtn.disabled = false; }
+  };
+  refresh();
+  return h('div', { class: 'panel panel-pad' }, h('h3', {}, 'Ativar e desativar botões do app'),
+    h('p', { class: 'muted' }, 'Desativado, o botão some do aplicativo. Salva na hora e vale quando o cliente abrir ou voltar para o app (versão 1.9.26 ou mais nova). O botão "Renovar" dos avisos de acesso vencido continua aparecendo.'),
+    rows, h('div', { class: 'btn-row', style: 'margin-top:12px' }, allBtn));
+}
+
+// Conta ADM de teste: entra no app e vê só o catálogo fictício.
+function demoPanel(acc) {
+  const user = h('input', { class: 'input', value: acc.username, maxlength: 40, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', required: true });
+  const pass = h('input', { class: 'input', value: acc.password, maxlength: 40, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', required: true });
+  const sw = switchBtn('Conta ADM de teste', acc.enabled, async (v) => {
+    await put('/demo-account', { enabled: v }); toast(v ? 'Conta de teste ativada.' : 'Conta de teste desativada.');
+  });
+  const save = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Salvar usuário e senha');
+  const copy = h('button', { class: 'btn', type: 'button', onclick: () => copyText(`Usuário: ${user.value.trim()}\nSenha: ${pass.value.trim()}`) }, 'Copiar');
+  const form = h('form', { class: 'panel panel-pad' }, h('h3', {}, 'Conta ADM de teste do app'),
+    h('p', { class: 'muted' }, 'Entre no aplicativo com este usuário e senha para ver 5 filmes, 5 séries e 5 canais fictícios. Todos abrem no player com o vídeo "Conteúdo fora do ar".'),
+    switchRow('Permitir o login desta conta', null, sw),
+    h('div', { class: 'form-grid two', style: 'margin-top:12px' }, field('d-user', 'Usuário', user), field('d-pass', 'Senha', pass)),
+    h('div', { class: 'btn-row', style: 'margin-top:12px' }, save, copy));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault(); save.disabled = true;
+    try { await put('/demo-account', { username: user.value.trim(), password: pass.value.trim() }); toast('Conta de teste salva.'); }
+    catch (ex) { toast(ex.message, 'err'); } finally { save.disabled = false; }
+  });
+  return form;
+}
+
 // ---------- Aplicativo Wapp TV (app do celular) ----------
 export async function renderAppConfig() {
-  const { settings: s } = await get('/settings');
+  const [{ settings: s }, demo] = await Promise.all([get('/settings'), get('/demo-account')]);
   const server = h('input', { class: 'input', type: 'url', value: s.server_url || '', maxlength: 500, placeholder: 'http://seu-servidor:8080/get.php?username=USUARIO&password=SENHA&type=m3u_plus' });
   const serverBackup = h('input', { class: 'input', type: 'url', value: s.server_url_backup || '', maxlength: 500, placeholder: 'http://servidor-reserva:8080' });
   const swapBtn = h('button', { class: 'btn', type: 'button', onclick: async () => {
@@ -173,7 +245,7 @@ export async function renderAppConfig() {
   return h('div', {},
     h('div', { class: 'page-head' }, h('h1', {}, 'Aplicativo Wapp TV')),
     h('p', { class: 'muted' }, 'Configurações lidas pelo aplicativo de celular/TV.'),
-    form);
+    h('div', { class: 'stack' }, appButtonsPanel(s.app_buttons), demoPanel(demo), form));
 }
 
 // ---------- Sistema: conexão com a API + senha do painel ----------

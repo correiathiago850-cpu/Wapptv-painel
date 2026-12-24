@@ -6,7 +6,8 @@ import { api, apiConfig, apiConfigured, listFrom, resetAuth } from './supplier.j
 import {
   syncLines, cachedLines, cachedLine, cachedLineByUsername, patchCachedLine, removeCachedLine, absorbLine, normalizeLine, lastSyncAt, fetchLineWithPassword,
 } from './lines.js';
-import { db, one, all, run, audit, appSettings, setSetting, getSetting } from './db.js';
+import { db, one, all, run, audit, appSettings, setSetting, getSetting, APP_BUTTONS } from './db.js';
+import { demoAccount, saveDemoAccount } from './demo.js';
 import {
   verifyPassword, hashPassword, createSession, destroySession, destroySessionsOf, sessionCookie, loginAllowed, loginFailed, loginOk,
 } from './auth.js';
@@ -1021,6 +1022,13 @@ export const adminRoutes = {
     }
     return out;
   },
+  // Conta ADM de teste do aplicativo (catálogo fictício, vídeo "Conteúdo fora do ar").
+  'GET /demo-account': () => demoAccount(),
+  'PUT /demo-account': (ctx) => {
+    const acc = saveDemoAccount(ctx.body || {});
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'demo_account.update', ok: true, ip: ctx.ip });
+    return acc;
+  },
   'PUT /settings': (ctx) => {
     const b = ctx.body;
     const cur = appSettings();
@@ -1079,6 +1087,11 @@ export const adminRoutes = {
     // Campos lidos pelo app do cliente (rota pública /app-config.json)
     if (b.app_name !== undefined) next.app_name = str(b.app_name, 60, 'Nome do app') || cur.app_name;
     if (b.app_notice !== undefined) next.app_notice = str(b.app_notice, 160, 'Aviso do app');
+    // Liga/desliga dos botões do app: muda só os que vierem no pedido.
+    if (b.app_buttons && typeof b.app_buttons === 'object') {
+      next.app_buttons = { ...cur.app_buttons };
+      for (const k of APP_BUTTONS) if (typeof b.app_buttons[k] === 'boolean') next.app_buttons[k] = b.app_buttons[k];
+    }
     if (b.app_renew_button_text !== undefined) next.app_renew_button_text = str(b.app_renew_button_text, 30, 'Texto do botão Renovar') || '';
     for (const [k, label] of [['renew_url', 'Link de assinar'], ['renovar_url', 'Link de renovar'], ['site_url', 'Link do site'], ['app_site_url', 'Link do site do app'], ['playstore_url', 'Link da Google Play'], ['appstore_url', 'Link da App Store']]) {
       if (b[k] !== undefined) {

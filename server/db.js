@@ -300,6 +300,8 @@ export const DEFAULT_SETTINGS = {
   app_site_url: '', // link do site (botão "Nosso site" no app)
   playstore_url: '', // link do app na Google Play (botão "Baixar")
   appstore_url: '',  // link do app na App Store (Apple)
+  // Botões do app que podem ser desligados no painel (false = some do app).
+  app_buttons: {},
   app_notice: '',  // aviso/promoção exibido no topo do app (vazio = some)
   // Materiais de divulgação mostrados ao colaborador. Cada item:
   // { type:'image'|'video'|'text', title, url } (para 'text', o conteúdo vai em `url`).
@@ -310,6 +312,7 @@ export const appSettings = () => ({ ...DEFAULT_SETTINGS, ...(getSetting('app', {
 // Só o que o APP do cliente precisa ler. NÃO leva nenhum segredo (sem API Key).
 // Apenas os 3 destinos editáveis: Criar conta, Renovar conta e Ajuda (WhatsApp).
 // O nome do app é fixo no aplicativo ("Wapp TV").
+export const APP_BUTTONS = ['renew', 'password', 'site', 'support', 'login_create', 'login_renew'];
 export function appPublicConfig() {
   const s = appSettings();
   return {
@@ -320,6 +323,7 @@ export function appPublicConfig() {
     siteUrl: s.app_site_url || '',       // "Nosso site"
     supportWhatsapp: s.support_whatsapp || '', // "Ajuda" (WhatsApp)
     renewButtonText: s.app_renew_button_text || '', // texto do botão "Renovar / Assinar" (cliente logado)
+    buttons: Object.fromEntries(APP_BUTTONS.map((k) => [k, s.app_buttons?.[k] !== false])), // liga/desliga
   };
 }
 
