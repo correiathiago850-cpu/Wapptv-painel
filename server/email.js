@@ -161,12 +161,27 @@ function btnOutline(label, url, color = '#16a34a') {
     <td style="border-radius:999px;background:#0e192e;border:2px solid ${color}"><a href="${esc(url)}" style="display:inline-block;padding:11px 26px;font-size:16px;font-weight:700;color:#4ade80;text-decoration:none;border-radius:999px">${esc(label)}</a></td>
   </tr></table>`;
 }
-// Número de suporte (WhatsApp) salvo no painel, para o rodapé dos e-mails.
+// ---------- LINKS DOS E-MAILS (separados dos links do aplicativo) ----------
+// Mudar os botões/links do app NÃO muda os e-mails. Campo vazio = página do site.
+// WhatsApp vazio = a linha de suporte não aparece no rodapé.
+export const EMAIL_LINK_DEFAULTS = {
+  checkout: 'https://www.wapptv.tv/checkout/',
+  renew: 'https://www.wapptv.tv/area-cliente/',
+  portal: 'https://www.wapptv.tv/area-cliente/',
+};
+export function emailLinks() {
+  const s = (getSetting('automsg', {}) || {}).links || {};
+  return {
+    checkout: s.checkout || EMAIL_LINK_DEFAULTS.checkout,
+    renew: s.renew || EMAIL_LINK_DEFAULTS.renew,
+    portal: s.portal || EMAIL_LINK_DEFAULTS.portal,
+    whatsapp: s.whatsapp || '',
+  };
+}
+
+// Número de suporte (WhatsApp) dos e-mails, para o rodapé.
 function supportLine() {
-  const app = getSetting('app', {}) || {};
-  const raw = String(app.support_whatsapp || '').trim();
-  if (!raw) return '';
-  const digits = raw.replace(/\D/g, '');
+  const digits = emailLinks().whatsapp.replace(/\D/g, '');
   if (!digits) return '';
   const link = `https://wa.me/${digits}`;
   return `<div style="margin-top:6px">Precisa de ajuda? <a href="${link}" style="color:#16a34a;font-weight:700;text-decoration:none">💬 Fale com nosso suporte no WhatsApp</a></div>`;
@@ -342,7 +357,7 @@ function fillVars(text, ctx) {
 // (quem chama decide); devolve o resultado do envio.
 export async function sendStageEmail(stageKey, ctx) {
   if (!ctx.email) return { ok: false, skipped: true, reason: 'Cliente sem e-mail cadastrado.' };
-  const links = getSetting('app', {}) || {};
+  const links = emailLinks();
   const saved = getSetting('automsg', {}) || {};
   const emCfg = emailConfig();
 
@@ -357,7 +372,7 @@ export async function sendStageEmail(stageKey, ctx) {
     const html = renderWelcomeTemplate(tmpl, {
       name: ctx.name, username: ctx.username, password: ctx.password,
       planPhrase: ctx.planPhrase || '', validade: ctx.validade || '',
-      portalUrl: ctx.portalUrl || links.site_url || 'https://wapptv.tv/area-cliente/',
+      portalUrl: ctx.portalUrl || links.portal,
       playStoreUrl,
     });
     return sendEmail(ctx.email, fillVars(subject, ctx) || (ctx.isTrial ? TRIAL_WELCOME_DEFAULT_SUBJECT : WELCOME_DEFAULT_SUBJECT), html, emCfg.senderPurchase);
@@ -368,8 +383,8 @@ export async function sendStageEmail(stageKey, ctx) {
   if (!stage || !stage.enabled || !stage.channels.includes('email')) return { ok: false, skipped: true, reason: 'Etapa desligada para e-mail.' };
   const full = {
     ...ctx,
-    renewUrl: ctx.renewUrl || links.renovar_url || links.renew_url || '',
-    portalUrl: ctx.portalUrl || links.site_url || '',
+    renewUrl: ctx.renewUrl || links.renew,
+    portalUrl: ctx.portalUrl || links.portal,
   };
   const isRenewed = stageKey === 'renewed';
   const wantCta = !isRenewed && full.renewUrl;
@@ -531,8 +546,8 @@ async function sendTrialStage(stage, ft, cfg, emCfg) {
   const name = (order && order.payer_name) || (ft.email || '').split('@')[0] || 'cliente';
   const subject = fillTrial(stage.subject, name, cfg.promoCode);
   const message = fillTrial(stage.message, name, cfg.promoCode);
-  const links = getSetting('app', {}) || {};
-  const checkoutUrl = links.create_url || links.renew_url || 'https://wapptv.tv/checkout/';
+  const links = emailLinks();
+  const checkoutUrl = links.checkout;
   const html = renderTemplate({
     title: subject,
     message,
@@ -586,15 +601,15 @@ export async function sendTrialTestEmail(to, stageKey) {
   const emCfg = emailConfig();
   const subject = fillTrial(st.subject, 'Cliente', cfg.promoCode || 'EXEMPLO10');
   const message = fillTrial(st.message, 'Cliente', cfg.promoCode || 'EXEMPLO10');
-  const links = getSetting('app', {}) || {};
-  const html = renderTemplate({ title: subject, message, creds: null, ctaLabel: 'Assinar agora', ctaUrl: links.create_url || 'https://wapptv.tv/checkout/', footerNote: `Seu código de desconto: ${cfg.promoCode || 'EXEMPLO10'}` });
+  const links = emailLinks();
+  const html = renderTemplate({ title: subject, message, creds: null, ctaLabel: 'Assinar agora', ctaUrl: links.checkout, footerNote: `Seu código de desconto: ${cfg.promoCode || 'EXEMPLO10'}` });
   return sendEmail(to, `${subject} (teste)`, html, emCfg.senderRenewal);
 }
 
 // Envia um e-mail de TESTE: mostra o e-mail de boas-vindas REAL, com dados de exemplo,
 // pra você ver exatamente o que o cliente recebe na compra.
 export async function sendTestEmail(to, tmpl, { trial = false } = {}) {
-  const links = getSetting('app', {}) || {};
+  const links = emailLinks();
   const saved = getSetting('automsg', {}) || {};
   const wc = trial ? trialWelcomeConfig() : welcomeConfig();
   const playStoreUrl = saved.play_store_url || 'https://play.google.com/store/search?q=wapp%20tv&c=apps';
@@ -602,7 +617,7 @@ export async function sendTestEmail(to, tmpl, { trial = false } = {}) {
   const html = renderWelcomeTemplate((tmpl && tmpl.trim()) ? tmpl : wc.message, {
     name: 'Cliente', username: 'exemplo123', password: 'senha456',
     planPhrase: trial ? 'Teste grátis (4 horas)' : `3 meses — válido até ${venc}`, validade: venc,
-    portalUrl: links.site_url || 'https://wapptv.tv/area-cliente/', playStoreUrl,
+    portalUrl: links.portal, playStoreUrl,
   });
   return sendEmail(to, `${wc.subject} (teste)`, html, emailConfig().senderPurchase);
 }

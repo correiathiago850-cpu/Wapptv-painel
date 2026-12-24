@@ -38,9 +38,9 @@ export async function renderMessages() {
   // Links usados nas variáveis {portal} (área do cliente) e {renovar} (pagamento).
   const links = { portal: `${location.origin}/`, renovar: `${location.origin}/` };
   try {
-    const s = (await get('/settings')).settings || {};
-    links.portal = s.site_url || `${location.origin}/`;
-    links.renovar = s.renew_url || s.site_url || `${location.origin}/`;
+    const l = await get('/email-links'); // separados dos links do app
+    links.portal = l.portal;
+    links.renovar = l.checkout;
   } catch { /* usa os padrões */ }
 
   const seg = h('select', { class: 'input' }, SEGMENTS.map(([v, l]) => h('option', { value: v }, l)));

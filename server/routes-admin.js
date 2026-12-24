@@ -18,7 +18,7 @@ import { testConnection as mpTestConnection, getPayment } from './mercadopago.js
 import { testConnection as asaasTestConnection } from './asaas.js';
 import { fulfillOrder, orderByRef } from './checkout.js';
 import { resolveClientIp, trialKey } from './client-ip.js';
-import { autoConfig, sendTestEmail, welcomeConfig, trialWelcomeConfig, TRIAL_WELCOME_DEFAULT_MSG, TRIAL_WELCOME_DEFAULT_SUBJECT, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
+import { autoConfig, emailLinks, sendTestEmail, welcomeConfig, trialWelcomeConfig, TRIAL_WELCOME_DEFAULT_MSG, TRIAL_WELCOME_DEFAULT_SUBJECT, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
 import { refConfig, balance as refBalance, verifyCommission, verifyClientCommissions, verifyOwnerCommissions, adminSetCommission, adminAdjustByCode, markPayoutPaid, rejectPayout } from './referrals.js';
 
 // ---------- Visões ----------
@@ -554,6 +554,23 @@ export const adminRoutes = {
     else delete next.resend_key_enc;
     setSetting('automsg', next);
     return autoConfig();
+  },
+  // Links usados SÓ nos e-mails (independentes dos links do app).
+  'GET /email-links': () => emailLinks(),
+  'PUT /email-links': (ctx) => {
+    const b = ctx.body || {};
+    const links = {};
+    for (const [k, label] of [['checkout', 'Link de assinar'], ['renew', 'Link de renovar'], ['portal', 'Link do portal']]) {
+      const v = String(b[k] || '').trim().slice(0, 500);
+      if (v) { try { if (!/^https?:$/.test(new URL(v).protocol)) throw 0; } catch { fail(400, `${label} inválido. Use http:// ou https://`); } }
+      links[k] = v;
+    }
+    const wa = String(b.whatsapp || '').replace(/\D/g, '');
+    if (wa && (!/^\d{10,15}$/.test(wa) || /^0+$/.test(wa))) fail(400, 'WhatsApp inválido. Use o número com DDI, ex.: +5585999999999.');
+    links.whatsapp = wa ? `+${wa}` : '';
+    setSetting('automsg', { ...(getSetting('automsg', {}) || {}), links });
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'email_links.update', ok: true, ip: ctx.ip });
+    return emailLinks();
   },
   'POST /automessages/test': async (ctx) => {
     const to = str(ctx.body?.to, 160, 'E-mail') || fail(400, 'Informe um e-mail para o teste.');

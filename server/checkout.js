@@ -7,7 +7,7 @@
 import { one, run, db, appSettings } from './db.js';
 import { api } from './supplier.js';
 import { normalizeLine, syncLines, cachedLines, absorbLine } from './lines.js';
-import { sendActionEmail } from './email.js';
+import { sendActionEmail, emailLinks } from './email.js';
 import { combinedByKey } from './catalog.js';
 import { seal, open } from './crypto-box.js';
 import { mpConfig, createPixPayment } from './mercadopago.js';
@@ -87,7 +87,7 @@ export async function ensureRenewalPix(line) {
     if (!plan || !plan.price_cents) return null;
     const cycle = String(line.expDate || '').slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(cycle)) return null;
-    const site = appSettings().site_url || appSettings().app_site_url || '';
+    const site = emailLinks().portal; // não depende dos links do app
     let baseUrl = '';
     try { baseUrl = new URL(site).origin; } catch { return null; } // sem URL pública não dá p/ confirmar o pagamento
     const renovarUrl = (ref) => `${baseUrl}/renovar/?ref=${encodeURIComponent(ref)}`;

@@ -2,12 +2,40 @@
 import { h, icon, spinner, errorBox, toast } from '../ui.js';
 import { get, put, post } from '../api.js';
 
+// Links dos botões dos e-mails: próprios, separados dos links do aplicativo.
+function emailLinksPanel(l) {
+  const inp = (id, type, value, placeholder) => h('input', { class: 'input', id, type, value, placeholder, maxlength: 500 });
+  const checkout = inp('el-checkout', 'url', l.checkout, 'https://www.wapptv.tv/checkout/');
+  const renew = inp('el-renew', 'url', l.renew, 'https://www.wapptv.tv/area-cliente/');
+  const portal = inp('el-portal', 'url', l.portal, 'https://www.wapptv.tv/area-cliente/');
+  const wa = inp('el-wa', 'tel', l.whatsapp, '+5585999999999');
+  const save = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Salvar links dos e-mails');
+  const f = (el, label, hint) => h('div', { class: 'field' }, h('label', { for: el.id }, label), el, h('span', { class: 'hint' }, hint));
+  const form = h('form', { class: 'panel panel-pad form-grid' },
+    h('div', {}, h('h3', {}, 'Links dos botões dos e-mails'),
+      h('span', { class: 'muted' }, 'Valem só para os e-mails. Mudar os links ou botões do aplicativo não altera nada aqui.')),
+    f(checkout, 'Botão "Assinar agora"', 'Usado nas mensagens de quem fez o teste.'),
+    f(renew, 'Botão "Renovar agora"', 'Usado nos avisos de vencimento.'),
+    f(portal, 'Botão do Portal do Cliente', 'Usado nos e-mails de compra e de teste liberado.'),
+    f(wa, 'WhatsApp de suporte no rodapé', 'Vazio = o link do WhatsApp não aparece no e-mail.'),
+    h('div', { class: 'btn-row' }, save));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault(); save.disabled = true;
+    try {
+      const r = await put('/email-links', { checkout: checkout.value.trim(), renew: renew.value.trim(), portal: portal.value.trim(), whatsapp: wa.value.trim() });
+      checkout.value = r.checkout; renew.value = r.renew; portal.value = r.portal; wa.value = r.whatsapp;
+      toast('Links dos e-mails salvos.');
+    } catch (ex) { toast(ex.message, 'err'); } finally { save.disabled = false; }
+  });
+  return form;
+}
+
 export async function renderAutoMessages() {
   const wrap = h('div', { class: 'view' });
   wrap.replaceChildren(spinner());
 
-  let cfg;
-  try { cfg = await get('/automessages'); }
+  let cfg; let links;
+  try { [cfg, links] = await Promise.all([get('/automessages'), get('/email-links')]); }
   catch (e) { wrap.replaceChildren(errorBox(e.message)); return wrap; }
 
   // --- Envio por e-mail (Resend) ---
@@ -97,6 +125,8 @@ export async function renderAutoMessages() {
       h('div', { class: 'field' }, h('label', {}, 'Link da Play Store (botão no e-mail de boas-vindas)'), playStore, h('span', { class: 'hint' }, 'Deixe vazio por enquanto — o botão usa uma busca por "Wapp TV" na Play Store até você colar o link oficial do app.')),
       h('div', { class: 'field' }, h('label', {}, 'Enviar e-mail de teste para'),
         h('div', { class: 'two-col' }, testTo, testBtn))),
+
+    emailLinksPanel(links),
 
     h('div', { class: 'panel panel-pad form-grid' },
       h('div', { class: 'stage-top' }, h('div', {}, h('h3', {}, 'Remetentes dos e-mails'),
