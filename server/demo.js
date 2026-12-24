@@ -13,7 +13,7 @@ import { safeEqual, loginAllowed, loginFailed } from './auth.js';
 import { fail } from './util.js';
 
 const MEDIA = resolve(ROOT, 'server/demo-media');
-const PLOT = 'Conteúdo fictício para testar o aplicativo. Ao abrir, o player mostra a tela "Conteúdo fora do ar".';
+const PLOT = 'Este conteúdo está fora do ar no momento.';
 const SEG_SECONDS = 6;
 const SEG_COUNT = 10;
 const N = [1, 2, 3, 4, 5]; // no máximo 5 de cada
@@ -53,20 +53,20 @@ export function saveDemoAccount(b) {
 function catalog(action, q, base) {
   const added = (n) => String(1_767_225_600 + n * 86_400);
   const img = (name) => `${base}/img/${name}.jpg`;
-  const movies = N.map((n) => ({ num: n, name: `Filme de teste ${n}`, stream_type: 'movie', stream_id: MOVIE + n, stream_icon: img(`filme-${n}`), added: added(n), category_id: CAT.vod, container_extension: 'mp4' }));
-  const series = N.map((n) => ({ num: n, name: `Série de teste ${n}`, series_id: SERIES + n, cover: img(`serie-${n}`), plot: PLOT, genre: 'Teste', last_modified: added(n), category_id: CAT.series }));
-  const live = N.map((n) => ({ num: n, name: `Canal de teste ${n}`, stream_type: 'live', stream_id: LIVE + n, stream_icon: img(`canal-${n}`), added: added(n), category_id: CAT.live }));
+  const movies = N.map((n) => ({ num: n, name: `Filme ${n}`, stream_type: 'movie', stream_id: MOVIE + n, stream_icon: img(`filme-${n}`), added: added(n), category_id: CAT.vod, container_extension: 'mp4' }));
+  const series = N.map((n) => ({ num: n, name: `Série ${n}`, series_id: SERIES + n, cover: img(`serie-${n}`), plot: PLOT, last_modified: added(n), category_id: CAT.series }));
+  const live = N.map((n) => ({ num: n, name: `Canal ${n}`, stream_type: 'live', stream_id: LIVE + n, stream_icon: img(`canal-${n}`), added: added(n), category_id: CAT.live }));
   const inCat = (list) => (q.category_id ? list.filter((x) => x.category_id === q.category_id) : list);
   switch (action) {
-    case 'get_vod_categories': return [{ category_id: CAT.vod, category_name: 'Filmes de teste', parent_id: 0 }];
-    case 'get_series_categories': return [{ category_id: CAT.series, category_name: 'Séries de teste', parent_id: 0 }];
-    case 'get_live_categories': return [{ category_id: CAT.live, category_name: 'Canais de teste', parent_id: 0 }];
+    case 'get_vod_categories': return [{ category_id: CAT.vod, category_name: 'Filmes', parent_id: 0 }];
+    case 'get_series_categories': return [{ category_id: CAT.series, category_name: 'Séries', parent_id: 0 }];
+    case 'get_live_categories': return [{ category_id: CAT.live, category_name: 'Canais', parent_id: 0 }];
     case 'get_vod_streams': return inCat(movies);
     case 'get_series': return inCat(series);
     case 'get_live_streams': return inCat(live);
     case 'get_vod_info': {
       const m = movies.find((x) => String(x.stream_id) === q.vod_id);
-      return m ? { info: { movie_image: m.stream_icon, plot: PLOT, genre: 'Teste', duration: '00:01:00' }, movie_data: m } : { info: [] };
+      return m ? { info: { movie_image: m.stream_icon, plot: PLOT, duration: '00:01:00' }, movie_data: m } : { info: [] };
     }
     case 'get_series_info': {
       const s = series.find((x) => String(x.series_id) === q.series_id);
