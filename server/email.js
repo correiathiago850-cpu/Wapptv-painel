@@ -536,6 +536,26 @@ export function trialConfig() {
   };
 }
 
+// Resumo para o painel: quais e-mails estão ligados e quando saiu o último de cada.
+export function emailStatus() {
+  const since = new Date(Date.now() - 30 * DAY).toISOString();
+  const auto = autoConfig(); const trial = trialConfig();
+  const row = (key, label, on) => {
+    const r = one('SELECT MAX(sent_at) AS last, SUM(sent_at >= ?) AS n FROM email_log WHERE stage = ?', since, key) || {};
+    return { key, label, on, last: r.last || null, count30: r.n || 0 };
+  };
+  return {
+    sending: emailConfig().enabled, hasKey: auto.hasResendKey,
+    items: [
+      row('welcome', welcomeConfig().enabled === trialWelcomeConfig().enabled ? 'Compra confirmada e teste liberado'
+        : `Compra confirmada (${welcomeConfig().enabled ? 'ligado' : 'desligado'}) e teste liberado (${trialWelcomeConfig().enabled ? 'ligado' : 'desligado'})`,
+      welcomeConfig().enabled && trialWelcomeConfig().enabled),
+      ...trial.stages.map((s) => row(s.key, `Teste: ${s.label.toLowerCase()}`, trial.enabled && s.enabled)),
+      ...auto.stages.map((s) => row(s.key, s.label, s.enabled && s.channels.includes('email'))),
+    ],
+  };
+}
+
 function fillTrial(text, name, cupom) {
   return String(text || '').replace(/\{nome\}/gi, name || '').replace(/\{cupom\}/gi, cupom || '');
 }

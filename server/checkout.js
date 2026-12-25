@@ -85,19 +85,25 @@ export async function ensureRenewalPix(line) {
     if (!pixReady() && !mpConfig().configured) return null;
     const plan = one('SELECT * FROM sale_plans WHERE id=(SELECT plan_id FROM profiles WHERE line_id=?)', line.id);
     if (!plan || !plan.price_cents) return null;
-    const cycle = String(line.expDate || '').slice(0, 10);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(cycle)) return null;
+    // Dia do vencimento no horário do Brasil. Se o plano JÁ venceu, o Pix antigo expirou:
+    // gera um novo, válido por 3 dias (e reaproveita enquanto ainda valer).
+    const ymdBr = (t) => new Date(t).toLocaleDateString('sv-SE', { timeZone: 'America/Fortaleza' });
+    const exp = Date.parse(line.expDate);
+    if (!Number.isFinite(exp)) return null;
+    const today = ymdBr(Date.now());
+    const expired = ymdBr(exp) < today;
+    const cycle = expired ? ymdBr(Date.now() + 3 * 86_400_000) : ymdBr(exp);
     const site = emailLinks().portal; // não depende dos links do app
     let baseUrl = '';
     try { baseUrl = new URL(site).origin; } catch { return null; } // sem URL pública não dá p/ confirmar o pagamento
     const renovarUrl = (ref) => `${baseUrl}/renovar/?ref=${encodeURIComponent(ref)}`;
-    const existing = one("SELECT * FROM checkout_orders WHERE line_id=? AND type='renew' AND renew_cycle=? AND status='pending' AND pix_code IS NOT NULL ORDER BY id DESC LIMIT 1", line.id, cycle);
+    const existing = one("SELECT * FROM checkout_orders WHERE line_id=? AND type='renew' AND renew_cycle BETWEEN ? AND ? AND status='pending' AND pix_code IS NOT NULL AND pix_code != '' ORDER BY id DESC LIMIT 1", line.id, expired ? today : cycle, cycle);
     if (existing && existing.pix_code) return { copiaCola: existing.pix_code, renovarUrl: renovarUrl(existing.ref), amountCents: existing.amount_cents, planName: existing.plan_name };
     const prof = one('SELECT email, cpf FROM profiles WHERE line_id=?', line.id) || {};
     const email = prof.email || '';
     const order = createOrder({ type: 'renew', lineId: line.id, plan, payer: { email } });
     run('UPDATE checkout_orders SET renew_cycle=? WHERE id=?', cycle, order.id);
-    const expiresAt = `${cycle}T23:59:59.000-03:00`; // válido até o fim do dia do vencimento (Brasília)
+    const expiresAt = `${cycle}T23:59:59.000-03:00`; // válido até o fim do dia (Brasília)
     // Segue o seletor do painel. O Asaas exige CPF: se o cliente ainda não tem CPF
     // salvo, cai no Mercado Pago para o cliente não ficar sem o Pix do e-mail.
     let pix;

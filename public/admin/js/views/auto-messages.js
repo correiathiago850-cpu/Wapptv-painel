@@ -2,6 +2,17 @@
 import { h, icon, spinner, errorBox, toast } from '../ui.js';
 import { get, put, post } from '../api.js';
 
+// Resumo: o que está ligado e quando saiu o último e-mail de cada tipo.
+function statusPanel(st) {
+  const when = (iso) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const chip = (on, live) => h('strong', { style: `flex:none;color:var(${on && live ? '--ok' : '--bad'})` }, on ? (live ? 'Ligado' : 'Parado') : 'Desligado');
+  return h('div', { class: 'panel panel-pad' }, h('h3', {}, 'Situação dos e-mails automáticos'),
+    h('div', { class: 'switch-row' }, h('div', {}, h('strong', {}, 'Envio geral'),
+      h('span', { class: 'hint' }, st.sending ? 'Ativado, com a chave do Resend cadastrada.' : st.hasKey ? 'Desligado: nenhum e-mail sai. Marque "Ativar envio de e-mails" abaixo e salve.' : 'Falta a chave do Resend: nenhum e-mail sai.')), chip(st.sending, true)),
+    st.items.map((x) => h('div', { class: 'switch-row' }, h('div', {}, x.label,
+      h('span', { class: 'hint' }, x.last ? `Último envio: ${when(x.last)} · ${x.count30} em 30 dias` : 'Nenhum envio registrado')), chip(x.on, st.sending))));
+}
+
 // Links dos botões dos e-mails: próprios, separados dos links do aplicativo.
 function emailLinksPanel(l) {
   const inp = (id, type, value, placeholder) => h('input', { class: 'input', id, type, value, placeholder, maxlength: 500 });
@@ -34,8 +45,8 @@ export async function renderAutoMessages() {
   const wrap = h('div', { class: 'view' });
   wrap.replaceChildren(spinner());
 
-  let cfg; let links;
-  try { [cfg, links] = await Promise.all([get('/automessages'), get('/email-links')]); }
+  let cfg; let links; let status;
+  try { [cfg, links, status] = await Promise.all([get('/automessages'), get('/email-links'), get('/email-status')]); }
   catch (e) { wrap.replaceChildren(errorBox(e.message)); return wrap; }
 
   // --- Envio por e-mail (Resend) ---
@@ -112,6 +123,7 @@ export async function renderAutoMessages() {
   wrap.replaceChildren(h('div', { class: 'form-grid' },
     h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Mensagens de renovação'),
       h('p', { class: 'muted' }, 'E-mails automáticos de vencimento, renovação e promoção. A mensagem de compra fica na aba "Mensagens de compra".'))),
+    statusPanel(status),
     h('div', { class: 'note-box' }, 'Variáveis: {nome} · {dias} (quantos faltam) · {validade} (vencimento) · {usuario} · {senha} · {portal} · {renovar}. Elas são preenchidas no envio.'),
 
     h('div', { class: 'panel panel-pad form-grid' },
