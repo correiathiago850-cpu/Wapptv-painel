@@ -103,7 +103,7 @@ export async function handleSubscriptionWebhook(topic, id) {
       seen, seen, nowIso(), nowIso(), sub.id);
     const line = cachedLines().find((x) => x.id === Number(sub.line_id));
     const plan = one('SELECT name, days FROM sale_plans WHERE id=?', sub.plan_id);
-    if (line) sendActionEmail('renewed', line, { email: sub.payer_email, planDays: plan?.days, planName: plan?.name }).catch(() => {});
+    if (line) sendActionEmail('renewed', line, { email: sub.payer_email, planDays: plan?.days, planName: plan?.name, expDate: new Date(Math.max(Date.now(), Date.parse(line.expDate) || 0) + sub.frequency_days * 86_400_000).toISOString() }).catch(() => {});
     log('Renovação automática (cartão) OK', 'linha=', sub.line_id, 'preapproval=', pid);
     return;
   }

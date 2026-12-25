@@ -13,7 +13,7 @@ import { seal, open } from './crypto-box.js';
 import { fail, situation, daysLeft, str, wa, nowIso, log } from './util.js';
 import { checkCoupon, isFirstOnly, deviceOf, ensureDevice, usedOnce, cpfKey, couponByCode } from './coupons.js';
 import { offerBy, planOptions, contact, payMethod } from './offers.js';
-import { emailLinks } from './email.js';
+import { emailLinks, setOptout } from './email.js';
 import { mpConfig, createPreference, createPixPayment, createCardPayment, getPayment } from './mercadopago.js';
 import { createOrder, fulfillOrder, orderByRef, orderPublic, fulfillFreeTrial, existingTrialCredentials, reserveFreeTrial, releaseFreeTrial } from './checkout.js';
 import { trialKey } from './client-ip.js';
@@ -330,6 +330,9 @@ export const portalRoutes = {
     ctx.setCookie(sessionCookie('customer', sid, ctx.secure));
     return { ok: true };
   },
+
+  // Parar (ou voltar) a receber promoções por e-mail.
+  'POST /email-unsubscribe': (ctx) => { if (!setOptout(ctx.query.t, ctx.query.voltar !== '1')) fail(400, 'Link inválido.'); return { ok: true }; },
 
   // Planos ativos para o checkout público (sem login).
   'GET /public-plans': (ctx) => (ensureDevice(ctx), {

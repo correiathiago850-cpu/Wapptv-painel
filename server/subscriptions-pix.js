@@ -124,7 +124,7 @@ export async function applyPixAutoPayment(pay) {
       seen, seen, nowIso(), String(pid), nowIso(), sub.id);
   }
   const line = lineById(lineId);
-  if (line) sendActionEmail('renewed', line, { email: sub?.payer_email, planDays: days, planName: plan?.name }).catch(() => {});
+  if (line) sendActionEmail('renewed', line, { email: sub?.payer_email, planDays: days, planName: plan?.name, expDate: new Date(Math.max(Date.now(), Date.parse(line.expDate) || 0) + days * DAY).toISOString() }).catch(() => {});
   log('Renovação por Pix Automático OK', 'linha=', lineId, 'pagamento=', pid);
   return { ok: true };
 }

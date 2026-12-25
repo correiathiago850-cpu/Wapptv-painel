@@ -54,6 +54,8 @@ export function usedOnce({ email, phone, cpf, device, lineId } = {}) {
 /** Pagamento confirmado: conta o uso, marca a pessoa e fecha a oferta. Repetir não conta de novo. */
 export function markCouponUsed(order) {
   if (order.offer_token && order.coupon_code) run('UPDATE offers SET used_at=?, order_ref=? WHERE token=? AND used_at IS NULL', nowIso(), order.ref, order.offer_token);
+  // Renovou: as ofertas de RETORNO em aberto deste acesso caem. Se usou um cupom, caem todas.
+  if (order.line_id) run(`UPDATE offers SET used_at=? WHERE line_id=? AND used_at IS NULL AND codes!='[]' ${order.coupon_code ? '' : "AND stage LIKE 'after%'"}`, nowIso(), order.line_id);
   if (!order.coupon_code) return;
   const c = couponByCode(order.coupon_code);
   const p = order.line_id ? one('SELECT email, phone, cpf FROM profiles WHERE line_id=?', order.line_id) || {} : {};

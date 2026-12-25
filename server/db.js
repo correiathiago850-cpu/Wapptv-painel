@@ -213,6 +213,7 @@ db.exec(`CREATE TABLE IF NOT EXISTS offers (
   token TEXT PRIMARY KEY, line_id INTEGER NOT NULL, stage TEXT NOT NULL, codes TEXT NOT NULL DEFAULT '[]',
   expires_at TEXT, created_at TEXT NOT NULL, used_at TEXT, order_ref TEXT);
 CREATE INDEX IF NOT EXISTS idx_offers_line ON offers(line_id);
+CREATE TABLE IF NOT EXISTS email_optout (email_key TEXT PRIMARY KEY, created_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS coupon_uses (
   order_ref TEXT PRIMARY KEY, code TEXT NOT NULL, once INTEGER NOT NULL DEFAULT 0, email_key TEXT, phone_key TEXT,
   cpf_key TEXT, device_id TEXT, line_id INTEGER, used_at TEXT NOT NULL)`);

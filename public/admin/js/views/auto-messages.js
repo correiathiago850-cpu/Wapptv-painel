@@ -27,7 +27,7 @@ export async function renderEmailsOverview() {
 const GROUPS = [
   ['Antes de vencer', 'Não vai para quem tem renovação automática em dia.', ['before7', 'before3', 'before1', 'expired0']],
   ['Ao renovar', '', ['renewed']],
-  ['Retorno de quem não renovou', 'Aos 7 dias o sistema escolhe sozinho: quem nunca usou um cupom de 50% recebe o primeiro; quem já usou recebe o de 3 meses.', ['after3', 'after7', 'after7b', 'after30']],
+  ['Retorno de quem não renovou', 'Aos 7 dias o sistema escolhe sozinho: quem nunca usou um cupom de 50% recebe o primeiro; quem já usou recebe o de 3 meses. O de 15 dias também só vai para quem já usou.', ['after3', 'after7', 'after7b', 'after15', 'after30']],
 ];
 export async function renderAutoMessages() {
   const wrap = h('div', { class: 'view' }, spinner());

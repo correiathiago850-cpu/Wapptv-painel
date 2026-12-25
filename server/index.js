@@ -89,6 +89,7 @@ async function readJson(req) {
     chunks.push(c);
   }
   if (!size) return {};
+  if (String(req.url).startsWith('/api/portal/email-unsubscribe')) return {}; // vem como formulário
   if (!String(req.headers['content-type'] || '').includes('application/json')) throw new HttpError(415, 'Envie JSON.');
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { throw new HttpError(400, 'JSON inválido.'); }
 }
@@ -116,7 +117,8 @@ async function handleApi(req, res, area, path, query) {
     // (formulários de outros sites não conseguem enviá-lo). Cookies são SameSite=Strict.
     // Exceção: o webhook do Mercado Pago é chamado pelos servidores do MP (sem esse
     // cabeçalho). Ele é seguro porque não confia no corpo — busca o pagamento na API.
-    const isWebhook = area === 'portal' && path === '/mp/webhook';
+    // Idem o "cancelar inscrição" do Gmail/Outlook: o link leva um código cifrado do e-mail.
+    const isWebhook = area === 'portal' && (path === '/mp/webhook' || path === '/email-unsubscribe');
     if (!isWebhook && req.method !== 'GET' && req.headers['x-requested-with'] !== 'fetch') throw new HttpError(403, 'Requisição recusada.');
     const route = ROUTES[area].find((r) => r.method === req.method && r.re.test(path));
     if (!route) throw new HttpError(404, 'Rota não encontrada.');

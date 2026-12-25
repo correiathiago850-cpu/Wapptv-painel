@@ -2,7 +2,7 @@
 // A chave do Resend fica guardada CRIPTOGRAFADA em getSetting('automsg').resend_key_enc
 // (nunca é devolvida pela API nem vai pro código). As 7 etapas (régua) ficam na mesma config.
 import { getSetting, setSetting, run, one, all, appSettings, DEFAULT_SETTINGS } from './db.js';
-import { open } from './crypto-box.js';
+import { open, seal } from './crypto-box.js';
 import { log, nowIso, daysLeft, DAY } from './util.js';
 import { cachedLines } from './lines.js';
 import { couponByCode, grantCoupon, emailKey, paidOrders, usedOnce } from './coupons.js';
@@ -54,11 +54,13 @@ export const AUTO_STAGES = [
   { key: 'after7', label: '7 dias depois de vencer', offset: 7 },
   // Mesma data do after7, para quem JÁ usou um cupom de 50%.
   { key: 'after7b', label: '7 dias depois de vencer (já usou os 50%)', offset: null },
+  // Só para quem já usou um cupom de 50%.
+  { key: 'after15', label: '15 dias depois de vencer (já usou os 50%)', offset: 15 },
   { key: 'after30', label: '30 dias depois de vencer', offset: 30 },
   { key: 'upsell7', label: '7 dias depois de assinar o mensal', offset: null },
 ];
 // Cupons de cada e-mail (editáveis no painel).
-const STAGE_COUPONS = { after7: ['RETORNO50'], after7b: ['GANHE1'], after30: ['MAIS15'], upsell7: ['GANHE1', 'ANO10'] };
+const STAGE_COUPONS = { after7: ['RETORNO50'], after7b: ['GANHE1'], after15: ['VOLTA20'], after30: ['MAIS15'], upsell7: ['GANHE1', 'ANO10'] };
 export const AUTO_DEFAULT_MSG = {
   before7: 'Oi {nome}! Sua Wapp TV vence em 7 dias. Garanta já sua renovação e continue assistindo 📺',
   before3: '{nome}, faltam 3 dias para o seu plano vencer. Renove e não fique sem seus canais e filmes!',
@@ -68,6 +70,7 @@ export const AUTO_DEFAULT_MSG = {
   after3: 'Sentimos sua falta, {nome}! Faz 3 dias que seu plano venceu. Volte com 1 clique 💚',
   after7: 'Oi {nome}! Faz 7 dias que seu plano venceu e queremos você de volta.\nRenove o plano mensal com {desconto} e pague só {preco}.\nVale até {validade}, uma única vez por cliente.',
   after7b: 'Oi {nome}! Faz 7 dias que seu plano venceu. Que tal voltar com vantagem?\nRenove por 3 meses e ganhe {desconto}: você paga {preco} e assiste por 4 meses.\nVale até {validade}.',
+  after15: 'Oi {nome}! Sentimos sua falta: já são 15 dias sem a Wapp TV.\nVolte no plano mensal por {preco}.\nVale até {validade}.',
   after30: 'Oi {nome}! Já faz 30 dias que seu plano venceu. Vamos voltar a assistir?\nRenove o plano mensal por {preco} e ganhe {desconto}: são 45 dias de acesso.\nVale até {validade}.',
   upsell7: 'Oi {nome}! Obrigado por assinar a Wapp TV.\nSeparamos duas vantagens só para você, válidas até {validade}.\nO tempo novo soma ao que você já tem: nada se perde.',
 };
@@ -80,6 +83,7 @@ const DEFAULT_SUBJECT = {
   after3: 'Sentimos sua falta na Wapp TV',
   after7: 'Volte para a Wapp TV com {desconto} 💚',
   after7b: 'Renove 3 meses e ganhe {desconto} 🎁',
+  after15: 'Volte para a Wapp TV por {preco} no mês 💚',
   after30: 'Volte e ganhe {desconto} na Wapp TV 🎁',
   upsell7: 'Pegue o plano anual pagando só 10 meses 🎁',
 };
@@ -238,6 +242,7 @@ function shell(cardHtml) {
             ${supportLine()}
             ${supportEmailLine()}
             <div style="margin-top:6px;font-size:12px;color:#8294ad">Wapp TV · Este é um e-mail automático, não precisa responder.</div>
+            <!--sair-->
           </td></tr>
         </table>
       </td></tr>
@@ -253,7 +258,7 @@ function summaryHtml(summary) {
     <td style="padding:6px 0;font-size:15px;font-weight:700;color:#e7edf7;text-align:right">${esc(val)}</td></tr>` : '');
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:6px 0 16px;background:#0e192e;border:1px solid #1f2d49;border-radius:12px">
     <tr><td style="padding:6px 16px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-      ${row('Usuário', summary.username)}${row('Plano', summary.plano)}${row('Vencimento', summary.vencimento)}
+      ${row('Usuário', summary.username)}${row('Plano', summary.plano)}${row(summary.novo ? 'Válido até' : 'Vencimento', summary.vencimento)}
     </table></td></tr></table>`;
 }
 
@@ -289,18 +294,17 @@ function storeLinks() {
 }
 function storeButtons(device) {
   const s = storeLinks();
-  // App ainda não publicado: o botão aparece, mas sem destino. Ganha link sozinho
-  // quando o endereço da loja for cadastrado no painel.
-  const soon = (t) => `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:6px 0 12px"><tr><td style="border-radius:999px;border:2px solid #3a4a68;padding:11px 26px;font-size:16px;font-weight:700;color:#9fb0c9">${t} · em breve</td></tr></table>`;
-  if (!s.android && !s.ios) return soon('Play Store') + soon('App Store');
-  const play = () => (s.android ? btnOutline('Baixar na Play Store', s.android) : soon('Play Store')); const apple = () => btnOutline('Baixar na App Store', s.ios);
-  const small = (t, u) => !u ? '' : `<p style="margin:0 0 14px;font-size:13px;color:#9fb0c9">${t} <a href="${esc(u)}" style="color:#4ade80">Baixe aqui</a></p>`;
-  if (!s.ios) return play();
-  if (device === 'ios') return apple() + small('Também usa Android?', s.android);
-  if (device === 'android') return play() + small('Também usa iPhone?', s.ios);
-  return play() + apple();
+  // Loja sem link (app ainda não publicado): o botão aparece, mas sem destino.
+  const one = (label, url, main) => {
+    const text = url ? `Baixar na ${label}` : `${label} · em breve`;
+    if (url) return main ? btnHtml(text, url) : btnOutline(text, url);
+    return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:6px 0 12px"><tr><td style="border-radius:999px;${main ? 'background:#16a34a;color:#ffffff;padding:13px 28px' : 'border:2px solid #3a4a68;color:#9fb0c9;padding:11px 26px'};font-size:16px;font-weight:700">${text}</td></tr></table>`;
+  };
+  // iPhone: App Store em destaque. Android ou desconhecido: Play Store em destaque.
+  const play = (m) => one('Play Store', s.android, m); const apple = (m) => one('App Store', s.ios, m);
+  return device === 'ios' ? apple(true) + play(false) : play(true) + apple(false);
 }
-const storeText = (t, device) => { const has = storeLinks().ios; return !has || device === 'android' ? t : t.replace(/Play Store/g, device === 'ios' ? 'App Store' : 'Play Store ou App Store'); };
+const storeText = (t, device) => { return device === 'android' ? t : t.replace(/Play Store/g, device === 'ios' ? 'App Store' : 'Play Store ou App Store'); };
 /** Aparelho usado no último teste/compra feito com este e-mail. */
 const deviceFor = (email) => one("SELECT device FROM checkout_orders WHERE LOWER(payer_email)=LOWER(?) AND device != '' ORDER BY id DESC LIMIT 1", String(email || ''))?.device || '';
 
@@ -325,9 +329,9 @@ function offerBox(o, until, button) {
     </td></tr></table>`;
 }
 
-function renderTemplate({ title, message, creds, ctaLabel, ctaUrl, footerNote, pix, summary, extra }) {
+function renderTemplate({ title, message, creds, ctaLabel, ctaUrl, footerNote, pix, summary, extra, banner }) {
   const paras = String(message || '').split(/\n+/).filter(Boolean).map((x) => para(esc(x))).join('');
-  const card = `<h1 style="margin:0 0 16px;font-size:22px;line-height:1.3;color:#e7edf7">${esc(title)}</h1>
+  const card = `${banner || ''}<h1 style="margin:0 0 16px;font-size:22px;line-height:1.3;color:#e7edf7">${esc(title)}</h1>
     ${paras}${credsHtml(creds)}${summaryHtml(summary)}${extra || ''}${pixHtml(pix)}${btnHtml(ctaLabel, ctaUrl)}
     ${footerNote ? `<p style="margin:16px 0 0;font-size:13px;color:#8294ad">${esc(footerNote)}</p>` : ''}`;
   return shell(card);
@@ -371,18 +375,39 @@ function renderWelcomeTemplate(tmpl, ctx) {
   return shell(html);
 }
 
-export async function sendEmail(to, subject, html, fromAddr) {
+// ---------- "Não quero mais receber" (só promoções; acesso, vencimento e pagamento continuam) ----------
+const optedOut = (email) => Boolean(one('SELECT 1 AS x FROM email_optout WHERE email_key=?', emailKey(email)));
+export function setOptout(token, off) {
+  const email = open(String(token || ''));
+  if (!email || !emailKey(email)) return null;
+  if (off) run('INSERT OR IGNORE INTO email_optout(email_key, created_at) VALUES(?,?)', emailKey(email), nowIso());
+  else run('DELETE FROM email_optout WHERE email_key=?', emailKey(email));
+  return email;
+}
+// Versão só texto: filtros de spam desconfiam de e-mail que só tem HTML.
+const toText = (html) => html.replace(/<head[\s\S]*?<\/head>|<!--[\s\S]*?-->/g, '').replace(/<a [^>]*href="(http[^"]+)"[^>]*>([\s\S]*?)<\/a>/g, '$2: $1')
+  .replace(/<\/(p|div|tr|h1|table)>|<br>/g, '\n').replace(/<[^>]+>/g, '').replace(/&#187;/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&')
+  .split('\n').map((l) => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n');
+
+export async function sendEmail(to, subject, html, fromAddr, { promo = false } = {}) {
   const cfg = emailConfig();
   if (!cfg.enabled) return { ok: false, skipped: true, reason: 'Envio de e-mail desligado ou sem chave/remetente.' };
   if (!to || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(to))) return { ok: false, reason: 'E-mail do destinatário inválido.' };
   const addr = fromAddr || cfg.from;
   const from = cfg.fromName ? `${cfg.fromName} <${addr}>` : addr;
   const replyTo = cfg.supportEmail || undefined;
+  let headers;
+  if (promo) {
+    if (optedOut(to)) return { ok: false, skipped: true, reason: 'Cliente pediu para não receber promoções.' };
+    const t = encodeURIComponent(seal(String(to))); const site = new URL(emailLinks().portal).origin;
+    html = html.replace('<!--sair-->', `<div style="margin-top:8px;font-size:12px"><a href="${site}/sair/?t=${t}" style="color:#8294ad">Não quero mais receber promoções</a></div>`);
+    headers = { 'List-Unsubscribe': `<${site}/api/portal/email-unsubscribe?t=${t}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' };
+  }
   try {
     const r = await fetch(RESEND_API, {
       method: 'POST',
       headers: { Authorization: `Bearer ${cfg.apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, to, subject, html, ...(replyTo ? { reply_to: replyTo } : {}) }),
+      body: JSON.stringify({ from, to, subject, html, text: toText(html), ...(headers ? { headers } : {}), ...(replyTo ? { reply_to: replyTo } : {}) }),
     });
     const data = await r.json().catch(() => ({}));
     if (!r.ok) { log('Resend falhou:', r.status, data?.message || JSON.stringify(data).slice(0, 200)); return { ok: false, status: r.status, reason: data?.message || `Erro ${r.status}` }; }
@@ -447,7 +472,7 @@ export async function sendStageEmail(stageKey, ctx) {
   // Link pessoal deste envio. Se o e-mail não sair, a oferta é apagada (o prazo não corre).
   const offer = createOffer(ctx.line.id, stageKey, stage.coupons);
   const m = stageMail(stage, ctx, { url: renewUrl(offer.token), method: payMethod(ctx.line.id), promos: JSON.parse(offer.codes).map(promoOption).filter(Boolean), until: offer.expires_at });
-  const r = await sendEmail(ctx.email, m.subject, m.html, fromForStage(stageKey, emCfg));
+  const r = await sendEmail(ctx.email, m.subject, m.html, fromForStage(stageKey, emCfg), { promo: /^(after|upsell)/.test(stageKey) });
   if (!r.ok) dropOffer(offer.token);
   return r;
 }
@@ -465,10 +490,11 @@ function stageMail(stage, ctx, pay) {
       extra = promos.map((o) => offerBox(o, until, payButtons(`${pay.url}&p=${o.planId}`, pay.method, { card: 'Pagar no cartão', pix: 'Pagar com Pix' }))).join('');
     } else extra = (first ? offerBox(first, until) : '') + payButtons(pay.url, pay.method);
   }
-  const summary = pay && ctx.username ? { username: ctx.username, plano: ctx.planName || '', vencimento: ctx.validade || '' } : null;
+  // Renovação confirmada: mostra o acesso, o plano (com bônus) e o NOVO vencimento.
+  const summary = ctx.username ? { username: ctx.username, plano: pay ? ctx.planName || '' : String(ctx.planPhrase || '').split(' — ')[0], vencimento: ctx.validade || '', novo: !pay } : null;
   return { subject, html: renderTemplate({
     title: subject, message: fillVars(promoFill(stage.message), full), creds: null, summary, extra,
-    footerNote: pay ? '' : (full.planPhrase ? `Seu plano: ${full.planPhrase}` : (ctx.validade ? `Válido até ${ctx.validade}` : '')),
+    footerNote: pay ? '' : 'Seu usuário e sua senha continuam os mesmos.',
   }) };
 }
 // Sem promoção ativa, tira as frases que falam dela.
@@ -583,8 +609,10 @@ export async function runAutoEmails() {
         const prof = contactOf(l);
         if (!prof.email) continue;
         const c = contact(l.id);
+        const used = () => usedOnce({ email: prof.email, phone: c.phone || l.whatsapp, cpf: c.cpf, lineId: l.id });
+        if (s.key === 'after15' && !used()) continue; // quem nunca usou os 50% não recebe esta
         // 7 dias: quem já usou os 50% recebe a oferta de 3 meses + 1.
-        if (s.key === 'after7' && usedOnce({ email: prof.email, phone: c.phone || l.whatsapp, cpf: c.cpf, lineId: l.id })) {
+        if (s.key === 'after7' && used()) {
           s = autoConfig().stages.find((x) => x.key === 'after7b');
           if (!s.enabled || !s.channels.includes('email')) continue;
         }
@@ -671,7 +699,7 @@ export function emailMap() {
         row('card_fallback', 'Cartão recusado', 'Depois de 3 recusas na renovação automática', true)] },
       { title: '5. Retorno', hint: 'Para quem deixou vencer e não renovou.', items: [
         a('after3', 'Sentimos sua falta', '3 dias depois'), a('after7', 'Volte com 50%', '7 dias depois, para quem nunca usou os 50%'),
-        a('after7b', '3 meses + 1 grátis', '7 dias depois, para quem já usou os 50%'), a('after30', '1 mês + 15 dias', '30 dias depois')] },
+        a('after7b', '3 meses + 1 grátis', '7 dias depois, para quem já usou os 50%'), a('after15', 'Mensal com desconto', '15 dias depois, para quem já usou os 50%'), a('after30', '1 mês + 15 dias', '30 dias depois')] },
     ],
   };
 }
@@ -746,6 +774,7 @@ export function setupReturnOffers() {
     if (!couponByCode(code)) run('INSERT INTO coupons(code, type, value, active, max_uses, used_count, expires_at, scope, valid_days, first_only, bonus_days, renew_only, once, created_at) VALUES(?,?,?,1,0,0,NULL,?,3,0,?,1,?,?)', code, type, value, scope, bonus, once, nowIso());
   };
   add('RETORNO50', 'percent', 50, 'days:30', 0, 1);
+  add('VOLTA20', 'percent', 20, 'days:30', 0, 0);
   add('MAIS15', 'bonus', 0, 'days:30', 15, 0);
   add('GANHE1', 'bonus', 0, 'days:90', 30, 0);
   add('ANO10', 'months', 10, 'days:365', 0, 0);
@@ -765,7 +794,7 @@ async function sendTrialStage(stage, ft, cfg, emCfg) {
   // Prazo por cliente: começa a contar no envio deste e-mail.
   const expiresAt = c && c.valid_days > 0 ? grantCoupon(c, ft.email) : null;
   const { subject, html } = trialHtml(stage, name, c, expiresAt);
-  return sendEmail(ft.email, subject, html, emCfg.senderRenewal);
+  return sendEmail(ft.email, subject, html, emCfg.senderRenewal, { promo: true });
 }
 
 // ---------- Cupom do 7º dia para quem fez o teste HÁ MAIS TEMPO (botão no painel) ----------
@@ -807,15 +836,22 @@ export async function sendCatchup() {
 
 // ---------- CONVITE "INDIQUE E GANHE" (24h depois do teste ou da ativação) ----------
 export const INVITE_DEFAULT_SUBJECT = 'Precisando de uma renda extra? Ganhe até {maximo} por indicação 💰';
-export const INVITE_DEFAULT_MSG = `Oi {nome}! Sabia que dá para ganhar dinheiro indicando a Wapp TV?
-Você recebe a partir de {minimo} por indicação, e até {maximo} quando a pessoa assina o plano anual. Não tem limite de indicações.
-É simples: entre no Portal do Colaborador, copie o seu link e envie para amigos, família e grupos. Quando alguém assinar pelo seu link, a comissão aparece no seu saldo e você recebe por Pix.
-Você já tem acesso! Entre com o mesmo usuário e senha do aplicativo.
+export const INVITE_DEFAULT_MSG = `Oi {nome}! Indique a Wapp TV e receba de {minimo} a {maximo} por cada pessoa que assinar. Não tem limite de indicações.
+Você já tem acesso: entre com o mesmo usuário e senha do aplicativo.
 Seu usuário: {usuario}`;
 const brl = (c) => (Number(c || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).replace(',00', '');
 export function inviteConfig() {
   const s = (getSetting('automsg', {}) || {}).referral_invite || {};
   return { enabled: s.enabled !== false, subject: s.subject || INVITE_DEFAULT_SUBJECT, message: s.message || INVITE_DEFAULT_MSG };
+}
+function inviteBlocks(t) {
+  const cell = (plan, v) => `<td width="50%" style="padding:5px"><div style="background:#0c2a1b;border:2px solid #22c55e;border-radius:12px;padding:14px 6px;text-align:center"><div style="font-size:13px;color:#cdd8ea">Plano de ${plan}</div><div style="font-size:26px;font-weight:800;color:#4ade80">${brl(v)}</div></div></td>`;
+  const step = (n, txt) => `<tr><td width="34" valign="top" style="padding:6px 0"><div style="width:26px;height:26px;line-height:26px;border-radius:13px;background:#22c55e;color:#04140a;font-weight:800;text-align:center;font-size:14px">${n}</div></td><td style="padding:8px 0;font-size:15px;color:#e7edf7">${txt}</td></tr>`;
+  return `<p style="margin:6px 0 4px;font-size:17px;font-weight:800;color:#ffffff">Quanto você ganha por indicação</p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 -5px 10px"><tr>${cell('1 mês', t[0])}${cell('3 meses', t[1])}</tr><tr>${cell('6 meses', t[2])}${cell('1 ano', t[3])}</tr></table>
+    <div style="background:#33270c;border:1px solid #facc15;border-radius:12px;padding:12px 14px;margin:0 0 16px;font-size:15px;line-height:1.5;color:#ffe9a8"><strong>Exemplo:</strong> 5 pessoas no plano mensal = <strong>${brl(t[0] * 5)}</strong>. No plano anual = <strong>${brl(t[3] * 5)}</strong>.</div>
+    <p style="margin:0 0 4px;font-size:17px;font-weight:800;color:#ffffff">Como funciona</p>
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 14px">${step(1, 'Entre no Portal do Colaborador e copie o seu link.')}${step(2, 'Envie para amigos, família e grupos.')}${step(3, 'Alguém assinou? A comissão entra no seu saldo e você recebe por Pix.')}</table>`;
 }
 function inviteHtml({ name, username }) {
   const s = { ...DEFAULT_SETTINGS, ...(getSetting('app', {}) || {}) }; const cfg = inviteConfig();
@@ -826,7 +862,9 @@ function inviteHtml({ name, username }) {
   const subject = fill(cfg.subject);
   return { subject, html: renderTemplate({
     title: subject, message: fill(cfg.message), creds: null, ctaLabel: 'Quero ganhar dinheiro', ctaUrl: PARTNER_URL,
-    footerNote: `Comissão por compra paga: 1 mês ${brl(tiers[0])}, 3 meses ${brl(tiers[1])}, 6 meses ${brl(tiers[2])}, 1 ano ${brl(tiers[3])}. Saque a partir de ${brl(s.referral_min_payout_cents)}.`,
+    banner: `<a href="${PARTNER_URL}"><img src="${new URL(emailLinks().portal).origin}/assets/email/indique.jpg" width="548" alt="Indique e ganhe dinheiro com a Wapp TV" style="display:block;width:100%;height:auto;border:0;border-radius:12px;margin:0 0 20px;background:#16a34a;color:#ffffff;font-size:22px;font-weight:800;text-align:center"></a>`,
+    extra: inviteBlocks(tiers),
+    footerNote: `Comissão paga quando a pessoa indicada conclui a compra. Saque por Pix a partir de ${brl(s.referral_min_payout_cents)}.`,
   }) };
 }
 let inviteRunning = false;
@@ -847,7 +885,7 @@ export async function runInviteEmails() {
       const key = emailKey(x.email);
       if (!key || alreadySent(0, 'referral_invite', key)) continue;
       const { subject, html } = inviteHtml({ name: x.name || String(x.email).split('@')[0], username: x.username });
-      const r = await sendEmail(x.email, subject, html, emCfg.senderRenewal);
+      const r = await sendEmail(x.email, subject, html, emCfg.senderRenewal, { promo: true });
       if (r.ok) { markSent(0, 'referral_invite', key); sent++; }
     }
   } catch (e) { log('runInviteEmails erro:', e.message); }
