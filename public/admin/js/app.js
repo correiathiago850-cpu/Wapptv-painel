@@ -13,7 +13,7 @@ import { renderSupport, renderTicket } from './views/support.js';
 import { renderCatalog } from './views/catalog.js';
 import { renderSalePlans } from './views/sale-plans.js';
 import { renderMessages } from './views/messages.js';
-import { renderAutoMessages } from './views/auto-messages.js';
+import { renderAutoMessages, renderEmailsOverview, renderEmailConfig } from './views/auto-messages.js';
 import { renderCompraMessages } from './views/compra-messages.js';
 import { renderTrialMessages } from './views/trial-messages.js';
 import { renderCoupons } from './views/coupons.js';
@@ -60,11 +60,14 @@ const NAV = [
   { href: '#/portal', label: 'Ajustes do portal', icon: 'settings', match: /^\/portal$/ },
   { section: 'Aplicativo Wapp TV' },
   { href: '#/app-wapptv', label: 'Aplicativo Wapp TV', icon: 'tv', match: /^\/app-wapptv/ },
-  { section: 'Mensagens' },
-  { href: '#/promocoes', label: 'Promoções', icon: 'megaphone', match: /^\/promocoes/ },
-  { href: '#/mensagens-compra', label: 'Mensagens de compra e teste', icon: 'mail', match: /^\/mensagens-compra/ },
-  { href: '#/mensagens-automaticas', label: 'Mensagens de renovação', icon: 'bell', match: /^\/mensagens-automaticas/ },
-  { href: '#/mensagens-teste', label: 'Mensagens de teste', icon: 'mail', match: /^\/mensagens-teste/ },
+  { section: 'E-mails automáticos' },
+  { href: '#/emails', label: 'Visão geral', icon: 'layers', match: /^\/emails$/ },
+  { href: '#/mensagens-teste', label: '1. Teste grátis', icon: 'mail', match: /^\/mensagens-teste/ },
+  { href: '#/mensagens-compra', label: '2. Compra e indicação', icon: 'mail', match: /^\/mensagens-compra/ },
+  { href: '#/mensagens-automaticas', label: '3. Vencimento e retorno', icon: 'bell', match: /^\/mensagens-automaticas/ },
+  { href: '#/emails-config', label: 'Configuração de envio', icon: 'settings', match: /^\/emails-config/ },
+  { section: 'Mensagens manuais' },
+  { href: '#/promocoes', label: 'Enviar para um grupo', icon: 'megaphone', match: /^\/promocoes/ },
   { section: 'Sistema' },
   { href: '#/revendedores', label: 'Revendedores', icon: 'users', match: /^\/revendedores/ },
   { href: '#/migracao', label: 'Migração em lote', icon: 'refresh', match: /^\/migracao/ },
@@ -94,6 +97,8 @@ const ROUTES = [
   [/^\/portal$/, renderPortalConfig],
   [/^\/app-wapptv$/, renderAppConfig],
   [/^\/promocoes$/, renderMessages],
+  [/^\/emails$/, renderEmailsOverview],
+  [/^\/emails-config$/, renderEmailConfig],
   [/^\/mensagens-compra$/, renderCompraMessages],
   [/^\/mensagens-automaticas$/, renderAutoMessages],
   [/^\/mensagens-teste$/, renderTrialMessages],

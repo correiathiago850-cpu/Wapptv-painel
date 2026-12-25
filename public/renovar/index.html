@@ -35,59 +35,23 @@
     .ok .big { font-size:40px; }
     .hidden { display:none; }
     .err { color:#fca5a5; text-align:center; }
+    .opt { display:block; width:100%; text-align:left; background:#0e192e; color:#e7edf7; border:2px solid #1f2d49; border-radius:14px; padding:14px; margin:0 0 10px; font-weight:400; }
+    .opt.on { border-color:#22c55e; } .opt.promo { background:#0c2a1b; }
+    .opt b { display:block; font-size:16px; } .opt .p { font-size:20px; font-weight:800; color:#4ade80; } .opt s { color:#9fb0c9; margin-right:6px; font-size:14px; }
+    .tag { display:inline-block; background:#22c55e; color:#04140a; font-size:11px; font-weight:800; border-radius:999px; padding:3px 10px; margin-bottom:6px; }
+    .pays { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:14px 0; }
+    .pay { background:#0e192e; color:#e7edf7; border:2px solid #1f2d49; } .pay.on { border-color:#22c55e; color:#4ade80; }
+    .link { background:none; color:#9fb0c9; font-size:14px; text-decoration:underline; padding:8px; }
+    .warn { background:#33270c; border:1px solid #7a5b12; color:#ffe3a8; border-radius:12px; padding:12px; font-size:14px; margin:0 0 14px; }
+    input.cpf { width:100%; box-sizing:border-box; background:#0e192e; border:1px solid #1f2d49; border-radius:10px; color:#e7edf7; padding:13px; font-size:16px; margin:0 0 12px; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <div class="brand"><span>&#187;</span> wapp <small>tv</small></div>
     <div class="card" id="card"><p class="sub">Carregando…</p></div>
-    <p class="note">Pagamento 100% seguro via Pix. Seu acesso renova sozinho logo após o pagamento.</p>
+    <p class="note">Pagamento seguro. Seu acesso renova sozinho logo após a confirmação.</p>
   </div>
-  <script>
-    var card = document.getElementById('card');
-    var ref = new URLSearchParams(location.search).get('ref') || '';
-    var brl = function (c) { return 'R$ ' + (c / 100).toFixed(2).replace('.', ','); };
-    function esc(s){ return String(s).replace(/[&<>"]/g, function(m){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]; }); }
-
-    function render(d) {
-      if (d.paid) {
-        card.innerHTML = '<div class="ok"><div class="big">✅</div><h1>Renovação confirmada!</h1>'
-          + '<p class="sub">Seu plano ' + esc(d.planName || '') + ' já está ativo. Bom proveito! 📺</p></div>';
-        return;
-      }
-      var qr = d.qrBase64 ? '<div class="qr"><img alt="QR Code Pix" src="data:image/png;base64,' + d.qrBase64 + '"><p>Ou escaneie o QR Code no app do seu banco</p></div>' : '';
-      card.innerHTML =
-        '<h1>Renove sua Wapp TV</h1>'
-        + '<p class="sub">Pague com Pix e continue assistindo sem interrupção.</p>'
-        + '<div class="rows">'
-        + '<div class="row"><span>Plano</span><b>' + esc(d.planName || '—') + '</b></div>'
-        + '<div class="row"><span>Valor</span><span class="val">' + brl(d.amountCents) + '</span></div>'
-        + '</div>'
-        + qr
-        + '<button id="copy">Copiar código Pix</button>'
-        + '<p class="note">Toque em copiar, abra o app do seu banco, escolha <b>Pix &gt; Copia e cola</b> e confirme.</p>';
-      var btn = document.getElementById('copy');
-      btn.onclick = function () {
-        var done = function () { btn.textContent = '✅ Código copiado!'; btn.className = 'copied'; setTimeout(function(){ btn.textContent = 'Copiar código Pix'; btn.className = ''; }, 2500); };
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(d.copiaCola).then(done).catch(function(){ legacy(); });
-        } else { legacy(); }
-        function legacy() {
-          var t = document.createElement('textarea'); t.value = d.copiaCola; t.style.position = 'fixed'; t.style.opacity = '0';
-          document.body.appendChild(t); t.focus(); t.select();
-          try { document.execCommand('copy'); done(); } catch (e) { btn.textContent = 'Toque e segure para copiar'; }
-          document.body.removeChild(t);
-        }
-      };
-    }
-
-    if (!ref) { card.innerHTML = '<p class="err">Link inválido.</p>'; }
-    else {
-      fetch('/api/portal/renew-pix?ref=' + encodeURIComponent(ref), { headers: { 'x-requested-with': 'fetch' } })
-        .then(function (r) { if (!r.ok) throw new Error('Renovação não encontrada ou expirada.'); return r.json(); })
-        .then(render)
-        .catch(function (e) { card.innerHTML = '<p class="err">' + esc(e.message) + '</p>'; });
-    }
-  </script>
+  <script src="/renovar/app.js"></script>
 </body>
 </html>

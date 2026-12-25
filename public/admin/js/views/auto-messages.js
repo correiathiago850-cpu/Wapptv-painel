@@ -1,23 +1,54 @@
-// Mensagens automáticas: régua de boas-vindas/cobrança/renovação + envio por e-mail (Resend).
-import { h, icon, spinner, errorBox, toast } from '../ui.js';
+// E-mails: visão geral, vencimento/retorno e configuração de envio.
+import { h, spinner, errorBox, toast } from '../ui.js';
 import { get, put, post } from '../api.js';
+import { mailCard, saveButton, preview, sendTest, when } from './email-parts.js';
 
-// Resumo: o que está ligado e quando saiu o último e-mail de cada tipo.
-function statusPanel(st) {
-  const when = (iso) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-  const chip = (on, live) => h('strong', { style: `flex:none;color:var(${on && live ? '--ok' : '--bad'})` }, on ? (live ? 'Ligado' : 'Parado') : 'Desligado');
-  return h('div', { class: 'panel panel-pad' }, h('h3', {}, 'Situação dos e-mails automáticos'),
-    h('div', { class: 'switch-row' }, h('div', {}, h('strong', {}, 'Envio geral'),
-      h('span', { class: 'hint' }, st.sending ? 'Ativado, com a chave do Resend cadastrada.' : st.hasKey ? 'Desligado: nenhum e-mail sai. Marque "Ativar envio de e-mails" abaixo e salve.' : 'Falta a chave do Resend: nenhum e-mail sai.')), chip(st.sending, true)),
-    st.items.map((x) => h('div', { class: 'switch-row' }, h('div', {}, x.label,
-      h('span', { class: 'hint' }, x.last ? `Último envio: ${when(x.last)} · ${x.count30} em 30 dias` : 'Nenhum envio registrado')), chip(x.on, st.sending))));
+// ---------- 0. VISÃO GERAL ----------
+export async function renderEmailsOverview() {
+  const wrap = h('div', { class: 'view' }, spinner());
+  let m; try { m = await get('/emails'); } catch (e) { wrap.replaceChildren(errorBox(e.message)); return wrap; }
+  const chip = (on) => h('strong', { style: `flex:none;color:var(${on && m.sending ? '--ok' : '--bad'})` }, on ? (m.sending ? 'Ligado' : 'Parado') : 'Desligado');
+  const row = (x) => h('div', { class: 'mail-row' },
+    h('div', { class: 'switch-row', style: 'border:0;padding:0' }, h('div', {}, h('strong', {}, x.label), h('span', { class: 'hint' }, x.when)), chip(x.on)),
+    x.coupons.length ? h('div', { class: 'hint' }, 'Cupom: ', x.coupons.map((c) => (c.ok ? c.code : `${c.code} (inativo!)`)).join(' e ')) : null,
+    h('div', { class: 'hint' }, x.last ? `Último envio: ${when(x.last)} · ${x.count30} em 30 dias` : 'Nenhum envio registrado'),
+    h('div', { class: 'btn-row' },
+      h('button', { class: 'btn btn-sm', type: 'button', onclick: () => preview(x.key, x.label) }, 'Ver exemplo'),
+      h('button', { class: 'btn btn-sm', type: 'button', onclick: () => sendTest(x.key) }, 'Enviar exemplo'),
+      x.key === 'card_fallback' ? null : h('a', { class: 'btn btn-sm', href: `#/${x.page}` }, 'Editar')));
+  wrap.replaceChildren(h('div', { class: 'form-grid' },
+    h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Visão geral dos e-mails'), h('p', { class: 'muted' }, 'Todos os e-mails automáticos, na ordem em que o cliente recebe.'))),
+    h('div', { class: 'note-box' }, m.sending ? 'O envio geral está ligado.' : m.hasKey ? 'O envio geral está DESLIGADO: nenhum e-mail sai. Ligue em "Configuração de envio".' : 'Falta a chave do Resend: nenhum e-mail sai. Cadastre em "Configuração de envio".'),
+    m.groups.map((g) => h('section', { class: 'panel panel-pad' }, h('h2', { style: 'margin:0;font-size:1.1rem' }, g.title), h('p', { class: 'muted', style: 'margin:2px 0 8px' }, g.hint), g.items.map(row)))));
+  return wrap;
 }
 
-// Links dos botões dos e-mails: próprios, separados dos links do aplicativo.
+// ---------- 3. VENCIMENTO E RETORNO ----------
+const GROUPS = [
+  ['Antes de vencer', 'Não vai para quem tem renovação automática em dia.', ['before7', 'before3', 'before1', 'expired0']],
+  ['Ao renovar', '', ['renewed']],
+  ['Retorno de quem não renovou', 'Aos 7 dias o sistema escolhe sozinho: quem nunca usou um cupom de 50% recebe o primeiro; quem já usou recebe o de 3 meses.', ['after3', 'after7', 'after7b', 'after30']],
+];
+export async function renderAutoMessages() {
+  const wrap = h('div', { class: 'view' }, spinner());
+  let cfg; let coupons;
+  try { [cfg, coupons] = await Promise.all([get('/automessages'), get('/coupons').then((r) => r.items)]); } catch (e) { wrap.replaceChildren(errorBox(e.message)); return wrap; }
+  const cards = {};
+  for (const s of cfg.stages) cards[s.key] = mailCard({ key: s.key, title: s.label, enabled: s.enabled && s.channels.includes('email'), subject: s.subject, message: s.message, coupons, slots: s.couponSlots, chosen: s.coupons });
+  const keys = GROUPS.flatMap((g) => g[2]);
+  const save = () => put('/automessages', { stages: Object.fromEntries(keys.map((k) => [k, { ...cards[k].value(), channels: ['email'] }])) });
+  wrap.replaceChildren(h('div', { class: 'form-grid' },
+    h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'E-mails de vencimento e retorno'), h('p', { class: 'muted' }, 'Os botões de cartão e Pix entram sozinhos em cada e-mail, primeiro o que o cliente costuma usar.'))),
+    h('div', { class: 'note-box' }, 'Variáveis: {nome} · {usuario} · {dias} · {validade}. Nos e-mails com cupom: {desconto} · {preco} · {cupom}, e {validade} vira o prazo da promoção.'),
+    GROUPS.map(([t, hint, ks]) => [h('div', {}, h('h2', { style: 'margin:12px 0 0;font-size:1.15rem' }, t), hint ? h('p', { class: 'muted', style: 'margin:2px 0 0' }, hint) : null), ks.map((k) => cards[k].node)]),
+    h('div', { class: 'btn-row' }, saveButton(save, 'Salvar tudo'))));
+  return wrap;
+}
+
+// ---------- 4. CONFIGURAÇÃO DE ENVIO ----------
 function emailLinksPanel(l) {
   const inp = (id, type, value, placeholder) => h('input', { class: 'input', id, type, value, placeholder, maxlength: 500 });
   const checkout = inp('el-checkout', 'url', l.checkout, 'https://www.wapptv.tv/checkout/');
-  const renew = inp('el-renew', 'url', l.renew, 'https://www.wapptv.tv/area-cliente/');
   const portal = inp('el-portal', 'url', l.portal, 'https://www.wapptv.tv/area-cliente/');
   const wa = inp('el-wa', 'tel', l.whatsapp, '+5585999999999');
   const save = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Salvar links dos e-mails');
@@ -26,133 +57,48 @@ function emailLinksPanel(l) {
     h('div', {}, h('h3', {}, 'Links dos botões dos e-mails'),
       h('span', { class: 'muted' }, 'Valem só para os e-mails. Mudar os links ou botões do aplicativo não altera nada aqui.')),
     f(checkout, 'Botão "Assinar agora"', 'Usado nas mensagens de quem fez o teste.'),
-    f(renew, 'Botão "Renovar agora"', 'Usado nos avisos de vencimento.'),
     f(portal, 'Botão do Portal do Cliente', 'Usado nos e-mails de compra e de teste liberado.'),
     f(wa, 'WhatsApp de suporte no rodapé', 'Vazio = o link do WhatsApp não aparece no e-mail.'),
     h('div', { class: 'btn-row' }, save));
   form.addEventListener('submit', async (e) => {
     e.preventDefault(); save.disabled = true;
     try {
-      const r = await put('/email-links', { checkout: checkout.value.trim(), renew: renew.value.trim(), portal: portal.value.trim(), whatsapp: wa.value.trim() });
-      checkout.value = r.checkout; renew.value = r.renew; portal.value = r.portal; wa.value = r.whatsapp;
+      const r = await put('/email-links', { checkout: checkout.value.trim(), portal: portal.value.trim(), whatsapp: wa.value.trim() });
+      checkout.value = r.checkout; portal.value = r.portal; wa.value = r.whatsapp;
       toast('Links dos e-mails salvos.');
     } catch (ex) { toast(ex.message, 'err'); } finally { save.disabled = false; }
   });
   return form;
 }
 
-export async function renderAutoMessages() {
-  const wrap = h('div', { class: 'view' });
-  wrap.replaceChildren(spinner());
-
-  let cfg; let links; let status;
-  try { [cfg, links, status] = await Promise.all([get('/automessages'), get('/email-links'), get('/email-status')]); }
-  catch (e) { wrap.replaceChildren(errorBox(e.message)); return wrap; }
-
-  // --- Envio por e-mail (Resend) ---
-  const emailOn = h('input', { type: 'checkbox', id: 'email-on' }); emailOn.checked = !!cfg.emailEnabled;
-  const senderMail = h('input', { class: 'input', type: 'email', placeholder: 'naoresponda@wapptv.tv', value: cfg.senderEmail || '' });
-  const senderName = h('input', { class: 'input', placeholder: 'Wapp TV', value: cfg.senderName || 'Wapp TV' });
-  const resendKey = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: cfg.hasResendKey ? '•••••••• (já configurada — digite para trocar)' : 're_xxxxxxxx (cole a chave do Resend)' });
-  const playStore = h('input', { class: 'input', type: 'url', placeholder: 'https://play.google.com/store/apps/details?id=...', value: cfg.playStoreUrl || '' });
-  const senderWa = h('input', { class: 'input', placeholder: '+55 85 9 9999-9999', value: cfg.senderWhatsapp || '' });
-  const senderPurchase = h('input', { class: 'input', type: 'email', placeholder: 'contato@wapptv.tv', value: cfg.senderPurchase || 'contato@wapptv.tv' });
-  const senderRenewal = h('input', { class: 'input', type: 'email', placeholder: 'assinaturas@wapptv.tv', value: cfg.senderRenewal || 'assinaturas@wapptv.tv' });
-  const supportEmail = h('input', { class: 'input', type: 'email', placeholder: 'support@wapptv.tv', value: cfg.supportEmail || 'support@wapptv.tv' });
-
-  // --- Teste de e-mail ---
-  const testTo = h('input', { class: 'input', type: 'email', placeholder: 'seu@email.com' });
-  const testBtn = h('button', { class: 'btn', type: 'button', onclick: async () => {
-    if (!testTo.value.trim()) { toast('Digite um e-mail para o teste.', 'err'); return; }
-    testBtn.disabled = true; testBtn.textContent = 'Enviando…';
-    try { await post('/automessages/test', { to: testTo.value.trim() }); toast('E-mail de teste enviado! Confira a caixa de entrada (e o spam).'); }
-    catch (e) { toast(e.message, 'err'); }
-    finally { testBtn.disabled = false; testBtn.replaceChildren(icon('mail', 18), document.createTextNode(' Enviar teste')); }
-  } }, icon('mail', 18), ' Enviar teste');
-
-  // --- Etapas (as mensagens) ---
-  const subtitleOf = (k) => k === 'welcome' ? 'Enviada na hora da compra'
-    : k === 'renewed' ? 'Enviada quando o cliente renova'
-    : k === 'after30' ? 'Promoção / reconquista' : 'Lembrete por tempo';
-  const stageEls = cfg.stages.map((s) => {
-    const enabled = h('input', { type: 'checkbox', id: `en-${s.key}` }); enabled.checked = s.enabled;
-    const chEmail = h('input', { type: 'checkbox', id: `em-${s.key}` }); chEmail.checked = s.channels.includes('email');
-    const chWa = h('input', { type: 'checkbox', id: `wa-${s.key}` }); chWa.checked = s.channels.includes('whatsapp');
-    const subject = h('input', { class: 'input', maxlength: 160 }); subject.value = s.subject || '';
-    const msg = h('textarea', { class: 'input', rows: '3' }); msg.value = s.message;
-    return {
-      key: s.key, enabled, chEmail, chWa, subject, msg,
-      node: h('div', { class: 'panel panel-pad form-grid stage-card' },
-        h('div', { class: 'stage-top' },
-          h('div', {}, h('h3', {}, s.label), h('span', { class: 'muted' }, subtitleOf(s.key))),
-          h('label', { class: 'check', for: `en-${s.key}` }, enabled, 'Ativo')),
-        h('div', { class: 'field' }, h('label', {}, 'Assunto do e-mail'), subject),
-        h('div', { class: 'field' }, h('label', {}, 'Mensagem'), msg),
-        h('div', { class: 'stage-channels' },
-          h('label', { class: 'check', for: `em-${s.key}` }, chEmail, 'Enviar por e-mail'),
-          h('label', { class: 'check', for: `wa-${s.key}` }, chWa, 'Enviar por WhatsApp'))),
-    };
-  });
-
-  const save = h('button', { class: 'btn btn-primary', onclick: async () => {
-    save.disabled = true;
-    try {
-      const stages = {};
-      for (const s of stageEls) {
-        const channels = [];
-        if (s.chEmail.checked) channels.push('email');
-        if (s.chWa.checked) channels.push('whatsapp');
-        stages[s.key] = { enabled: s.enabled.checked, channels, subject: s.subject.value, message: s.msg.value };
-      }
-      const body = {
-        emailEnabled: emailOn.checked,
-        senderEmail: senderMail.value.trim(), senderName: senderName.value.trim() || 'Wapp TV',
-        senderPurchase: senderPurchase.value.trim(), senderRenewal: senderRenewal.value.trim(),
-        supportEmail: supportEmail.value.trim(),
-        playStoreUrl: playStore.value.trim(),
-        senderWhatsapp: senderWa.value.trim(), stages,
-      };
-      if (resendKey.value.trim()) body.resendKey = resendKey.value.trim(); // só envia se digitou
-      await put('/automessages', body);
-      resendKey.value = '';
-      toast('Mensagens automáticas salvas.');
-    } catch (e) { toast(e.message, 'err'); }
-    finally { save.disabled = false; }
-  } }, icon('check', 18), 'Salvar tudo');
-
+export async function renderEmailConfig() {
+  const wrap = h('div', { class: 'view' }, spinner());
+  let cfg; let links;
+  try { [cfg, links] = await Promise.all([get('/automessages'), get('/email-links')]); } catch (e) { wrap.replaceChildren(errorBox(e.message)); return wrap; }
+  const on = h('input', { type: 'checkbox' }); on.checked = !!cfg.emailEnabled;
+  const inp = (type, value, placeholder) => h('input', { class: 'input', type, value: value || '', placeholder });
+  const key = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: cfg.hasResendKey ? '•••••••• (já cadastrada; digite para trocar)' : 're_xxxxxxxx (cole a chave do Resend)' });
+  const name = inp('text', cfg.senderName, 'Wapp TV'); const buy = inp('email', cfg.senderPurchase, 'contato@wapptv.tv'); const ren = inp('email', cfg.senderRenewal, 'assinaturas@wapptv.tv');
+  const base = inp('email', cfg.senderEmail, 'naoresponda@wapptv.tv'); const sup = inp('email', cfg.supportEmail, 'support@wapptv.tv'); const play = inp('url', cfg.playStoreUrl, 'https://play.google.com/store/apps/details?id=com.wapptv.wapptv');
+  const f = (l, el, hint) => h('div', { class: 'field' }, h('label', {}, l), el, hint ? h('span', { class: 'hint' }, hint) : null);
+  const save = async () => {
+    const body = { emailEnabled: on.checked, senderName: name.value.trim(), senderPurchase: buy.value.trim(), senderRenewal: ren.value.trim(), senderEmail: base.value.trim(), supportEmail: sup.value.trim(), playStoreUrl: play.value.trim() };
+    if (key.value.trim()) body.resendKey = key.value.trim();
+    await put('/automessages', body); key.value = '';
+  };
+  const to = inp('email', '', 'seu@email.com');
+  const test = h('button', { class: 'btn', type: 'button', onclick: async () => {
+    test.disabled = true;
+    try { await post('/automessages/test', { to: to.value.trim() }); toast('E-mail enviado! Confira a caixa de entrada e o spam.'); } catch (e) { toast(e.message, 'err'); } finally { test.disabled = false; }
+  } }, 'Enviar teste');
   wrap.replaceChildren(h('div', { class: 'form-grid' },
-    h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Mensagens de renovação'),
-      h('p', { class: 'muted' }, 'E-mails automáticos de vencimento, renovação e promoção. A mensagem de compra fica na aba "Mensagens de compra".'))),
-    statusPanel(status),
-    h('div', { class: 'note-box' }, 'Variáveis: {nome} · {dias} (quantos faltam) · {validade} (vencimento) · {usuario} · {senha} · {portal} · {renovar}. Elas são preenchidas no envio.'),
-
-    h('div', { class: 'panel panel-pad form-grid' },
-      h('div', { class: 'stage-top' },
-        h('div', {}, h('h3', {}, 'Envio por e-mail (Resend)'), h('span', { class: 'muted' }, 'Guarde a chave aqui — ela fica criptografada e nunca reaparece.')),
-        h('label', { class: 'check', for: 'email-on' }, emailOn, 'Ativar envio de e-mails')),
-      h('div', { class: 'two-col' },
-        h('div', { class: 'field' }, h('label', {}, 'E-mail remetente padrão (reserva)'), senderMail, h('span', { class: 'hint' }, 'Usado se algum dos remetentes abaixo ficar vazio. Precisa do domínio wapptv.tv verificado no Resend.')),
-        h('div', { class: 'field' }, h('label', {}, 'Nome do remetente'), senderName)),
-      h('div', { class: 'field' }, h('label', {}, 'Chave do Resend (API Key)'), resendKey),
-      h('div', { class: 'field' }, h('label', {}, 'Link da Play Store (botão no e-mail de boas-vindas)'), playStore, h('span', { class: 'hint' }, 'Deixe vazio por enquanto — o botão usa uma busca por "Wapp TV" na Play Store até você colar o link oficial do app.')),
-      h('div', { class: 'field' }, h('label', {}, 'Enviar e-mail de teste para'),
-        h('div', { class: 'two-col' }, testTo, testBtn))),
-
-    emailLinksPanel(links),
-
-    h('div', { class: 'panel panel-pad form-grid' },
-      h('div', { class: 'stage-top' }, h('div', {}, h('h3', {}, 'Remetentes dos e-mails'),
-        h('span', { class: 'muted' }, 'Cada tipo de e-mail sai de um endereço. Todos precisam ser do domínio verificado (wapptv.tv).'))),
-      h('div', { class: 'two-col' },
-        h('div', { class: 'field' }, h('label', {}, 'Compra / entrega de acesso'), senderPurchase, h('span', { class: 'hint' }, 'E-mail de boas-vindas. Ex.: contato@wapptv.tv')),
-        h('div', { class: 'field' }, h('label', {}, 'Renovação e expiração'), senderRenewal, h('span', { class: 'hint' }, 'Lembretes 7d/3d antes, renovação e 3d/7d/30d depois. Ex.: assinaturas@wapptv.tv'))),
-      h('div', { class: 'field' }, h('label', {}, 'E-mail de suporte'), supportEmail, h('span', { class: 'hint' }, 'Aparece no e-mail de compra, no rodapé dos e-mails e como "responder para". Ex.: support@wapptv.tv'))),
-
-    h('div', { class: 'panel panel-pad form-grid' },
-      h('div', { class: 'field' }, h('label', {}, 'Número do WhatsApp (reserva, para depois)'), senderWa)),
-
-    ...stageEls.map((s) => s.node),
-    h('div', { class: 'btn-row' }, save)));
-
+    h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Configuração de envio'), h('p', { class: 'muted' }, 'Vale para todos os e-mails automáticos.'))),
+    h('div', { class: 'panel panel-pad form-grid' }, h('h3', {}, 'Envio (Resend)'),
+      h('label', { class: 'switch' }, on, h('span', {}, 'Ativar envio de e-mails')), f('Chave do Resend (API Key)', key, 'Fica criptografada e nunca reaparece.'),
+      f('Nome do remetente', name), f('Remetente dos e-mails de compra e teste', buy), f('Remetente de vencimento, retorno e indicação', ren), f('Remetente reserva', base), f('E-mail de suporte', sup, 'Aparece no rodapé e recebe as respostas.'),
+      f('Link do app na Play Store', play, 'Deixe vazio enquanto o app não estiver publicado: o botão aparece como "em breve", sem destino.'),
+      h('div', { class: 'btn-row' }, saveButton(save))),
+    h('div', { class: 'panel panel-pad form-grid' }, h('h3', {}, 'Testar o envio'), f('Enviar para', to), h('div', { class: 'btn-row' }, test)),
+    emailLinksPanel(links)));
   return wrap;
 }

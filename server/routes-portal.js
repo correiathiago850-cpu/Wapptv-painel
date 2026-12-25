@@ -11,7 +11,8 @@ import { one, all, run, audit, appSettings } from './db.js';
 import { createSession, destroySession, destroySessionsOf, sessionCookie, loginAllowed, loginFailed, loginOk, safeEqual } from './auth.js';
 import { seal, open } from './crypto-box.js';
 import { fail, situation, daysLeft, str, wa, nowIso, log } from './util.js';
-import { checkCoupon, isFirstOnly, deviceOf } from './coupons.js';
+import { checkCoupon, isFirstOnly, deviceOf, ensureDevice, usedOnce, cpfKey, couponByCode } from './coupons.js';
+import { offerBy, planOptions, contact, payMethod } from './offers.js';
 import { emailLinks } from './email.js';
 import { mpConfig, createPreference, createPixPayment, createCardPayment, getPayment } from './mercadopago.js';
 import { createOrder, fulfillOrder, orderByRef, orderPublic, fulfillFreeTrial, existingTrialCredentials, reserveFreeTrial, releaseFreeTrial } from './checkout.js';
@@ -331,7 +332,7 @@ export const portalRoutes = {
   },
 
   // Planos ativos para o checkout público (sem login).
-  'GET /public-plans': () => ({
+  'GET /public-plans': (ctx) => (ensureDevice(ctx), {
     items: all('SELECT * FROM sale_plans WHERE active = 1 ORDER BY sort, id').map((r) => {
       let features = [];
       try { features = JSON.parse(r.features || '[]'); } catch { features = []; }
@@ -344,11 +345,12 @@ export const portalRoutes = {
   'GET /validate-coupon': (ctx) => {
     const price = Math.max(0, Number(ctx.query.priceCents) || 0);
     const plan = ctx.query.planId ? one('SELECT * FROM sale_plans WHERE id=? AND active=1', Number(ctx.query.planId)) : null;
-    const r = checkCoupon(ctx.query.code, { plan, email: ctx.query.email, priceCents: price });
+    const r = checkCoupon(ctx.query.code, { plan, email: ctx.query.email, priceCents: price, device: ensureDevice(ctx), lineId: ctx.session ? cachedLine(ctx.session.subject)?.id : null });
     if (!r.ok) return { valid: false, message: r.message };
     const c = r.coupon; const discount = r.discount;
+    if (!discount && r.bonusDays) return { valid: true, code: c.code, discountCents: 0, finalCents: plan ? plan.price_cents : price, label: `+${r.bonusDays} dias grátis` };
     const finalCents = Math.max(0, (plan ? plan.price_cents : price) - discount);
-    const label = c.type === 'percent' ? `${c.value}% de desconto` : `R$ ${(c.value / 100).toFixed(2).replace('.', ',')} de desconto`;
+    const label = c.type === 'months' ? `Pague só ${c.value} meses` : c.type === 'percent' ? `${c.value}% de desconto` : `R$ ${(c.value / 100).toFixed(2).replace('.', ',')} de desconto`;
     return { valid: true, code: c.code, discountCents: discount, finalCents, label };
   },
 
@@ -371,7 +373,7 @@ export const portalRoutes = {
     if (!mpConfig().configured) fail(503, 'O pagamento ainda não está disponível. Fale com o suporte.');
     const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(b.planId));
     if (!plan) fail(400, 'Plano indisponível.');
-    const order = createOrder({ type: 'new', plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, device: deviceOf(ctx.req) }, coupon: b.coupon, ref: b.ref });
+    const order = createOrder({ type: 'new', plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx) }, coupon: b.coupon, ref: b.ref });
     const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
     try {
       const pref = await createPreference({ ref: order.ref, planId: plan.id, planName: plan.name, amountCents: order.amount_cents, payerName: order.payer_name, payerEmail: order.payer_email, type: 'new' }, baseUrl);
@@ -390,7 +392,7 @@ export const portalRoutes = {
     const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(b.planId));
     if (!plan) fail(400, 'Plano indisponível.');
     const lineId = ctx.session ? (cachedLine(ctx.session.subject)?.id ?? null) : null;
-    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, device: deviceOf(ctx.req) }, coupon: b.coupon, ref: b.ref });
+    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx) }, coupon: b.coupon, ref: b.ref });
     const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
     try {
       const pref = await createPreference({ ref: order.ref, planId: plan.id, planName: plan.name, amountCents: order.amount_cents, payerName: order.payer_name, payerEmail: order.payer_email, type: order.type }, baseUrl, { restrictTo: 'ticket' });
@@ -407,7 +409,7 @@ export const portalRoutes = {
     const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(b.planId));
     if (!plan) fail(400, 'Plano indisponível.');
     const lineId = ctx.session ? (cachedLine(ctx.session.subject)?.id ?? null) : null;
-    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, device: deviceOf(ctx.req) }, coupon: b.coupon, ref: b.ref });
+    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx) }, coupon: b.coupon, ref: b.ref });
     return { ref: order.ref, amountCents: order.amount_cents, publicKey: mpConfig().publicKey };
   },
 
@@ -418,6 +420,12 @@ export const portalRoutes = {
     const order = orderByRef(b.ref) || fail(404, 'Pedido não encontrado.');
     if (['fulfilled', 'test_fulfilled'].includes(order.status)) return { id: order.mp_payment_id, status: 'approved', status_detail: 'already' };
     const plan = one('SELECT * FROM sale_plans WHERE id=?', order.plan_id);
+    // O CPF só aparece aqui, no cartão: confere o cupom de uso único antes de cobrar.
+    const cardCpf = b.payer?.identification?.number;
+    if (cpfKey(cardCpf)) {
+      if (couponByCode(order.coupon_code)?.once && usedOnce({ cpf: cardCpf })) fail(400, 'Este CPF já usou um cupom de 50%. Ele vale uma única vez por pessoa.');
+      run('UPDATE checkout_orders SET cpf_key=? WHERE id=?', cpfKey(cardCpf), order.id);
+    }
     // Compra nova no cartão => vira ASSINATURA: o cartão fica salvo no Mercado Pago e
     // renova sozinho. O acesso é liberado NA HORA (quando a assinatura é autorizada).
     // Cupom "só no primeiro mês" é cobrado UMA vez: se virasse assinatura, o desconto
@@ -448,7 +456,7 @@ export const portalRoutes = {
     const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(b.planId));
     if (!plan) fail(400, 'Plano indisponível.');
     const lineId = ctx.session ? (cachedLine(ctx.session.subject)?.id ?? null) : null;
-    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, device: deviceOf(ctx.req) }, coupon: b.coupon, ref: b.ref });
+    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx) }, coupon: b.coupon, ref: b.ref });
     const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
     try {
       // Segue o seletor do painel NA HORA: Asaas gera QR Asaas, Mercado Pago gera QR MP.
@@ -474,7 +482,7 @@ export const portalRoutes = {
     // Limite REAL de teste: por IP (rede /64 no IPv6), por e-mail e por WhatsApp.
     // A vaga é reservada antes de criar o teste, então cliques repetidos e várias
     // abas/navegadores ao mesmo tempo não passam.
-    const resv = reserveFreeTrial({ ipKey, email: b.email, whatsapp: b.whatsapp });
+    const resv = reserveFreeTrial({ ipKey, email: b.email, whatsapp: b.whatsapp, deviceId: ensureDevice(ctx) });
     if (resv.reason) {
       audit({ actorType: 'customer', actorName: String(b.email || '').slice(0, 60), action: 'free_trial.blocked', ok: false, detail: `repetido por ${resv.reason} (${ipKey})`, ip: ctx.ip });
       // Mesmo dispositivo/conexão: mostra os dados do teste que ele já tem.
@@ -485,11 +493,12 @@ export const portalRoutes = {
       }
       fail(409, resv.reason === 'ip'
         ? 'O teste grátis já foi usado nesta conexão. Para continuar assistindo, é só escolher um plano. 😊'
+        : resv.reason === 'device' ? 'O teste grátis já foi usado neste aparelho. Para continuar assistindo, é só escolher um plano. 😊'
         : 'Este e-mail ou WhatsApp já usou o teste grátis. Para continuar assistindo, é só escolher um plano. 😊');
     }
     let done;
     try {
-      const order = createOrder({ type: 'new', plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, device: deviceOf(ctx.req) }, ref: b.ref });
+      const order = createOrder({ type: 'new', plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx) }, ref: b.ref });
       done = await fulfillFreeTrial(order, ipKey, resv.id);
     } catch (e) { releaseFreeTrial(resv.id); throw e; }
     const pub = orderPublic(done);
@@ -591,6 +600,49 @@ export const portalRoutes = {
     if (!o || o.type !== 'renew' || !o.pix_code) fail(404, 'Renovação não encontrada ou expirada.');
     const paid = ['fulfilled', 'test_fulfilled'].includes(o.status);
     return { planName: o.plan_name, amountCents: o.amount_cents, copiaCola: o.pix_code, qrBase64: o.pix_qr || '', paid };
+  },
+
+  // ---------- Página /renovar/?o=TOKEN (botões dos e-mails): Pix ou cartão, sem login ----------
+  'GET /renew-offer': (ctx) => {
+    const o = offerBy(ctx.query.o) || fail(404, 'Este link não existe mais. Entre no portal do cliente para renovar.');
+    const l = cachedLine(o.line_id);
+    if (!l || l.trash) fail(404, 'Não encontramos este acesso. Você pode assinar de novo pelo site.');
+    const p = contact(l.id); const { promos, normal } = planOptions(o);
+    return {
+      username: l.username, expDate: l.expDate || null, expired: Boolean(l.expDate && Date.parse(l.expDate) < Date.now()),
+      hadPromo: o.codes !== '[]', promoUsed: Boolean(o.used_at), promoUntil: promos.length ? o.expires_at : null,
+      promos, plans: normal, currentPlanId: p.plan_id || null, method: payMethod(l.id),
+      pix: pixReady(), card: mpConfig().configured && Boolean(mpConfig().publicKey), needCpf: pixGateway() === 'asaas' && String(p.cpf || '').replace(/\D/g, '').length !== 11,
+    };
+  },
+  'POST /renew-offer/order': async (ctx) => {
+    const b = ctx.body || {};
+    const o = offerBy(b.o) || fail(404, 'Este link não existe mais.');
+    const l = cachedLine(o.line_id);
+    if (!l || l.trash) fail(404, 'Não encontramos este acesso. Fale com o suporte.');
+    const plan = one('SELECT * FROM sale_plans WHERE id=? AND active=1 AND is_test=0 AND price_cents>0', Number(b.planId)) || fail(400, 'Plano indisponível.');
+    const p = contact(l.id); const cpf = String(b.cpf || p.cpf || '').replace(/\D/g, '');
+    const deviceId = ensureDevice(ctx);
+    const coupon = b.coupon ? String(b.coupon).toUpperCase() : '';
+    const payer = { name: p.name || l.username, email: p.email, whatsapp: p.phone || l.whatsapp, cpf, device: deviceOf(ctx.req), deviceId };
+    if (b.method === 'card') {
+      if (!mpConfig().configured) fail(503, 'O pagamento no cartão não está disponível agora.');
+      const order = createOrder({ type: 'renew', lineId: l.id, plan, payer, coupon, offer: o });
+      return { ref: order.ref, amountCents: order.amount_cents, publicKey: mpConfig().publicKey, email: p.email || '' };
+    }
+    if (!pixReady()) fail(503, 'O Pix não está disponível agora.');
+    // Voltou à página: devolve o mesmo Pix (criado há menos de 20 h) em vez de gerar outro.
+    const old = one("SELECT * FROM checkout_orders WHERE offer_token=? AND plan_id=? AND COALESCE(coupon_code,'')=? AND status='pending' AND pix_code != '' AND created_at > ? ORDER BY id DESC LIMIT 1",
+      o.token, plan.id, coupon, new Date(Date.now() - 20 * 3600_000).toISOString());
+    if (old && (!coupon || checkCoupon(coupon, { plan, ...p, lineId: l.id, offer: o, device: deviceId }).ok)) return { ref: old.ref, amountCents: old.amount_cents, qrBase64: old.pix_qr || '', qrCode: old.pix_code };
+    const order = createOrder({ type: 'renew', lineId: l.id, plan, payer, coupon, offer: o });
+    const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
+    try {
+      const pix = await createPixForOrder({ ...order, plan_name: `Renovação ${plan.name}` }, { name: payer.name, email: p.email, cpf, whatsapp: payer.whatsapp }, baseUrl);
+      run('UPDATE checkout_orders SET gateway=?, mp_payment_id=?, mp_status=?, pix_code=?, pix_qr=?, updated_at=? WHERE id=?', pix.gateway, String(pix.paymentId), pix.status, pix.copiaCola || '', pix.qrBase64 || '', nowIso(), order.id);
+      if (cpf.length === 11) run('UPDATE profiles SET cpf=? WHERE line_id=?', cpf, l.id);
+      return { ref: order.ref, amountCents: order.amount_cents, qrBase64: pix.qrBase64, qrCode: pix.copiaCola };
+    } catch (e) { fail(e.status || 502, e.needCpf ? e.message : `Não foi possível gerar o Pix: ${e.message}`); }
   },
 
   // Renovação automática no cartão: status da assinatura do cliente.

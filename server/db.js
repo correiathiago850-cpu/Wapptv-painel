@@ -201,11 +201,25 @@ try { db.exec('ALTER TABLE subscriptions ADD COLUMN charges_seen INTEGER NOT NUL
 try { db.exec('ALTER TABLE subscriptions ADD COLUMN periods_granted INTEGER NOT NULL DEFAULT 0'); } catch { /* já existe */ }
 // Pix de renovação reaproveitado por ciclo (para o copia-e-cola dos e-mails).
 // Cupons: plano em que vale, validade por cliente (dias) e "só na primeira compra".
-for (const c of ["scope TEXT NOT NULL DEFAULT ''", 'valid_days INTEGER NOT NULL DEFAULT 0', 'first_only INTEGER NOT NULL DEFAULT 0']) {
+for (const c of ["scope TEXT NOT NULL DEFAULT ''", 'valid_days INTEGER NOT NULL DEFAULT 0', 'first_only INTEGER NOT NULL DEFAULT 0',
+  // bonus_days: dias extras · renew_only: só pelo botão do e-mail de renovação · once: 1 vez na vida por pessoa
+  'bonus_days INTEGER NOT NULL DEFAULT 0', 'renew_only INTEGER NOT NULL DEFAULT 0', 'once INTEGER NOT NULL DEFAULT 0']) {
   try { db.exec(`ALTER TABLE coupons ADD COLUMN ${c}`); } catch { /* já existe */ }
 }
 db.exec(`CREATE TABLE IF NOT EXISTS coupon_grants (
   code TEXT NOT NULL, email_key TEXT NOT NULL, granted_at TEXT NOT NULL, expires_at TEXT NOT NULL, PRIMARY KEY(code, email_key))`);
+// Link pessoal de renovação (com ou sem promoção), sempre ligado ao ACESSO do cliente.
+db.exec(`CREATE TABLE IF NOT EXISTS offers (
+  token TEXT PRIMARY KEY, line_id INTEGER NOT NULL, stage TEXT NOT NULL, codes TEXT NOT NULL DEFAULT '[]',
+  expires_at TEXT, created_at TEXT NOT NULL, used_at TEXT, order_ref TEXT);
+CREATE INDEX IF NOT EXISTS idx_offers_line ON offers(line_id);
+CREATE TABLE IF NOT EXISTS coupon_uses (
+  order_ref TEXT PRIMARY KEY, code TEXT NOT NULL, once INTEGER NOT NULL DEFAULT 0, email_key TEXT, phone_key TEXT,
+  cpf_key TEXT, device_id TEXT, line_id INTEGER, used_at TEXT NOT NULL)`);
+for (const c of ['bonus_days INTEGER NOT NULL DEFAULT 0', 'offer_token TEXT', 'device_id TEXT', 'cpf_key TEXT']) {
+  try { db.exec(`ALTER TABLE checkout_orders ADD COLUMN ${c}`); } catch { /* já existe */ }
+}
+try { db.exec('ALTER TABLE free_trials ADD COLUMN device_id TEXT'); } catch { /* já existe */ }
 // Aparelho usado na compra/teste (botão certo da loja no e-mail).
 try { db.exec("ALTER TABLE checkout_orders ADD COLUMN device TEXT NOT NULL DEFAULT ''"); } catch { /* já existe */ }
 // Cliente (teste ou ativo) que entrou no portal do colaborador com o acesso do app.

@@ -4,7 +4,9 @@
 //  - TESTE GRÁTIS — enviada assim que o teste é criado (com usuário e senha).
 import { h, icon, spinner, errorBox, toast } from '../ui.js';
 import { get, put, post } from '../api.js';
+import { mailCard, saveButton } from './email-parts.js';
 
+export { editor };
 // Editor reutilizável (assunto + texto + ligar/desligar + enviar teste).
 function editor({ cfg, title, intro, switchLabel, savePath, testPath, savedMsg }) {
   const enabled = h('input', { type: 'checkbox' }); enabled.checked = cfg.enabled !== false;
@@ -45,15 +47,8 @@ function editor({ cfg, title, intro, switchLabel, savePath, testPath, savedMsg }
     h('div', {}, testBtn));
 }
 
-export async function renderCompraMessages() {
-  const wrap = h('div', { class: 'view' });
-  wrap.replaceChildren(spinner());
-
-  let compra, teste;
-  try { [compra, teste] = await Promise.all([get('/compra-message'), get('/trial-welcome')]); }
-  catch (e) { wrap.replaceChildren(errorBox(e.message)); return wrap; }
-
-  const legend = h('div', { class: 'panel panel-pad', style: 'font-size:.9rem;line-height:1.7' },
+export function legendPanel() {
+  return h('div', { class: 'panel panel-pad', style: 'font-size:.9rem;line-height:1.7' },
     h('b', {}, 'Como escrever o texto:'),
     h('ul', { style: 'margin:8px 0 0;padding-left:18px' },
       h('li', {}, h('code', {}, '{nome}'), ' — nome do cliente'),
@@ -63,23 +58,22 @@ export async function renderCompraMessages() {
       h('li', {}, h('code', {}, '{botao_portal}'), ' — botão "Portal do Cliente" (linha sozinha)'),
       h('li', {}, h('code', {}, '{botao_app}'), ' — botão "Baixar na Play Store" (linha sozinha)'),
       h('li', {}, 'Comece a linha com ', h('code', {}, '# '), ' para virar título; use ', h('code', {}, '**texto**'), ' para negrito.')));
+}
 
-  wrap.replaceChildren(
-    h('div', { class: 'view-head' }, h('h1', {}, 'Mensagens de compra e de teste'),
-      h('p', { class: 'muted' }, 'E-mails enviados automaticamente na hora: quando o cliente compra e quando ele cria um teste grátis.')),
+export async function renderCompraMessages() {
+  const wrap = h('div', { class: 'view' }, spinner());
+  let compra; let auto; let coupons; let inv;
+  try { [compra, auto, coupons, inv] = await Promise.all([get('/compra-message'), get('/automessages'), get('/coupons').then((r) => r.items), get('/invite-message')]); } catch (e) { wrap.replaceChildren(errorBox(e.message)); return wrap; }
+  const up = auto.stages.find((s) => s.key === 'upsell7');
+  const upCard = mailCard({ key: 'upsell7', title: 'Oferta de 3 meses ou 1 ano', hint: 'Sai 7 dias depois de o cliente assinar o plano mensal. Uma vez por acesso. Cada promoção vira uma caixa com preço e botão.', enabled: up.enabled, subject: up.subject, message: up.message, coupons, slots: up.couponSlots, chosen: up.coupons });
+  const invCard = mailCard({ key: 'referral_invite', title: 'Indique e ganhe dinheiro', hint: 'Sai 24 horas depois do teste ou da ativação, uma vez por pessoa. Variáveis: {nome} · {usuario} · {minimo} · {maximo}.', enabled: inv.enabled, subject: inv.subject, message: inv.message, rows: 9 });
+  upCard.node.append(h('div', { class: 'btn-row' }, saveButton(() => put('/automessages', { stages: { upsell7: { ...upCard.value(), channels: ['email'] } } }))));
+  invCard.node.append(h('div', { class: 'btn-row' }, saveButton(() => put('/invite-message', invCard.value()))));
+  wrap.replaceChildren(h('div', { class: 'form-grid' },
+    h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'E-mails de compra e indicação'), h('p', { class: 'muted' }, 'Na ordem em que o cliente recebe.'))),
     editor({
-      cfg: teste, title: 'Teste grátis — enviada na hora em que o teste é criado',
-      intro: 'Vale para todo teste grátis criado pelo site. Se o plano de teste tiver um texto próprio no editor de Planos, o texto do plano tem prioridade.',
-      switchLabel: 'Enviar e-mail quando o teste grátis for criado',
-      savePath: '/trial-welcome', testPath: '/trial-welcome/test', savedMsg: 'Mensagem do teste grátis salva!',
-    }),
-    editor({
-      cfg: compra, title: 'Compra — enviada quando o cliente paga',
-      intro: 'Texto padrão para todos os planos pagos. Cada plano pode ter o seu próprio texto no editor de Planos.',
-      switchLabel: 'Enviar e-mail de compra automaticamente',
-      savePath: '/compra-message', testPath: '/compra-message/test', savedMsg: 'Mensagem de compra salva!',
-    }),
-    legend,
-  );
+      cfg: compra, title: 'Compra confirmada', intro: 'Sai na hora em que o cliente paga. Cada plano pode ter o seu próprio texto no editor de Planos.',
+      switchLabel: 'Enviar este e-mail', savePath: '/compra-message', testPath: '/compra-message/test', savedMsg: 'Mensagem de compra salva!',
+    }), legendPanel(), invCard.node, upCard.node));
   return wrap;
 }

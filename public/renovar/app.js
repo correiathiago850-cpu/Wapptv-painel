@@ -1,0 +1,124 @@
+// Página de renovação aberta pelos botões dos e-mails.
+//   ?o=TOKEN  link pessoal: escolhe o plano/promoção e paga no Pix ou no cartão
+//   ?ref=REF  links antigos: só mostra o Pix daquele pedido
+const card = document.getElementById('card');
+const q = new URLSearchParams(location.search);
+const brl = (c) => `R$ ${(c / 100).toFixed(2).replace('.', ',')}`;
+const day = (iso) => new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Fortaleza' });
+function el(tag, props = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) { if (k === 'onclick') n.onclick = v; else if (v != null) n.setAttribute(k, v); }
+  n.append(...kids.flat().filter((x) => x != null && x !== false)); return n;
+}
+const HEAD = { 'content-type': 'application/json', 'x-requested-with': 'fetch' };
+async function api(path, body) {
+  const r = await fetch(`/api/portal${path}`, body ? { method: 'POST', headers: HEAD, body: JSON.stringify(body) } : { headers: HEAD, cache: 'no-store' });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || 'Não foi possível concluir. Tente de novo.');
+  return d;
+}
+const error = (m) => card.replaceChildren(el('p', { class: 'err' }, m), el('p', { class: 'note' }, el('a', { href: '/area-cliente/', style: 'color:#4ade80' }, 'Abrir o portal do cliente')));
+const done = (name) => { stopPoll(); card.replaceChildren(el('div', { class: 'ok' }, el('div', { class: 'big' }, '✅'), el('h1', {}, 'Renovação confirmada!'), el('p', { class: 'sub' }, `Seu plano ${name || ''} já está ativo. Bom proveito! 📺`))); };
+
+let timer = null; const stopPoll = () => { clearInterval(timer); timer = null; };
+function poll(ref) {
+  stopPoll();
+  timer = setInterval(async () => {
+    try {
+      const d = await api(`/checkout/order/${encodeURIComponent(ref)}?t=${Date.now()}`);
+      if (d.paid) done(d.planName);
+      else if (d.needsSupport) { stopPoll(); error('Seu pagamento foi confirmado, mas a renovação precisa do suporte. Fale com a gente que resolvemos rapidinho.'); }
+    } catch { /* tenta de novo */ }
+  }, 3000);
+}
+function copyBtn(code) {
+  const b = el('button', { type: 'button' }, 'Copiar código Pix');
+  b.onclick = async () => {
+    try { await navigator.clipboard.writeText(code); } catch {
+      const t = el('textarea', { style: 'position:fixed;opacity:0' }); t.value = code; document.body.append(t); t.select(); document.execCommand('copy'); t.remove();
+    }
+    b.textContent = '✅ Código copiado!'; b.className = 'copied';
+    setTimeout(() => { b.textContent = 'Copiar código Pix'; b.className = ''; }, 2500);
+  };
+  return b;
+}
+function showPix(d, back) {
+  const qr = d.qrBase64 ? el('div', { class: 'qr' }, el('img', { alt: 'QR Code Pix', src: `data:image/png;base64,${d.qrBase64}` }), el('p', {}, 'Ou escaneie o QR Code no app do seu banco')) : null;
+  card.replaceChildren(...[el('h1', {}, 'Pague com Pix'), el('p', { class: 'sub' }, `Valor: ${brl(d.amountCents)}`), qr, copyBtn(d.qrCode),
+    el('p', { class: 'note' }, 'Abra o app do seu banco, escolha Pix > Copia e cola e confirme. Esta tela avisa quando o pagamento cair.'),
+    back ? el('button', { class: 'link', type: 'button', onclick: () => { stopPoll(); back(); } }, '‹ Mudar plano ou forma de pagamento') : null].filter(Boolean));
+  if (d.ref) poll(d.ref);
+}
+
+// Formulário seguro do Mercado Pago: os dados do cartão não passam pelo nosso servidor.
+const loadSdk = () => (window.MercadoPago ? Promise.resolve() : new Promise((ok, no) => { const s = el('script', { src: 'https://sdk.mercadopago.com/js/v2' }); s.onload = ok; s.onerror = no; document.head.append(s); }));
+async function showCard(d, back) {
+  const msg = el('p', { class: 'note' }, 'Carregando o formulário seguro…');
+  card.replaceChildren(el('h1', {}, 'Pague no cartão'), el('p', { class: 'sub' }, `Valor: ${brl(d.amountCents)}`), el('div', { id: 'cardBrick' }), msg,
+    el('button', { class: 'link', type: 'button', onclick: back }, '‹ Mudar plano ou pagar com Pix'));
+  const say = (t, bad) => { msg.className = bad ? 'err' : 'note'; msg.textContent = t; };
+  try {
+    await loadSdk();
+    const mp = new window.MercadoPago(d.publicKey, { locale: 'pt-BR' });
+    await mp.bricks().create('cardPayment', 'cardBrick', {
+      initialization: { amount: Math.max(0.5, d.amountCents / 100), ...(d.email ? { payer: { email: d.email } } : {}) },
+      callbacks: {
+        onReady: () => say(''),
+        onSubmit: async (form) => {
+          say('Processando o pagamento…');
+          try {
+            const r = await api('/checkout/card', { ref: d.ref, ...form });
+            if (r.status === 'approved') { say('Pagamento aprovado. Renovando seu acesso…'); poll(d.ref); return; }
+            if (r.status === 'in_process' || r.status === 'pending') { say('Pagamento em análise. Esta tela avisa quando for aprovado.'); poll(d.ref); return; }
+            say('O banco recusou. Se o cartão estava bloqueado, desbloqueie e tente de novo, use outro cartão ou volte e pague com Pix.', true);
+          } catch (e) { say(e.message, true); }
+        },
+        onError: () => say('Confira os dados do cartão e tente de novo.', true),
+      },
+    });
+  } catch { say('Não foi possível abrir o cartão. Volte e pague com Pix.', true); }
+}
+
+function choose(d) {
+  let method = ['card', 'pix'].includes(q.get('m')) ? q.get('m') : d.method;
+  if (!d.card) method = 'pix'; if (!d.pix) method = 'card';
+  const all = [...d.promos, ...d.plans];
+  const want = q.get('p');
+  let sel = all.find((o) => String(o.planId) === want) || d.promos[0] || all.find((o) => o.planId === d.currentPlanId) || all[0];
+  if (!sel) { error('Nenhum plano disponível agora.'); return; }
+  const cpf = el('input', { class: 'cpf', inputmode: 'numeric', placeholder: 'CPF (para gerar o Pix)' });
+  const err = el('p', { class: 'err hidden' });
+  const go = el('button', { type: 'button' });
+  const view = () => {
+    const opt = (o) => el('button', { type: 'button', class: `opt${o.coupon ? ' promo' : ''}${o === sel ? ' on' : ''}`, onclick: () => { sel = o; view(); } },
+      o.benefit ? el('span', { class: 'tag' }, o.benefit.toUpperCase()) : null, el('b', {}, o.title), o.oldCents ? el('s', {}, brl(o.oldCents)) : null, el('span', { class: 'p' }, brl(o.cents)));
+    go.textContent = method === 'card' ? `Pagar ${brl(sel.cents)} no cartão` : `Pagar ${brl(sel.cents)} com Pix`;
+    const pay = (k, t) => el('button', { type: 'button', class: `pay${method === k ? ' on' : ''}`, onclick: () => { method = k; view(); } }, t);
+    card.replaceChildren(...[
+      el('h1', {}, 'Renove sua Wapp TV'),
+      el('p', { class: 'sub' }, `Acesso: ${d.username}${d.expDate ? ` · ${d.expired ? 'venceu' : 'vence'} em ${day(d.expDate)}` : ''}`),
+      d.promos.length ? el('p', { class: 'warn' }, `Promoção só sua, válida até ${day(d.promoUntil)}.`) : d.hadPromo ? el('p', { class: 'warn' }, d.promoUsed ? 'Você já usou esta promoção. Os preços abaixo são os normais.' : 'O prazo desta promoção terminou. Os preços abaixo são os normais.') : null,
+      ...d.promos.map(opt), d.promos.length && d.plans.length ? el('p', { class: 'note' }, 'Outros planos, sem promoção:') : null, ...d.plans.map(opt),
+      d.pix && d.card ? el('div', { class: 'pays' }, pay('pix', 'Pix'), pay('card', '💳 Cartão')) : null,
+      method === 'pix' && d.needCpf ? cpf : null, err, go].filter(Boolean));
+  };
+  go.onclick = async () => {
+    err.className = 'err hidden'; go.disabled = true; const old = go.textContent; go.textContent = 'Aguarde…';
+    try {
+      const r = await api('/renew-offer/order', { o: q.get('o'), planId: sel.planId, coupon: sel.coupon || undefined, method, cpf: cpf.value.trim() || undefined });
+      if (method === 'card') await showCard(r, () => { stopPoll(); view(); }); else showPix(r, view);
+    } catch (e) { err.className = 'err'; err.textContent = e.message; go.textContent = old; }
+    go.disabled = false;
+  };
+  view();
+}
+
+(async () => {
+  try {
+    if (q.get('o')) choose(await api(`/renew-offer?o=${encodeURIComponent(q.get('o'))}`));
+    else if (q.get('ref')) {
+      const d = await api(`/renew-pix?ref=${encodeURIComponent(q.get('ref'))}`);
+      if (d.paid) done(d.planName); else showPix({ ref: q.get('ref'), amountCents: d.amountCents, qrBase64: d.qrBase64, qrCode: d.copiaCola });
+    } else error('Link inválido.');
+  } catch (e) { error(e.message); }
+})();

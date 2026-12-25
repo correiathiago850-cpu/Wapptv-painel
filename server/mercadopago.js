@@ -103,7 +103,7 @@ export async function createSubscription({ reason, amountCents, frequencyDays, p
     auto_recurring: auto,
     ...(cardToken ? { card_token_id: cardToken, status: 'authorized' } : { back_url: backUrl, status: 'pending' }),
   };
-  const r = await mpFetch('/preapproval', { method: 'POST', body, idempotencyKey: `sub:${externalRef}` });
+  const r = await mpFetch('/preapproval', { method: 'POST', body, idempotencyKey: `sub:${externalRef}:${cardToken || ''}` });
   return { id: r.id, status: r.status, initPoint: r.init_point, nextPaymentDate: r.next_payment_date, raw: r };
 }
 
@@ -152,7 +152,8 @@ export async function createCardPayment({ amountCents, description, ref }, card)
       ...(card.payer?.identification?.number ? { identification: { type: card.payer.identification.type || 'CPF', number: String(card.payer.identification.number).replace(/\D/g, '') } } : {}),
     },
   };
-  const r = await mpFetch('/v1/payments', { method: 'POST', body, idempotencyKey: ref });
+  // A chave inclui o token do cartão: nova tentativa (cartão desbloqueado ou outro) é cobrança nova.
+  const r = await mpFetch('/v1/payments', { method: 'POST', body, idempotencyKey: `${ref}:${card.token}` });
   return { id: r.id, status: r.status, statusDetail: r.status_detail, raw: r };
 }
 

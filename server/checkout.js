@@ -4,7 +4,7 @@
 // SEGURANÇA DE CRÉDITOS: o fornecedor não tem "modo teste". Então, quando o
 // Mercado Pago está em modo TESTE, a liberação é SIMULADA (não cria linha de
 // verdade, não gasta crédito). Só no modo PRODUÇÃO a conta é criada na API.
-import { one, run, db, appSettings } from './db.js';
+import { one, run, db, appSettings, audit } from './db.js';
 import { api } from './supplier.js';
 import { normalizeLine, syncLines, cachedLines, absorbLine } from './lines.js';
 import { sendActionEmail, emailLinks } from './email.js';
@@ -13,7 +13,7 @@ import { seal, open } from './crypto-box.js';
 import { mpConfig, createPixPayment } from './mercadopago.js';
 import { pauseCardForPixCycle } from './subscriptions-pix.js';
 import { createPixForOrder, pixReady } from './pix.js';
-import { checkCoupon, isRestricted, emailKey } from './coupons.js';
+import { checkCoupon, isRestricted, emailKey, phoneKey, cpfKey, markCouponUsed } from './coupons.js';
 import { recordReferralCommission } from './referrals.js';
 import { wa, log, nowIso, fail } from './util.js';
 import { randomBytes } from 'node:crypto';
@@ -44,12 +44,12 @@ function durationBody(days) {
 }
 
 // Preço final de um plano com cupom e/ou indicação aplicados (validação central).
-export function priceFor(plan, { coupon, ref, email } = {}) {
-  let price = plan.price_cents;
+export function priceFor(plan, { coupon, ref, ...who } = {}) {
+  let price = plan.price_cents; let bonusDays = 0;
   let couponCode = null; let refCode = null;
   if (coupon) {
-    const r = checkCoupon(coupon, { plan, email });
-    if (r.ok) { price = Math.max(0, price - r.discount); couponCode = r.coupon.code; }
+    const r = checkCoupon(coupon, { plan, ...who });
+    if (r.ok) { bonusDays = r.bonusDays; price = Math.max(0, price - r.discount); couponCode = r.coupon.code; }
     // Cupom com regra (plano, prazo, 1ª compra): avisa em vez de cobrar o preço cheio calado.
     else if (isRestricted(r.coupon)) fail(400, r.message);
   }
@@ -60,20 +60,20 @@ export function priceFor(plan, { coupon, ref, email } = {}) {
       price = Math.max(0, price - Math.round((price * pct) / 100)); refCode = String(ref).toUpperCase();
     }
   }
-  return { amountCents: price, couponCode, refCode };
+  return { amountCents: price, couponCode, refCode, bonusDays };
 }
 
 // Cria o pedido (fica "pending" até o pagamento confirmar).
-export function createOrder({ type = 'new', lineId = null, plan, payer = {}, coupon, ref }) {
-  const { amountCents, couponCode, refCode } = priceFor(plan, { coupon, ref, email: payer.email });
+export function createOrder({ type = 'new', lineId = null, plan, payer = {}, coupon, ref, offer }) {
+  const { amountCents, couponCode, refCode, bonusDays } = priceFor(plan, { coupon, ref, lineId, offer, email: payer.email, phone: payer.whatsapp, cpf: payer.cpf, device: payer.deviceId });
   const refToken = newRef();
   const r = run(
     `INSERT INTO checkout_orders(ref, type, line_id, plan_id, plan_name, amount_cents, days, screens,
-      payer_name, payer_email, payer_whatsapp, coupon_code, ref_code, status, mode, device, created_at, updated_at)
-     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending', ?, ?, ?, ?)`,
+      payer_name, payer_email, payer_whatsapp, coupon_code, ref_code, status, mode, device, bonus_days, offer_token, device_id, cpf_key, created_at, updated_at)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)`,
     refToken, type, lineId, plan.id, plan.name, amountCents, plan.days, plan.screens || 1,
     (payer.name || '').slice(0, 120) || null, (payer.email || '').slice(0, 160) || null, (payer.whatsapp || '').slice(0, 40) || null,
-    couponCode, refCode, mpConfig().mode || 'test', payer.device || '', nowIso(), nowIso());
+    couponCode, refCode, mpConfig().mode || 'test', payer.device || '', bonusDays, offer?.token || null, payer.deviceId || '', cpfKey(payer.cpf), nowIso(), nowIso());
   return one('SELECT * FROM checkout_orders WHERE id=?', Number(r.lastInsertRowid));
 }
 
@@ -127,6 +127,23 @@ function setOrder(id, fields) {
   run(`UPDATE checkout_orders SET ${keys.map((k) => `${k}=?`).join(', ')}, updated_at=? WHERE id=?`, ...keys.map((k) => fields[k]), nowIso(), id);
 }
 
+// Renova no fornecedor, que só aceita "15 dias" ou MESES inteiros. Bônus de meses vai junto
+// (3 + 1 = 4 meses); o de 15 dias é um segundo pedido, repetido se falhar.
+async function extendWithBonus(order, days, bonus) {
+  const path = `/lines/v2/extend/${order.line_id}`;
+  const whole = bonus % 30 === 0;
+  await api('PATCH', path, { body: durationBody(days + (whole ? bonus : 0)) });
+  if (whole) return;
+  const give = async (attempt) => {
+    try { await api('PATCH', path, { body: durationBody(bonus) }); syncLines({ force: true }).catch(() => {}); } catch (e) {
+      log('Bônus de dias falhou', order.ref, 'tentativa=', attempt, e.message);
+      if (attempt < 4) setTimeout(() => give(attempt + 1), attempt * 60_000).unref();
+      else audit({ actorType: 'system', actorName: 'Sistema', action: 'renew.bonus_failed', line: { id: order.line_id }, ok: false, detail: `Adicione ${bonus} dias à mão (pedido ${order.ref})` });
+    }
+  };
+  await give(1);
+}
+
 // Registra a indicação quando o indicado compra. A RECOMPENSA agora é em DINHEIRO
 // (programa "Indique e Ganhe"): nasce uma comissão PENDENTE, validada depois pelo
 // admin. Mantemos também a linha em `referrals` para o histórico/ranking existente,
@@ -167,11 +184,12 @@ export async function fulfillOrder(order, payment) {
   }
   const plan = one('SELECT * FROM sale_plans WHERE id=?', order.plan_id);
   const testMode = (order.mode || mpConfig().mode) === 'test';
+  try { markCouponUsed(order); } catch (e) { log('Uso do cupom não registrado:', order.ref, e.message); }
 
   // Renovação de cliente existente.
   if (order.type === 'renew' && order.line_id) {
     if (!testMode) {
-      try { await api('PATCH', `/lines/v2/extend/${order.line_id}`, { body: durationBody(plan.days) }); }
+      try { await extendWithBonus(order, plan.days, order.bonus_days || 0); }
       catch (e) { setOrder(order.id, { status: 'error', result: seal(JSON.stringify({ note: `Pagamento aprovado, mas a renovação falhou: ${e.message}` })) }); return orderByRef(order.ref); }
       syncLines({ force: true }).catch(() => {}); // em 2º plano: nao bloqueia a liberacao
     }
@@ -185,13 +203,14 @@ export async function fulfillOrder(order, payment) {
     let newExp = null;
     if (plan?.days) {
       const cur = rline?.expDate && Date.parse(rline.expDate) > Date.now() ? Date.parse(rline.expDate) : Date.now();
-      newExp = new Date(cur + plan.days * 86400000).toISOString();
+      newExp = new Date(cur + (plan.days + (order.bonus_days || 0)) * 86400000).toISOString();
     }
     // e-mail de renovação confirmada — mostra o plano e o NOVO vencimento.
-    if (rline) sendActionEmail('renewed', rline, { email: order.payer_email, planDays: plan?.days, planName: plan?.name, expDate: newExp }).catch(() => {});
+    if (rline) sendActionEmail('renewed', rline, { email: order.payer_email, planDays: plan?.days, planName: plan?.name, expDate: newExp, bonusDays: order.bonus_days || 0 }).catch(() => {});
     // Coordenação: se o cliente tem cartão ativo no MP e pagou este ciclo por Pix,
     // pausa o cartão para o MP não cobrar de novo (retoma antes do próximo vencimento).
-    if (!testMode && mpMethod(payment) === 'pix') { try { pauseCardForPixCycle(order.line_id); } catch { /* best-effort */ } }
+    // Vale também para cartão avulso: senão a assinatura antiga cobraria o mesmo período.
+    if (!testMode) { try { pauseCardForPixCycle(order.line_id, newExp, order.plan_id); } catch { /* best-effort */ } }
     return orderByRef(order.ref);
   }
 
@@ -305,22 +324,11 @@ export function freeTrialConfig() {
     windowDays: Math.max(0, Number(s.free_trial_window_days ?? 30)), // 0 = permanente (nunca reseta)
   };
 }
-// E-mail normalizado: minúsculas; no Gmail ignora pontos e o "+apelido"
-// (joao.silva+1@gmail.com é a MESMA caixa de joaosilva@gmail.com).
-// WhatsApp normalizado: só os últimos 8 dígitos + DDD (ignora +55, 0, 9º dígito).
-export function phoneKey(phone) {
-  let d = String(phone || '').replace(/\D/g, '');
-  if (d.startsWith('55') && d.length >= 12) d = d.slice(2);
-  d = d.replace(/^0+/, '');
-  if (d.length < 10) return '';
-  return `${d.slice(0, 2)}${d.slice(-8)}`;
-}
-
 const sinceIso = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
 // Teste GRÁTIS: este visitante já atingiu o limite no período configurado?
 // Confere o IP (rede /64 no IPv6), o e-mail e o WhatsApp — qualquer um repetido bloqueia.
 // Devolve o motivo ('ip' | 'email' | 'phone') ou null se pode liberar.
-export function freeTrialBlockReason({ ipKey, email, whatsapp }) {
+export function freeTrialBlockReason({ ipKey, email, whatsapp, deviceId }) {
   const { maxPerIp, windowDays } = freeTrialConfig();
   const win = windowDays > 0 ? ' AND created_at >= ?' : '';
   const extra = windowDays > 0 ? [sinceIso(windowDays)] : [];
@@ -328,6 +336,7 @@ export function freeTrialBlockReason({ ipKey, email, whatsapp }) {
   if (ipKey && count('ip', ipKey) >= maxPerIp) return 'ip';
   if (count('email_key', emailKey(email)) >= 1) return 'email';
   if (count('phone_key', phoneKey(whatsapp)) >= 1) return 'phone';
+  if (count('device_id', deviceId) >= 1) return 'device';
   return null;
 }
 export const freeTrialBlocked = (ipKey) => freeTrialBlockReason({ ipKey }) !== null;
@@ -335,13 +344,13 @@ export const freeTrialBlocked = (ipKey) => freeTrialBlockReason({ ipKey }) !== n
 // Reserva a vaga ANTES de chamar o fornecedor (numa transação): assim dois cliques
 // ou várias abas ao mesmo tempo não criam vários testes. Devolve o id da reserva ou
 // o motivo do bloqueio.
-export function reserveFreeTrial({ ipKey, email, whatsapp }) {
+export function reserveFreeTrial({ ipKey, email, whatsapp, deviceId }) {
   db.exec('BEGIN IMMEDIATE');
   try {
-    const reason = freeTrialBlockReason({ ipKey, email, whatsapp });
+    const reason = freeTrialBlockReason({ ipKey, email, whatsapp, deviceId });
     if (reason) { db.exec('ROLLBACK'); return { reason }; }
-    const r = run('INSERT INTO free_trials(ip, email, whatsapp, username, order_ref, created_at, email_key, phone_key) VALUES(?,?,?,?,?,?,?,?)',
-      String(ipKey || ''), String(email || ''), String(whatsapp || ''), '', '', nowIso(), emailKey(email) || null, phoneKey(whatsapp) || null);
+    const r = run('INSERT INTO free_trials(ip, email, whatsapp, username, order_ref, created_at, email_key, phone_key, device_id) VALUES(?,?,?,?,?,?,?,?,?)',
+      String(ipKey || ''), String(email || ''), String(whatsapp || ''), '', '', nowIso(), emailKey(email) || null, phoneKey(whatsapp) || null, deviceId || null);
     db.exec('COMMIT');
     return { id: Number(r.lastInsertRowid) };
   } catch (e) { try { db.exec('ROLLBACK'); } catch { /* já desfeito */ } throw e; }

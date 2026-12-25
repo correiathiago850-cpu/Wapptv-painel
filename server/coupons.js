@@ -4,7 +4,11 @@
 //               'plan:ID' -> só aquele plano
 //   valid_days: 0 = usa a validade geral; N = cada cliente tem N dias, contados do dia
 //               em que RECEBEU o cupom por e-mail (tabela coupon_grants). Só ele usa.
+//   renew_only: 1 = só renova o acesso de quem recebeu o e-mail (tabela offers)
+//   once:       1 = uma vez na vida por pessoa. Os cupons de 50% dividem este limite.
+//   bonus_days: dias extras somados ao plano
 //   first_only: 1 = só na primeira compra; no cartão não vira assinatura com desconto.
+import { createHash, randomBytes } from 'node:crypto';
 import { one, run, all } from './db.js';
 import { nowIso } from './util.js';
 
@@ -17,7 +21,67 @@ export function emailKey(email) {
   return `${user}@${domain}`;
 }
 export const couponByCode = (code) => one('SELECT * FROM coupons WHERE UPPER(code)=?', String(code || '').trim().toUpperCase());
-export const isRestricted = (c) => Boolean(c && (c.scope || c.valid_days > 0 || c.first_only));
+export const isRestricted = (c) => Boolean(c && (c.scope || c.valid_days > 0 || c.first_only || c.renew_only || c.once));
+// WhatsApp normalizado: DDD + últimos 8 dígitos (ignora +55, 0 e o 9º dígito).
+export function phoneKey(phone) {
+  let d = String(phone || '').replace(/\D/g, '');
+  if (d.startsWith('55') && d.length >= 12) d = d.slice(2);
+  d = d.replace(/^0+/, '');
+  return d.length < 10 ? '' : `${d.slice(0, 2)}${d.slice(-8)}`;
+}
+export function cpfKey(cpf) {
+  const d = String(cpf || '').replace(/\D/g, '');
+  return d.length === 11 ? createHash('sha256').update(`wapptv-cpf:${d}`).digest('hex') : '';
+}
+
+// ---------- Identificação do aparelho (cookie do navegador, 2 anos) ----------
+const DEV = 'wdev';
+export const deviceId = (req) => /(?:^|;\s*)wdev=([a-f0-9]{32})/.exec(String(req?.headers?.cookie || ''))?.[1] || '';
+/** Lê o aparelho; na primeira visita cria a marca. */
+export function ensureDevice(ctx) {
+  const cur = ctx.wdev || deviceId(ctx.req);
+  if (cur) return cur;
+  const id = ctx.wdev = randomBytes(16).toString('hex');
+  ctx.setCookie(`${DEV}=${id}; Path=/api/portal; HttpOnly; SameSite=Lax; Max-Age=63072000${ctx.secure ? '; Secure' : ''}`);
+  return id;
+}
+
+/** Esta pessoa já usou um cupom de "uma vez na vida"? Compara e-mail, WhatsApp, CPF, aparelho e acesso. */
+export function usedOnce({ email, phone, cpf, device, lineId } = {}) {
+  const tests = [['email_key', emailKey(email)], ['phone_key', phoneKey(phone)], ['cpf_key', cpfKey(cpf)], ['device_id', device || ''], ['line_id', Number(lineId) || '']].filter(([, v]) => v);
+  return tests.some(([col, v]) => one(`SELECT 1 AS x FROM coupon_uses WHERE once=1 AND ${col}=?`, v));
+}
+/** Pagamento confirmado: conta o uso, marca a pessoa e fecha a oferta. Repetir não conta de novo. */
+export function markCouponUsed(order) {
+  if (order.offer_token && order.coupon_code) run('UPDATE offers SET used_at=?, order_ref=? WHERE token=? AND used_at IS NULL', nowIso(), order.ref, order.offer_token);
+  if (!order.coupon_code) return;
+  const c = couponByCode(order.coupon_code);
+  const p = order.line_id ? one('SELECT email, phone, cpf FROM profiles WHERE line_id=?', order.line_id) || {} : {};
+  const r = run('INSERT OR IGNORE INTO coupon_uses(order_ref, code, once, email_key, phone_key, cpf_key, device_id, line_id, used_at) VALUES(?,?,?,?,?,?,?,?,?)',
+    order.ref, order.coupon_code, c?.once ? 1 : 0, emailKey(order.payer_email || p.email), phoneKey(order.payer_whatsapp || p.phone), order.cpf_key || cpfKey(p.cpf), order.device_id || '', order.line_id || null, nowIso());
+  if (r.changes && c) run('UPDATE coupons SET used_count=used_count+1 WHERE id=?', c.id);
+}
+
+/** Preço e dias extras do cupom neste plano. */
+export function applyCoupon(c, plan) {
+  const price = plan.price_cents; const months = Math.max(1, Math.round(plan.days / 30.4));
+  let cents = price;
+  if (c.type === 'percent') cents = price - Math.round((price * c.value) / 100);
+  else if (c.type === 'amount') cents = price - c.value;
+  // "months": paga só N meses do plano (ex.: 10 dos 12). Arredonda para baixo, em dezenas de centavos.
+  else if (c.type === 'months' && c.value < months) cents = Math.floor((price * c.value) / months / 10) * 10;
+  return { cents: Math.max(0, cents), bonusDays: c.bonus_days || 0, months };
+}
+const monthsTxt = (n) => (n === 1 ? '1 mês' : `${n} meses`);
+/** Vantagem em palavras: "50% de desconto", "15 dias de bônus", "1 mês grátis", "2 meses grátis". */
+export function benefitText(c, plan) {
+  if (c.type === 'percent' && c.value) return `${c.value}% de desconto`;
+  if (c.type === 'amount' && c.value) return `R$ ${(c.value / 100).toFixed(2).replace('.', ',')} de desconto`;
+  if (c.type === 'months') return `${monthsTxt(Math.max(1, Math.round((plan?.days || 365) / 30.4) - c.value))} grátis`;
+  if (c.bonus_days) return c.bonus_days % 30 === 0 ? `${monthsTxt(c.bonus_days / 30)} grátis` : `${c.bonus_days} dias de bônus`;
+  return 'uma condição especial';
+}
+export const planFor = (c) => all('SELECT * FROM sale_plans WHERE active=1 AND is_test=0 AND price_cents>0 ORDER BY sort, id').find((p) => inScope(c.scope, p)) || null;
 
 const ymdBr = (t) => new Date(t).toLocaleDateString('sv-SE', { timeZone: 'America/Fortaleza' });
 /** Libera o cupom para um e-mail e devolve até quando vale (fim do dia, horário do Brasil). */
@@ -43,17 +107,19 @@ export function paidOrders(email) {
 function inScope(scope, plan) {
   if (!scope) return true;
   if (!plan) return false;
-  if (scope === 'days:30') return !plan.is_test && plan.days >= 28 && plan.days <= 31;
+  const d = /^days:(30|90|180|365)$/.exec(scope);
+  if (d) return !plan.is_test && Math.abs(plan.days - Number(d[1])) <= (d[1] === '30' ? 2 : 6);
   return scope === `plan:${plan.id}`;
 }
 function scopeText(scope) {
-  if (scope === 'days:30') return 'no plano mensal';
+  const d = { 'days:30': 'no plano mensal', 'days:90': 'no plano de 3 meses', 'days:180': 'no plano de 6 meses', 'days:365': 'no plano anual' }[scope];
+  if (d) return d;
   const p = one('SELECT name FROM sale_plans WHERE id=?', Number(String(scope).slice(5)));
   return p ? `no plano ${p.name}` : 'em outro plano';
 }
 
 /** Confere tudo. Devolve { ok, coupon, discount } ou { ok:false, message }. */
-export function checkCoupon(code, { plan, email, priceCents } = {}) {
+export function checkCoupon(code, { plan, email, priceCents, phone, cpf, device, lineId, offer } = {}) {
   const no = (message, coupon) => ({ ok: false, message, coupon });
   if (!String(code || '').trim()) return no('Informe o cupom.');
   const c = couponByCode(code);
@@ -61,16 +127,23 @@ export function checkCoupon(code, { plan, email, priceCents } = {}) {
   if (c.expires_at && Date.parse(`${c.expires_at}T23:59:59-03:00`) < Date.now()) return no('Cupom expirado.', c);
   if (c.max_uses > 0 && c.used_count >= c.max_uses) return no('Cupom esgotado.', c);
   if (!inScope(c.scope, plan)) return no(`Este cupom só vale ${scopeText(c.scope)}.`, c);
-  if ((c.valid_days > 0 || c.first_only) && !emailKey(email)) return no('Preencha primeiro o e-mail em que você recebeu o cupom.', c);
-  if (c.valid_days > 0) {
+  if (c.renew_only) {
+    // Vale só para renovar o acesso de quem recebeu: a oferta é procurada pela linha.
+    const has = (o) => o && Number(o.line_id) === Number(lineId) && !o.used_at && Date.parse(o.expires_at || 0) > Date.now() && JSON.parse(o.codes).includes(c.code);
+    const found = lineId && (has(offer) || all('SELECT * FROM offers WHERE line_id=? AND used_at IS NULL', Number(lineId)).some(has));
+    if (!found) return no('Este cupom é pessoal e só vale para renovar pelo botão do e-mail que você recebeu, dentro do prazo.', c);
+  }
+  if (c.once && usedOnce({ email, phone, cpf, device, lineId })) return no('Você já usou um cupom de 50%. Ele vale uma única vez por pessoa.', c);
+  if (!c.renew_only && (c.valid_days > 0 || c.first_only) && !emailKey(email)) return no('Preencha primeiro o e-mail em que você recebeu o cupom.', c);
+  if (c.valid_days > 0 && !c.renew_only) {
     const g = grantOf(c.code, email);
     if (!g) return no('Este cupom é pessoal. Use o mesmo e-mail em que você o recebeu.', c);
     if (Date.parse(g.expires_at) < Date.now()) return no('Seu cupom venceu.', c);
   }
   if (c.first_only && paidOrders(email).length) return no('Este cupom vale só para a primeira compra.', c);
-  const price = plan ? plan.price_cents : Math.max(0, Number(priceCents) || 0);
-  const discount = c.type === 'percent' ? Math.round((price * c.value) / 100) : Math.min(c.value, price);
-  return { ok: true, coupon: c, discount };
+  const base = plan || { price_cents: Math.max(0, Number(priceCents) || 0), days: 30 };
+  const a = applyCoupon(c, base);
+  return { ok: true, coupon: c, discount: base.price_cents - a.cents, bonusDays: a.bonusDays };
 }
 export const isFirstOnly = (code) => Boolean(code && couponByCode(code)?.first_only);
 

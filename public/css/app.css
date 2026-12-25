@@ -154,6 +154,8 @@ textarea.input { min-height: 96px; resize: vertical; }
 .seg button.on { background: var(--surface-2); color: var(--text); }
 .form-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; padding: 14px 16px; border-top: 1px solid var(--line); }
 .error-box { padding: 10px 12px; border-radius: var(--r-md); background: rgba(242, 112, 106, .12); color: #ffc3bf; border: 1px solid rgba(242, 112, 106, .35); }
+/* linha da visão geral dos e-mails */
+.mail-row { display: grid; gap: 6px; padding: 14px 0; border-top: 1px solid var(--line); }
 /* chave liga/desliga */
 .switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line); }
 .switch-row .hint { display: block; color: var(--muted); font-size: .85rem; }

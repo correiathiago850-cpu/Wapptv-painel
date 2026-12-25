@@ -18,7 +18,7 @@ import { testConnection as mpTestConnection, getPayment } from './mercadopago.js
 import { testConnection as asaasTestConnection } from './asaas.js';
 import { fulfillOrder, orderByRef } from './checkout.js';
 import { resolveClientIp, trialKey } from './client-ip.js';
-import { autoConfig, emailLinks, emailStatus, inviteConfig, sendInviteTest, catchupList, sendCatchup, sendTestEmail, welcomeConfig, trialWelcomeConfig, TRIAL_WELCOME_DEFAULT_MSG, TRIAL_WELCOME_DEFAULT_SUBJECT, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
+import { autoConfig, emailLinks, emailMap, sampleEmail, sendSample, inviteConfig, catchupList, sendCatchup, sendTestEmail, welcomeConfig, trialWelcomeConfig, TRIAL_WELCOME_DEFAULT_MSG, TRIAL_WELCOME_DEFAULT_SUBJECT, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
 import { refConfig, balance as refBalance, verifyCommission, verifyClientCommissions, verifyOwnerCommissions, adminSetCommission, adminAdjustByCode, markPayoutPaid, rejectPayout } from './referrals.js';
 
 // ---------- Visões ----------
@@ -171,21 +171,27 @@ function planInput(b) {
 // ---------- Cupons de desconto ----------
 function couponView(r) {
   return { id: r.id, code: r.code, type: r.type, value: r.value, active: !!r.active, maxUses: r.max_uses, usedCount: r.used_count, expiresAt: r.expires_at || null,
+    bonusDays: r.bonus_days || 0, renewOnly: !!r.renew_only, once: !!r.once,
     scope: r.scope || '', validDays: r.valid_days || 0, firstOnly: !!r.first_only };
 }
 function couponInput(b) {
   const code = (str(b.code, 40, 'Código') || '').toUpperCase().replace(/\s+/g, '');
   if (!code) fail(400, 'Informe o código do cupom.');
-  const type = b.type === 'amount' ? 'amount' : 'percent';
-  const value = type === 'percent' ? intIn(b.value, 1, 100, 'Percentual') : intIn(b.value, 1, 100000000, 'Valor');
+  const type = ['amount', 'months', 'bonus'].includes(b.type) ? b.type : 'percent';
+  const value = type === 'bonus' ? 0 : type === 'percent' ? intIn(b.value, 1, 100, 'Percentual') : type === 'months' ? intIn(b.value, 1, 11, 'Meses pagos') : intIn(b.value, 1, 100000000, 'Valor');
+  const bonus = Number(b.bonusDays) || 0;
+  if (![0, 15, 30, 60, 90].includes(bonus)) fail(400, 'Dias de bônus: use 0, 15, 30, 60 ou 90.');
+  if (type === 'bonus' && !bonus) fail(400, 'Escolha quantos dias de bônus o cupom dá.');
+  if (bonus && !b.renewOnly) fail(400, 'Cupom com dias de bônus só funciona na renovação. Marque "Só para renovar pelo e-mail".');
   return {
     code, type, value,
     active: b.active === false ? 0 : 1,
     max_uses: intIn(b.maxUses ?? 0, 0, 1000000, 'Limite de usos'),
     expires_at: b.expiresAt ? String(b.expiresAt).slice(0, 10) : null,
-    scope: /^(days:30|plan:\d+)$/.test(String(b.scope || '')) ? b.scope : '',
+    scope: /^(days:(30|90|180|365)|plan:\d+)$/.test(String(b.scope || '')) ? b.scope : '',
     valid_days: intIn(b.validDays ?? 0, 0, 365, 'Dias por cliente'),
     first_only: b.firstOnly ? 1 : 0,
+    bonus_days: bonus, renew_only: b.renewOnly ? 1 : 0, once: b.once ? 1 : 0,
   };
 }
 
@@ -420,8 +426,8 @@ export const adminRoutes = {
   'POST /coupons': (ctx) => {
     const c = couponInput(ctx.body);
     if (one('SELECT id FROM coupons WHERE UPPER(code) = ?', c.code)) fail(400, 'Já existe um cupom com esse código.');
-    const r = run('INSERT INTO coupons(code, type, value, active, max_uses, used_count, expires_at, scope, valid_days, first_only, created_at) VALUES(?,?,?,?,?,0,?,?,?,?,?)',
-      c.code, c.type, c.value, c.active, c.max_uses, c.expires_at, c.scope, c.valid_days, c.first_only, nowIso());
+    const r = run('INSERT INTO coupons(code, type, value, active, max_uses, used_count, expires_at, scope, valid_days, first_only, bonus_days, renew_only, once, created_at) VALUES(?,?,?,?,?,0,?,?,?,?,?,?,?,?)',
+      c.code, c.type, c.value, c.active, c.max_uses, c.expires_at, c.scope, c.valid_days, c.first_only, c.bonus_days, c.renew_only, c.once, nowIso());
     return { coupon: couponView(one('SELECT * FROM coupons WHERE id = ?', r.lastInsertRowid)) };
   },
   'PUT /coupons/:id': (ctx) => {
@@ -430,8 +436,8 @@ export const adminRoutes = {
     const c = couponInput(ctx.body);
     const clash = one('SELECT id FROM coupons WHERE UPPER(code) = ? AND id <> ?', c.code, id);
     if (clash) fail(400, 'Já existe um cupom com esse código.');
-    run('UPDATE coupons SET code=?, type=?, value=?, active=?, max_uses=?, expires_at=?, scope=?, valid_days=?, first_only=? WHERE id=?',
-      c.code, c.type, c.value, c.active, c.max_uses, c.expires_at, c.scope, c.valid_days, c.first_only, id);
+    run('UPDATE coupons SET code=?, type=?, value=?, active=?, max_uses=?, expires_at=?, scope=?, valid_days=?, first_only=?, bonus_days=?, renew_only=?, once=? WHERE id=?',
+      c.code, c.type, c.value, c.active, c.max_uses, c.expires_at, c.scope, c.valid_days, c.first_only, c.bonus_days, c.renew_only, c.once, id);
     return { coupon: couponView(one('SELECT * FROM coupons WHERE id = ?', id)) };
   },
   'DELETE /coupons/:id': (ctx) => { run('DELETE FROM coupons WHERE id = ?', Number(ctx.params.id)); return { ok: true }; },
@@ -532,18 +538,19 @@ export const adminRoutes = {
         channels: Array.isArray(inc.channels) ? inc.channels.filter((c) => c === 'email' || c === 'whatsapp') : s.channels,
         subject: typeof inc.subject === 'string' ? str(inc.subject, 160, 'Assunto') : s.subject,
         message: typeof inc.message === 'string' ? str(inc.message, 1000, 'Mensagem') : s.message,
+        ...(s.couponSlots ? { coupons: Array.isArray(inc.coupons) ? inc.coupons.map((c) => (str(c, 40, 'Cupom') || '').toUpperCase()).filter(Boolean).slice(0, 2) : s.coupons } : {}),
       };
     }
     const next = {
       ...rawPrev, // preserva o que não é desta tela (mensagens do teste, reconquista…)
       email_enabled: b.emailEnabled !== undefined ? Boolean(b.emailEnabled) : !!rawPrev.email_enabled,
-      senderWhatsapp: str(b.senderWhatsapp, 30, 'Número') || '',
-      senderEmail: str(b.senderEmail, 120, 'E-mail') || '',
-      senderName: str(b.senderName, 60, 'Nome do remetente') || 'Wapp TV',
-      sender_purchase: str(b.senderPurchase, 120, 'Remetente de compra') || 'contato@wapptv.tv',
-      sender_renewal: str(b.senderRenewal, 120, 'Remetente de renovação') || 'assinaturas@wapptv.tv',
-      support_email: str(b.supportEmail, 120, 'E-mail de suporte') || 'support@wapptv.tv',
-      play_store_url: str(b.playStoreUrl, 300, 'Link da Play Store') || '',
+      senderWhatsapp: b.senderWhatsapp === undefined ? (rawPrev.senderWhatsapp ?? '') : str(b.senderWhatsapp, 30, 'Número') || '',
+      senderEmail: b.senderEmail === undefined ? (rawPrev.senderEmail ?? '') : str(b.senderEmail, 120, 'E-mail') || '',
+      senderName: b.senderName === undefined ? (rawPrev.senderName ?? '') : str(b.senderName, 60, 'Nome do remetente') || 'Wapp TV',
+      sender_purchase: b.senderPurchase === undefined ? (rawPrev.sender_purchase ?? '') : str(b.senderPurchase, 120, 'Remetente de compra') || 'contato@wapptv.tv',
+      sender_renewal: b.senderRenewal === undefined ? (rawPrev.sender_renewal ?? '') : str(b.senderRenewal, 120, 'Remetente de renovação') || 'assinaturas@wapptv.tv',
+      support_email: b.supportEmail === undefined ? (rawPrev.support_email ?? '') : str(b.supportEmail, 120, 'E-mail de suporte') || 'support@wapptv.tv',
+      play_store_url: b.playStoreUrl === undefined ? (rawPrev.play_store_url ?? '') : str(b.playStoreUrl, 300, 'Link da Play Store') || '',
       throttlePerMinute: intIn(b.throttlePerMinute ?? cur.throttlePerMinute, 1, 300, 'Limite por minuto'),
       throttleSeconds: intIn(b.throttleSeconds ?? cur.throttleSeconds, 1, 120, 'Intervalo'),
       // Mensagem de COMPRA fica noutra aba; preservamos o que já estava salvo.
@@ -561,7 +568,15 @@ export const adminRoutes = {
   },
   // Links usados SÓ nos e-mails (independentes dos links do app).
   'GET /email-links': () => emailLinks(),
-  'GET /email-status': () => emailStatus(),
+  // Tela "Visão geral": mapa de todos os e-mails, prévia e envio de exemplo.
+  'GET /emails': () => emailMap(),
+  'GET /emails/sample': (ctx) => { const m = sampleEmail(String(ctx.query.key || '')); if (!m) fail(404, 'E-mail não encontrado.'); return { subject: m.subject, from: m.from, html: m.html }; },
+  'POST /emails/test': async (ctx) => {
+    const to = str(ctx.body?.to, 160, 'E-mail') || fail(400, 'Informe um e-mail para o teste.');
+    const r = await sendSample(String(ctx.body?.key || ''), to);
+    if (!r.ok) fail(400, r.reason || 'Não foi possível enviar (confira a chave do Resend, o remetente e se o domínio está verificado).');
+    return { ok: true };
+  },
   'PUT /email-links': (ctx) => {
     const b = ctx.body || {};
     const links = {};
@@ -627,7 +642,7 @@ export const adminRoutes = {
   // ---------- Mensagens para quem fez SÓ O TESTE grátis (reconquista) ----------
   'GET /trial-messages': () => {
     const cfg = trialConfig();
-    return { ...cfg, invite: inviteConfig(), catchup: catchupList().items.length, defaults: TRIAL_STAGES.map((s) => ({ key: s.key, label: s.label, subject: TRIAL_DEFAULT_SUBJECT[s.key], message: TRIAL_DEFAULT_MSG[s.key] })) };
+    return { ...cfg, catchup: catchupList().items.length, defaults: TRIAL_STAGES.map((s) => ({ key: s.key, label: s.label, subject: TRIAL_DEFAULT_SUBJECT[s.key], message: TRIAL_DEFAULT_MSG[s.key] })) };
   },
   'PUT /trial-messages': (ctx) => {
     const b = ctx.body || {};
@@ -638,11 +653,15 @@ export const adminRoutes = {
       const v = inStages[st.key] || {};
       stages[st.key] = { enabled: v.enabled !== false, subject: str(v.subject, 160, 'Assunto') || '', message: str(v.message, 2000, 'Mensagem') || '', coupon: (str(v.coupon, 40, 'Cupom') || '').toUpperCase() };
     }
-    const inv = b.invite || {};
-    const referral_invite = b.invite ? { enabled: inv.enabled !== false, subject: str(inv.subject, 160, 'Assunto') || '', message: str(inv.message, 2000, 'Mensagem') || '' } : prev.referral_invite;
-    setSetting('automsg', { ...prev, trial_enabled: b.enabled === true, trial_stages: stages, referral_invite });
+    setSetting('automsg', { ...prev, trial_enabled: b.enabled === true, trial_stages: stages });
     const cfg = trialConfig();
-    return { ...cfg, invite: inviteConfig(), catchup: catchupList().items.length, defaults: TRIAL_STAGES.map((s) => ({ key: s.key, label: s.label, subject: TRIAL_DEFAULT_SUBJECT[s.key], message: TRIAL_DEFAULT_MSG[s.key] })) };
+    return { ...cfg, catchup: catchupList().items.length, defaults: TRIAL_STAGES.map((s) => ({ key: s.key, label: s.label, subject: TRIAL_DEFAULT_SUBJECT[s.key], message: TRIAL_DEFAULT_MSG[s.key] })) };
+  },
+  'GET /invite-message': () => inviteConfig(),
+  'PUT /invite-message': (ctx) => {
+    const b = ctx.body || {}; const prev = getSetting('automsg', {}) || {};
+    setSetting('automsg', { ...prev, referral_invite: { enabled: b.enabled !== false, subject: str(b.subject, 160, 'Assunto') || '', message: str(b.message, 2000, 'Mensagem') || '' } });
+    return inviteConfig();
   },
   // Cupom do 7º dia para quem fez o teste há mais tempo (só quando o dono clicar).
   'POST /trial-messages/catchup': async (ctx) => {
@@ -653,7 +672,7 @@ export const adminRoutes = {
   },
   'POST /trial-messages/test': async (ctx) => {
     const to = str(ctx.body?.to, 160, 'E-mail') || fail(400, 'Informe um e-mail para o teste.');
-    const r = ctx.body?.stage === 'invite' ? await sendInviteTest(to) : await sendTrialTestEmail(to, str(ctx.body?.stage, 40) || 'trial_expired');
+    const r = await sendTrialTestEmail(to, str(ctx.body?.stage, 40) || 'trial_expired');
     if (!r.ok) fail(400, r.reason || 'Não foi possível enviar (confira a chave do Resend, o remetente e se o domínio está verificado).');
     return { ok: true, id: r.id };
   },

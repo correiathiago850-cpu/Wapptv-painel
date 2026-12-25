@@ -64,15 +64,24 @@ export async function cancelPixAuto(lineId) {
 // ---------- COORDENAÇÃO: cliente com cartão pagou por Pix ----------
 // Chamado quando uma renovação por Pix é confirmada (portal/e-mail). Se o cliente tem
 // assinatura de cartão ATIVA no MP, pausa para este ciclo e agenda a retomada.
-export function pauseCardForPixCycle(lineId) {
+export function pauseCardForPixCycle(lineId, newExp, planId) {
   try {
     const card = cardSubByLine(lineId);
     if (!card || card.status !== 'authorized') return;
     const line = lineById(lineId);
-    const exp = line?.expDate ? new Date(line.expDate).getTime() : 0;
+    // Mudou de plano (ex.: mensal no cartão -> 3 meses): a assinatura antiga é desligada.
+    if (planId && card.plan_id && Number(planId) !== Number(card.plan_id)) {
+      cancelSubscription(card.preapproval_id)
+        .then(() => { run("UPDATE subscriptions SET status='cancelled', updated_at=? WHERE id=?", nowIso(), card.id); log('Assinatura antiga desligada (mudou de plano)', 'linha=', lineId); })
+        .catch((e) => log('Falha ao desligar a assinatura antiga:', e.message));
+      return;
+    }
+    // Usa o vencimento NOVO: a lista de clientes ainda pode estar com o antigo, e aí o
+    // cartão voltaria a cobrar no mesmo dia.
+    const exp = Date.parse(newExp || line?.expDate || '') || 0;
     const reactivateAt = exp ? new Date(exp - 2 * DAY).toISOString() : null; // retoma ~2 dias antes do próximo vencimento
     pauseSubscription(card.preapproval_id)
-      .then(() => { run("UPDATE subscriptions SET status='paused', paused_reason='pix_paid', reactivate_at=?, updated_at=? WHERE id=?", reactivateAt, nowIso(), card.id);
+      .then(() => { run("UPDATE subscriptions SET status='paused', paused_reason='pix_paid', reactivate_at=?, fail_count=0, fallback_sent_at=NULL, updated_at=? WHERE id=?", reactivateAt, nowIso(), card.id);
         log('Cartão pausado (ciclo pago no Pix)', 'linha=', lineId, 'retomar=', reactivateAt); })
       .catch((e) => log('Falha ao pausar cartão após Pix:', e.message));
   } catch (e) { log('pauseCardForPixCycle erro:', e.message); }

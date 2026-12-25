@@ -172,7 +172,7 @@ async function serveStatic(req, res, path) {
     const lastModified = st.mtime.toUTCString();
     // A CSP do checkout PRECISA ir também no 304, senão a revalidação sobrescreve
     // a CSP guardada pela versão restrita e o SDK do Mercado Pago é bloqueado.
-    const csp = path.startsWith('/checkout') ? { 'Content-Security-Policy': CHECKOUT_CSP }
+    const csp = path.startsWith('/checkout') || path.startsWith('/renovar') ? { 'Content-Security-Policy': CHECKOUT_CSP }
       : (path === '/' || path === '/index.html') ? { 'Content-Security-Policy': LANDING_CSP } : {};
     // Revalidação barata: se o navegador já tem esta versão, responde 304.
     const inm = req.headers['if-none-match'];
@@ -294,9 +294,11 @@ ensureAdmin();
 restoreServerLinkIfMissing(); // se o banco perdeu o link do servidor, restaura do backup em disco
 // E-mails automáticos (régua): varre os clientes a cada 6h e envia os avisos por tempo.
 // Fica ocioso enquanto o envio estiver desligado ou sem chave do Resend.
-import('./email.js').then(({ runAutoEmails, runTrialEmails, runInviteEmails, setupCampaigns }) => {
-  try { setupCampaigns(); } catch (e) { log('Ajuste dos cupons falhou:', e.message); }
+import('./email.js').then(({ runAutoEmails, runTrialEmails, runInviteEmails, runUpsellEmails, setupCampaigns, setupReturnOffers }) => {
+  try { setupCampaigns(); setupReturnOffers(); } catch (e) { log('Ajuste dos cupons falhou:', e.message); }
   setTimeout(() => runInviteEmails().catch(() => {}), 240_000);
+  setTimeout(() => runUpsellEmails().catch(() => {}), 270_000);
+  setInterval(() => runUpsellEmails().catch(() => {}), 60 * 60 * 1000);
   setInterval(() => runInviteEmails().catch(() => {}), 30 * 60 * 1000);
   setTimeout(() => runAutoEmails().catch(() => {}), 90_000); // 1ª passada ~1,5min após subir
   setInterval(() => runAutoEmails().catch(() => {}), 6 * 60 * 60 * 1000);

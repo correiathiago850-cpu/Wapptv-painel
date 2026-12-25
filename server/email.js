@@ -5,7 +5,8 @@ import { getSetting, setSetting, run, one, all, appSettings, DEFAULT_SETTINGS } 
 import { open } from './crypto-box.js';
 import { log, nowIso, daysLeft, DAY } from './util.js';
 import { cachedLines } from './lines.js';
-import { couponByCode, grantCoupon, emailKey, paidOrders } from './coupons.js';
+import { couponByCode, grantCoupon, emailKey, paidOrders, usedOnce } from './coupons.js';
+import { createOffer, dropOffer, promoOption, payMethod, autoRenewOk, contact, endOfDayIn } from './offers.js';
 
 const RESEND_API = 'https://api.resend.com/emails';
 
@@ -51,8 +52,13 @@ export const AUTO_STAGES = [
   { key: 'renewed', label: 'Renovação confirmada', offset: null },
   { key: 'after3', label: '3 dias depois de vencer', offset: 3 },
   { key: 'after7', label: '7 dias depois de vencer', offset: 7 },
+  // Mesma data do after7, para quem JÁ usou um cupom de 50%.
+  { key: 'after7b', label: '7 dias depois de vencer (já usou os 50%)', offset: null },
   { key: 'after30', label: '30 dias depois de vencer', offset: 30 },
+  { key: 'upsell7', label: '7 dias depois de assinar o mensal', offset: null },
 ];
+// Cupons de cada e-mail (editáveis no painel).
+const STAGE_COUPONS = { after7: ['RETORNO50'], after7b: ['LEVE4'], after30: ['MAIS15'], upsell7: ['LEVE4', 'ANO10'] };
 export const AUTO_DEFAULT_MSG = {
   before7: 'Oi {nome}! Sua Wapp TV vence em 7 dias. Garanta já sua renovação e continue assistindo 📺',
   before3: '{nome}, faltam 3 dias para o seu plano vencer. Renove e não fique sem seus canais e filmes!',
@@ -60,8 +66,10 @@ export const AUTO_DEFAULT_MSG = {
   expired0: '{nome}, seu plano venceu hoje. Renove agora e volte a assistir na hora!',
   renewed: 'Renovação confirmada, {nome}! ✅ Seu acesso continua liberado. Obrigado por seguir com a gente 💚',
   after3: 'Sentimos sua falta, {nome}! Faz 3 dias que seu plano venceu. Volte com 1 clique 💚',
-  after7: '{nome}, última chamada! Renove e recupere seu acesso completo à Wapp TV.',
-  after30: 'Oi {nome}! Já faz um mês que seu plano venceu. Que tal voltar? É só renovar para assistir de novo aos seus canais, filmes e séries.',
+  after7: 'Oi {nome}! Faz 7 dias que seu plano venceu e queremos você de volta.\nRenove o plano mensal com {desconto} e pague só {preco}.\nVale até {validade}, uma única vez por cliente.',
+  after7b: 'Oi {nome}! Faz 7 dias que seu plano venceu. Que tal voltar com vantagem?\nRenove por 3 meses e ganhe {desconto}: você paga {preco} e assiste por 4 meses.\nVale até {validade}.',
+  after30: 'Oi {nome}! Já faz 30 dias que seu plano venceu. Vamos voltar a assistir?\nRenove o plano mensal por {preco} e ganhe {desconto}: são 45 dias de acesso.\nVale até {validade}.',
+  upsell7: 'Oi {nome}! Obrigado por assinar a Wapp TV.\nSeparamos duas vantagens só para você, válidas até {validade}.\nO tempo novo soma ao que você já tem: nada se perde.',
 };
 const DEFAULT_SUBJECT = {
   before7: 'Sua Wapp TV vence em 7 dias',
@@ -70,8 +78,10 @@ const DEFAULT_SUBJECT = {
   expired0: 'Seu plano venceu hoje',
   renewed: 'Renovação confirmada ✅',
   after3: 'Sentimos sua falta na Wapp TV',
-  after7: 'Última chamada para voltar à Wapp TV',
-  after30: 'Que tal voltar para a Wapp TV? 💚',
+  after7: 'Volte para a Wapp TV com {desconto} 💚',
+  after7b: 'Renove 3 meses e ganhe {desconto} 🎁',
+  after30: 'Volte e ganhe {desconto} na Wapp TV 🎁',
+  upsell7: 'Ganhe até 2 meses grátis na sua Wapp TV 🎁',
 };
 
 // Configuração completa da régua (lida pela API e pelo envio).
@@ -96,6 +106,8 @@ export function autoConfig() {
       channels: Array.isArray(savedStages[s.key]?.channels) ? savedStages[s.key].channels : ['email'],
       subject: typeof savedStages[s.key]?.subject === 'string' ? savedStages[s.key].subject : DEFAULT_SUBJECT[s.key],
       message: typeof savedStages[s.key]?.message === 'string' ? savedStages[s.key].message : AUTO_DEFAULT_MSG[s.key],
+      coupons: Array.isArray(savedStages[s.key]?.coupons) ? savedStages[s.key].coupons : (STAGE_COUPONS[s.key] || []),
+      couponSlots: (STAGE_COUPONS[s.key] || []).length,
     })),
   };
 }
@@ -271,14 +283,18 @@ function pixHtml(pix) {
 function storeLinks() {
   const app = getSetting('app', {}) || {}; const auto = getSetting('automsg', {}) || {};
   return {
-    android: auto.play_store_url || app.playstore_url || 'https://play.google.com/store/search?q=wapp%20tv&c=apps',
+    android: auto.play_store_url || app.playstore_url || '',
     ios: app.appstore_url || '',
   };
 }
 function storeButtons(device) {
   const s = storeLinks();
-  const play = () => btnOutline('Baixar na Play Store', s.android); const apple = () => btnOutline('Baixar na App Store', s.ios);
-  const small = (t, u) => `<p style="margin:0 0 14px;font-size:13px;color:#9fb0c9">${t} <a href="${esc(u)}" style="color:#4ade80">Baixe aqui</a></p>`;
+  // App ainda não publicado: o botão aparece, mas sem destino. Ganha link sozinho
+  // quando o endereço da loja for cadastrado no painel.
+  const soon = (t) => `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:6px 0 12px"><tr><td style="border-radius:999px;border:2px solid #3a4a68;padding:11px 26px;font-size:16px;font-weight:700;color:#9fb0c9">${t} · em breve</td></tr></table>`;
+  if (!s.android && !s.ios) return soon('Play Store') + soon('App Store');
+  const play = () => (s.android ? btnOutline('Baixar na Play Store', s.android) : soon('Play Store')); const apple = () => btnOutline('Baixar na App Store', s.ios);
+  const small = (t, u) => !u ? '' : `<p style="margin:0 0 14px;font-size:13px;color:#9fb0c9">${t} <a href="${esc(u)}" style="color:#4ade80">Baixe aqui</a></p>`;
   if (!s.ios) return play();
   if (device === 'ios') return apple() + small('Também usa Android?', s.android);
   if (device === 'android') return play() + small('Também usa iPhone?', s.ios);
@@ -288,10 +304,31 @@ const storeText = (t, device) => { const has = storeLinks().ios; return !has || 
 /** Aparelho usado no último teste/compra feito com este e-mail. */
 const deviceFor = (email) => one("SELECT device FROM checkout_orders WHERE LOWER(payer_email)=LOWER(?) AND device != '' ORDER BY id DESC LIMIT 1", String(email || ''))?.device || '';
 
-function renderTemplate({ title, message, creds, ctaLabel, ctaUrl, footerNote, pix, summary }) {
+const money = (c) => `R$ ${(Number(c || 0) / 100).toFixed(2).replace('.', ',')}`;
+// Botões de pagamento: primeiro a forma que o cliente costuma usar, depois a outra.
+function payButtons(url, method, { card = 'Renovar no cartão', pix = 'Renovar com Pix' } = {}) {
+  const u = (m) => `${url}&m=${m}`;
+  const note = (t) => `<p style="margin:12px 0 2px;font-size:15px;color:#cdd8ea">${t}</p>`;
+  return method === 'card'
+    ? btnHtml(`💳 ${card}`, u('card')) + note('Se preferir, pague com Pix:') + btnOutline(pix, u('pix'))
+    : btnHtml(pix, u('pix')) + note('<strong>Você também pode pagar no cartão!</strong>') + btnOutline(`💳 ${card}`, u('card'));
+}
+// Caixa de promoção bem destacada (preço antigo riscado, quando houver).
+function offerBox(o, until, button) {
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 18px"><tr>
+    <td style="background:#0c2a1b;border:2px solid #22c55e;border-radius:14px;padding:18px">
+      <div style="display:inline-block;background:#22c55e;color:#04140a;font-size:12px;font-weight:800;border-radius:999px;padding:4px 12px;margin-bottom:10px">${esc(o.benefit.toUpperCase())}</div>
+      <div style="font-size:20px;font-weight:800;color:#ffffff;line-height:1.3">${esc(o.title)}</div>
+      <div style="margin:8px 0 4px">${o.oldCents ? `<span style="font-size:17px;color:#9fb0c9;text-decoration:line-through">De ${money(o.oldCents)}</span><br>` : ''}<span style="font-size:28px;font-weight:800;color:#4ade80">${o.oldCents ? 'por ' : ''}${money(o.cents)}</span></div>
+      <div style="font-size:13px;color:#cdd8ea;margin-bottom:${button ? '10px' : '0'}">Cupom ${esc(o.coupon)} · válido até ${esc(until)}</div>
+      ${button || ''}
+    </td></tr></table>`;
+}
+
+function renderTemplate({ title, message, creds, ctaLabel, ctaUrl, footerNote, pix, summary, extra }) {
   const paras = String(message || '').split(/\n+/).filter(Boolean).map((x) => para(esc(x))).join('');
   const card = `<h1 style="margin:0 0 16px;font-size:22px;line-height:1.3;color:#e7edf7">${esc(title)}</h1>
-    ${paras}${credsHtml(creds)}${summaryHtml(summary)}${pixHtml(pix)}${btnHtml(ctaLabel, ctaUrl)}
+    ${paras}${credsHtml(creds)}${summaryHtml(summary)}${extra || ''}${pixHtml(pix)}${btnHtml(ctaLabel, ctaUrl)}
     ${footerNote ? `<p style="margin:16px 0 0;font-size:13px;color:#8294ad">${esc(footerNote)}</p>` : ''}`;
   return shell(card);
 }
@@ -400,41 +437,45 @@ export async function sendStageEmail(stageKey, ctx) {
     return sendEmail(ctx.email, fillVars(subject, ctx) || (ctx.isTrial ? TRIAL_WELCOME_DEFAULT_SUBJECT : WELCOME_DEFAULT_SUBJECT), html, emCfg.senderPurchase);
   }
 
-  const cfg = autoConfig();
-  const stage = cfg.stages.find((s) => s.key === stageKey);
-  if (!stage || !stage.enabled || !stage.channels.includes('email')) return { ok: false, skipped: true, reason: 'Etapa desligada para e-mail.' };
-  const full = {
-    ...ctx,
-    renewUrl: ctx.renewUrl || links.renew,
-    portalUrl: ctx.portalUrl || links.portal,
-  };
-  const isRenewed = stageKey === 'renewed';
-  const wantCta = !isRenewed && full.renewUrl;
-  // Nos lembretes de renovação, inclui o Pix copia-e-cola do plano do cliente
-  // (válido até o vencimento). Não entra na confirmação ('renewed').
-  let pix = null;
-  if (!isRenewed && ctx.line) {
-    try { const { ensureRenewalPix } = await import('./checkout.js'); pix = await ensureRenewalPix(ctx.line); } catch { /* sem Pix, e-mail segue normal */ }
+  const stage = autoConfig().stages.find((s) => s.key === stageKey);
+  if (!stage || !stage.enabled || !stage.channels.includes('email')) return { ok: false, skipped: true, reason: 'E-mail desligado.' };
+  if (stageKey === 'renewed') {
+    const m = stageMail(stage, ctx, null);
+    return sendEmail(ctx.email, m.subject, m.html, fromForStage(stageKey, emCfg));
   }
-  // Na confirmação de renovação, mostramos o plano do cliente no rodapé.
-  const footerNote = isRenewed
-    ? (full.planPhrase ? `Seu plano: ${full.planPhrase}` : (full.validade ? `Válido até ${full.validade}` : ''))
-    : (full.validade ? `Validade do seu plano: ${full.validade}` : '');
-  // Resumo (usuário/plano/vencimento) nos lembretes de renovação.
-  const summary = (!isRenewed && ctx.username)
-    ? { username: ctx.username, plano: (pix && pix.planName) || full.planPhrase || '', vencimento: ctx.validade || '' }
-    : null;
-  const html = renderTemplate({
-    title: stage.subject || stage.label,
-    message: fillVars(stage.message, full),
-    creds: null,
-    ctaLabel: wantCta ? 'Renovar agora' : null,
-    ctaUrl: wantCta ? full.renewUrl : null,
-    footerNote,
-    pix,
-    summary,
-  });
-  return sendEmail(ctx.email, fillVars(stage.subject, full) || stage.label, html, fromForStage(stageKey, emCfg));
+  if (!ctx.line) return { ok: false, skipped: true, reason: 'Acesso não encontrado.' };
+  // Link pessoal deste envio. Se o e-mail não sair, a oferta é apagada (o prazo não corre).
+  const offer = createOffer(ctx.line.id, stageKey, stage.coupons);
+  const m = stageMail(stage, ctx, { url: renewUrl(offer.token), method: payMethod(ctx.line.id), promos: JSON.parse(offer.codes).map(promoOption).filter(Boolean), until: offer.expires_at });
+  const r = await sendEmail(ctx.email, m.subject, m.html, fromForStage(stageKey, emCfg));
+  if (!r.ok) dropOffer(offer.token);
+  return r;
+}
+const renewUrl = (token) => `${new URL(emailLinks().portal).origin}/renovar/?o=${token}`;
+
+/** Monta assunto e corpo de um e-mail da régua (usado no envio e na prévia do painel). */
+function stageMail(stage, ctx, pay) {
+  const promos = pay?.promos || []; const first = promos[0]; const until = first ? fmtDay(pay.until) : '';
+  const full = { ...ctx, renewUrl: pay?.url || '', portalUrl: ctx.portalUrl || emailLinks().portal, validade: first ? until : ctx.validade };
+  const promoFill = (t) => (stage.couponSlots ? dropPromo(t, Boolean(first)) : String(t || '')).replace(/\{desconto\}/gi, first?.benefit || '').replace(/\{preco\}/gi, first ? money(first.cents) : '').replace(/\{cupom\}/gi, first?.coupon || '');
+  const subject = fillVars(promoFill(stage.subject || ''), full) || 'Renove sua Wapp TV';
+  let extra = '';
+  if (pay) {
+    if (promos.length > 1) {
+      extra = promos.map((o) => offerBox(o, until, btnHtml('Quero esta oferta', `${pay.url}&p=${o.planId}`))).join('')
+        + '<p style="margin:0 0 6px;font-size:14px;color:#cdd8ea">Pague no cartão ou no Pix: você escolhe na próxima tela.</p>';
+    } else extra = (first ? offerBox(first, until) : '') + payButtons(pay.url, pay.method);
+  }
+  const summary = pay && ctx.username ? { username: ctx.username, plano: ctx.planName || '', vencimento: ctx.validade || '' } : null;
+  return { subject, html: renderTemplate({
+    title: subject, message: fillVars(promoFill(stage.message), full), creds: null, summary, extra,
+    footerNote: pay ? '' : (full.planPhrase ? `Seu plano: ${full.planPhrase}` : (ctx.validade ? `Válido até ${ctx.validade}` : '')),
+  }) };
+}
+// Sem promoção ativa, tira as frases que falam dela.
+function dropPromo(text, has) {
+  if (has) return String(text || '');
+  return String(text || '').split('\n').map((l) => l.split(/(?<=[.!?])\s+/).filter((f) => !/\{(cupom|desconto|preco)\}|\{validade\}/i.test(f)).join(' ')).filter(Boolean).join('\n');
 }
 
 const fmtDate = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t).toLocaleDateString('pt-BR', { timeZone: 'America/Fortaleza' }) : ''; };
@@ -455,26 +496,36 @@ export async function sendActionEmail(stageKey, line, extra = {}) {
     const prof = profileEmail(line.id);
     const email = extra.email || prof.email;
     if (!email) return { ok: false, skipped: true };
+    const logKey = stageKey === 'welcome' && extra.isTrial ? 'trial_welcome' : stageKey;
     const ref = `${stageKey}:${line.expDate || extra.createdAt || ''}`;
-    if (alreadySent(line.id, stageKey, ref)) return { ok: false, skipped: true };
+    if (alreadySent(line.id, logKey, ref)) return { ok: false, skipped: true };
     // Frase do plano para o e-mail de compra: teste mostra o nome do plano (pago!),
     // pago mostra "3 meses — válido até DD/MM/AAAA". `extra.expDate` permite informar
     // o vencimento NOVO (ex.: renovação) antes do cache da linha atualizar.
     const venc = fmtDate(extra.expDate || line.expDate);
     let planPhrase = '';
     if (extra.isTrial) { planPhrase = extra.planName || 'Teste'; }
-    else { const lbl = planLabel(extra.planDays); planPhrase = lbl ? (venc ? `${lbl} — válido até ${venc}` : lbl) : (venc ? `válido até ${venc}` : ''); }
+    else { const b = Number(extra.bonusDays) || 0; const lbl = planLabel(extra.planDays) + (b ? ` + ${b % 30 === 0 ? planLabel(b) : `${b} dias`} grátis` : ''); planPhrase = lbl ? (venc ? `${lbl} — válido até ${venc}` : lbl) : (venc ? `válido até ${venc}` : ''); }
     const r = await sendStageEmail(stageKey, {
       name: prof.name || line.username, email, username: line.username,
       password: extra.password || '', validade: venc, daysLeft: daysLeft(line),
       planPhrase, welcomeMsg: extra.welcomeMsg, welcomeSubject: extra.welcomeSubject, line, isTrial: Boolean(extra.isTrial),
     });
-    if (r.ok) markSent(line.id, stageKey, ref);
+    if (r.ok) markSent(line.id, logKey, ref);
     return r;
   } catch (e) { log('sendActionEmail erro:', stageKey, e.message); return { ok: false, reason: e.message }; }
 }
 
-// Fallback do cartão: depois de 3 tentativas falhas na assinatura, manda o cliente
+function cardRefusedMail({ name, username, validade, url }) {
+  const subject = 'Seu cartão foi recusado: veja como renovar';
+  return { subject, html: renderTemplate({
+    title: 'Não conseguimos renovar no seu cartão',
+    message: `Oi ${name}! Tentamos renovar sua assinatura no cartão, mas o banco recusou.\nPode ser limite, cartão bloqueado ou vencido. Se você já desbloqueou, é só tentar de novo agora. Também dá para usar outro cartão ou o Pix.`,
+    summary: { username, plano: '', vencimento: validade },
+    extra: payButtons(url, 'card', { card: 'Tentar no cartão agora' }),
+  }) };
+}
+// Cartão recusado: depois de 3 tentativas falhas na assinatura, manda o cliente
 // renovar por Pix (mesmo tema escuro, com o botão de copiar). Uma vez por ciclo.
 export async function sendCardFallbackPix(line, extra = {}) {
   try {
@@ -483,19 +534,35 @@ export async function sendCardFallbackPix(line, extra = {}) {
     if (!email) return { ok: false, skipped: true };
     const ref = `card_fallback:${line.expDate || ''}`;
     if (alreadySent(line.id, 'card_fallback', ref)) return { ok: false, skipped: true };
-    let pix = null;
-    try { const m = await import('./checkout.js'); pix = await m.ensureRenewalPix(line); } catch { /* sem Pix, segue mesmo assim */ }
-    const venc = fmtDate(line.expDate);
-    const html = renderTemplate({
-      title: 'Não conseguimos renovar no seu cartão',
-      message: `Oi ${prof.name || line.username}! Tentamos renovar sua assinatura no cartão, mas não deu certo. Sem problema: renove agora pelo Pix abaixo e continue assistindo.`,
-      summary: { username: line.username, plano: (pix && pix.planName) || '', vencimento: venc },
-      pix,
-    });
-    const r = await sendEmail(email, 'Renove sua Wapp TV com Pix', html, emailConfig().senderRenewal);
+    const offer = createOffer(line.id, 'card_fallback');
+    const m = cardRefusedMail({ name: prof.name || line.username, username: line.username, validade: fmtDate(line.expDate), url: renewUrl(offer.token) });
+    const r = await sendEmail(email, m.subject, m.html, emailConfig().senderRenewal);
     if (r.ok) markSent(line.id, 'card_fallback', ref);
     return r;
   } catch (e) { log('sendCardFallbackPix erro:', e.message); return { ok: false, reason: e.message }; }
+}
+
+const planNameOf = (id) => (id ? one('SELECT name FROM sale_plans WHERE id=?', id)?.name || '' : '');
+
+// 7 dias depois de assinar o MENSAL: oferta de 3 meses + 1 e de 1 ano pagando 10 (uma vez por acesso).
+let upsellRunning = false;
+export async function runUpsellEmails() {
+  const st = autoConfig().stages.find((s) => s.key === 'upsell7');
+  if (upsellRunning || !emailConfig().enabled || !st.enabled || !st.channels.includes('email')) return;
+  upsellRunning = true; let sent = 0;
+  try {
+    const ago = (d) => new Date(Date.now() - d * DAY).toISOString();
+    const rows = all(`SELECT o.*, p.name AS pname FROM checkout_orders o JOIN sale_plans p ON p.id=o.plan_id
+      WHERE o.type='new' AND o.status='fulfilled' AND o.amount_cents>0 AND p.is_test=0 AND p.days BETWEEN 28 AND 31 AND o.line_id IS NOT NULL AND o.updated_at BETWEEN ? AND ?`, ago(9), ago(7));
+    for (const o of rows) {
+      const l = cachedLines().find((x) => x.id === Number(o.line_id));
+      if (!l || l.trash || !o.payer_email || alreadySent(l.id, 'upsell7', 'once')) continue;
+      if (one("SELECT 1 AS x FROM checkout_orders WHERE line_id=? AND type='renew' AND status='fulfilled' AND days>31", l.id)) continue; // já foi para um plano maior
+      const r = await sendStageEmail('upsell7', { name: o.payer_name || l.username, email: o.payer_email, username: l.username, daysLeft: daysLeft(l), validade: fmtDate(l.expDate), planName: o.pname, line: l });
+      if (r.ok) { markSent(l.id, 'upsell7', 'once'); sent++; }
+    }
+  } catch (e) { log('runUpsellEmails erro:', e.message); }
+  finally { upsellRunning = false; if (sent) log('Ofertas de 7 dias enviadas:', sent); }
 }
 
 // Varredura periódica: envia os e-mails por TEMPO (antes/depois de vencer), uma vez por ciclo.
@@ -510,13 +577,21 @@ export async function runAutoEmails() {
     for (const l of cachedLines().filter((x) => !x.trash && !x.isTrial)) {
       const dl = daysLeft(l);
       if (dl == null) continue;
-      for (const s of timeStages) {
-        if (dl !== -s.offset) continue;
+      // Cobrança automática em dia: não pede para pagar antes (o cartão renova sozinho).
+      const auto = dl > -3 && autoRenewOk(l.id);
+      for (let s of timeStages) {
+        if (dl !== -s.offset || auto) continue;
         const prof = contactOf(l);
         if (!prof.email) continue;
+        const c = contact(l.id);
+        // 7 dias: quem já usou os 50% recebe a oferta de 3 meses + 1.
+        if (s.key === 'after7' && usedOnce({ email: prof.email, phone: c.phone || l.whatsapp, cpf: c.cpf, lineId: l.id })) {
+          s = autoConfig().stages.find((x) => x.key === 'after7b');
+          if (!s.enabled || !s.channels.includes('email')) continue;
+        }
         const ref = `${s.key}:${l.expDate || ''}`;
         if (alreadySent(l.id, s.key, ref)) continue;
-        const r = await sendStageEmail(s.key, { name: prof.name || l.username, email: prof.email, username: l.username, daysLeft: dl, validade: fmtDate(l.expDate), line: l });
+        const r = await sendStageEmail(s.key, { name: prof.name || l.username, email: prof.email, username: l.username, daysLeft: dl, validade: fmtDate(l.expDate), planName: planNameOf(c.plan_id), line: l });
         if (r.ok) { markSent(l.id, s.key, ref); sent++; }
       }
     }
@@ -567,25 +642,66 @@ export function trialConfig() {
   };
 }
 
-// Resumo para o painel: quais e-mails estão ligados e quando saiu o último de cada.
-export function emailStatus() {
+// ---------- Mapa de TODOS os e-mails automáticos (tela "Visão geral" do painel) ----------
+export function emailMap() {
   const since = new Date(Date.now() - 30 * DAY).toISOString();
-  const auto = autoConfig(); const trial = trialConfig();
-  const row = (key, label, on) => {
+  const auto = autoConfig(); const trial = trialConfig(); const ref = appSettings().referral_program_enabled !== false;
+  const T = (k) => trial.stages.find((s) => s.key === k); const A = (k) => auto.stages.find((s) => s.key === k);
+  const row = (key, label, when, on, coupons = [], page = '') => {
     const r = one('SELECT MAX(sent_at) AS last, SUM(sent_at >= ?) AS n FROM email_log WHERE stage = ?', since, key) || {};
-    return { key, label, on, last: r.last || null, count30: r.n || 0 };
+    return { key, label, when, on, page, last: r.last || null, count30: r.n || 0,
+      coupons: coupons.filter(Boolean).map((c) => ({ code: c, ok: Boolean(couponByCode(c)?.active) })) };
   };
+  const t = (k, label, when) => row(k, label, when, trial.enabled && T(k).enabled, [T(k).coupon], 'mensagens-teste');
+  const a = (k, label, when) => row(k, label, when, A(k).enabled && A(k).channels.includes('email'), A(k).coupons, k === 'upsell7' ? 'mensagens-compra' : 'mensagens-automaticas');
   return {
     sending: emailConfig().enabled, hasKey: auto.hasResendKey,
-    items: [
-      row('welcome', welcomeConfig().enabled === trialWelcomeConfig().enabled ? 'Compra confirmada e teste liberado'
-        : `Compra confirmada (${welcomeConfig().enabled ? 'ligado' : 'desligado'}) e teste liberado (${trialWelcomeConfig().enabled ? 'ligado' : 'desligado'})`,
-      welcomeConfig().enabled && trialWelcomeConfig().enabled),
-      ...trial.stages.map((s) => row(s.key, `Teste: ${s.label.toLowerCase()}`, trial.enabled && s.enabled)),
-      row('referral_invite', 'Convite para indicar e ganhar (24h depois)', inviteConfig().enabled && appSettings().referral_program_enabled !== false),
-      ...auto.stages.map((s) => row(s.key, s.label, s.enabled && s.channels.includes('email'))),
+    groups: [
+      { title: '1. Teste grátis', hint: 'Para quem fez o teste pelo site e ainda não assinou.', items: [
+        row('trial_welcome', 'Teste liberado', 'Na hora, com usuário e senha', trialWelcomeConfig().enabled, [], 'mensagens-teste'),
+        t('trial_before1h', 'Teste acabando', '1 hora antes de acabar'), t('trial_expired', 'Teste acabou', 'Quando acaba'),
+        t('trial_after24h', 'Convite para assinar', '24 horas depois'), t('trial_after7d', '50% no primeiro mês', '7 dias depois')] },
+      { title: '2. Compra', hint: 'Para quem acabou de assinar.', items: [
+        row('welcome', 'Compra confirmada', 'Na hora, com usuário e senha', welcomeConfig().enabled, [], 'mensagens-compra'),
+        a('upsell7', 'Oferta de 3 meses ou 1 ano', '7 dias depois de assinar o mensal')] },
+      { title: '3. Indicação', hint: 'Para teste e assinante, uma vez por pessoa.', items: [
+        row('referral_invite', 'Indique e ganhe dinheiro', '24 horas depois do teste ou da ativação', inviteConfig().enabled && ref, [], 'mensagens-compra')] },
+      { title: '4. Vencimento', hint: 'Não vai para quem tem renovação automática em dia.', items: [
+        a('before7', 'Vence em 7 dias', '7 dias antes'), a('before3', 'Vence em 3 dias', '3 dias antes'), a('before1', 'Vence amanhã', '1 dia antes'),
+        a('expired0', 'Venceu hoje', 'No dia'), a('renewed', 'Renovação confirmada', 'Na hora do pagamento'),
+        row('card_fallback', 'Cartão recusado', 'Depois de 3 recusas na renovação automática', true)] },
+      { title: '5. Retorno', hint: 'Para quem deixou vencer e não renovou.', items: [
+        a('after3', 'Sentimos sua falta', '3 dias depois'), a('after7', 'Volte com 50%', '7 dias depois, para quem nunca usou os 50%'),
+        a('after7b', '3 meses + 1 grátis', '7 dias depois, para quem já usou os 50%'), a('after30', '1 mês + 15 dias', '30 dias depois')] },
     ],
   };
+}
+/** Exemplo de qualquer e-mail, com dados fictícios e os textos/cupons salvos. */
+export function sampleEmail(key) {
+  const name = 'Maria'; const username = 'maria123'; const until = endOfDayIn(3); const emCfg = emailConfig();
+  const url = `${new URL(emailLinks().portal).origin}/renovar/?o=exemplo`;
+  if (key === 'welcome' || key === 'trial_welcome') {
+    const isT = key === 'trial_welcome'; const wc = isT ? trialWelcomeConfig() : welcomeConfig();
+    const planPhrase = isT ? 'Teste grátis (4 horas)' : `1 mês — válido até ${fmtDate(new Date(Date.now() + 30 * DAY).toISOString())}`;
+    return { subject: fillVars(wc.subject, { name, username, planPhrase }), from: emCfg.senderPurchase, html: renderWelcomeTemplate(wc.message, { name, username, password: 'senha456', planPhrase, validade: '', portalUrl: emailLinks().portal, device: '' }) };
+  }
+  if (key.startsWith('trial_')) {
+    const st = trialConfig().stages.find((s) => s.key === key); if (!st) return null;
+    const c = stageCoupon(st);
+    return { ...trialHtml(st, name, c, c && c.valid_days > 0 ? until : null), from: emCfg.senderRenewal };
+  }
+  if (key === 'referral_invite') return { ...inviteHtml({ name, username }), from: emCfg.senderRenewal };
+  const day = (n) => fmtDate(new Date(Date.now() + n * DAY).toISOString());
+  if (key === 'card_fallback') return { ...cardRefusedMail({ name, username, validade: day(0), url }), from: emCfg.senderRenewal };
+  const st = autoConfig().stages.find((s) => s.key === key); if (!st) return null;
+  const offs = { upsell7: -23, after7b: 7, renewed: -30 };
+  const ctx = { name, username, daysLeft: -(offs[key] ?? st.offset), validade: day(-(offs[key] ?? st.offset)), planName: 'Mensal', planPhrase: `1 mês — válido até ${day(30)}` };
+  const promos = st.coupons.map(promoOption).filter(Boolean);
+  return { ...stageMail(st, ctx, key === 'renewed' ? null : { url, method: 'pix', promos, until }), from: emCfg.senderRenewal };
+}
+export async function sendSample(key, to) {
+  const m = sampleEmail(key);
+  return m ? sendEmail(to, `${m.subject} (teste)`, m.html, m.from) : { ok: false, reason: 'E-mail não encontrado.' };
 }
 
 // Troca {nome}, {cupom}, {desconto} e {validade}. Sem cupom, tira as frases que falam dele.
@@ -622,6 +738,24 @@ function trialHtml(stage, name, c, expiresAt) {
     footerNote: c ? `Seu código de desconto: ${c.code}${v.validade ? ` · válido até ${v.validade}` : ''}` : '',
   });
   return { subject, html };
+}
+
+// ---------- Ajuste único 2: cupons de retorno e de plano maior (dez/2026) ----------
+export function setupReturnOffers() {
+  if (getSetting('campaign_2026_12b', null)) return;
+  const add = (code, type, value, scope, bonus, once) => {
+    if (!couponByCode(code)) run('INSERT INTO coupons(code, type, value, active, max_uses, used_count, expires_at, scope, valid_days, first_only, bonus_days, renew_only, once, created_at) VALUES(?,?,?,1,0,0,NULL,?,3,0,?,1,?,?)', code, type, value, scope, bonus, once, nowIso());
+  };
+  add('RETORNO50', 'percent', 50, 'days:30', 0, 1);
+  add('MAIS15', 'bonus', 0, 'days:30', 15, 0);
+  add('LEVE4', 'bonus', 0, 'days:90', 30, 0);
+  add('ANO10', 'months', 10, 'days:365', 0, 0);
+  // O cupom de 50% do teste divide o limite "uma vez na vida" com o de retorno.
+  run("UPDATE coupons SET once=1 WHERE code IN ('VOLTA50','MENSAL50') AND first_only=1 AND value=50");
+  const s = getSetting('automsg', {}) || {}; const st = { ...(s.stages || {}) }; const old = {};
+  for (const k of ['after7', 'after30']) if (st[k]) { old[k] = st[k]; st[k] = { enabled: st[k].enabled !== false, channels: ['email'] }; }
+  setSetting('automsg', { ...s, stages: st });
+  setSetting('campaign_2026_12b', { at: nowIso(), previous: old });
 }
 
 // Monta e envia um e-mail de teste (reconquista) usando o template com design.
@@ -719,10 +853,6 @@ export async function runInviteEmails() {
     }
   } catch (e) { log('runInviteEmails erro:', e.message); }
   finally { inviteRunning = false; if (sent) log('Convites de indicação enviados:', sent); }
-}
-export async function sendInviteTest(to) {
-  const { subject, html } = inviteHtml({ name: 'Cliente', username: 'exemplo123' });
-  return sendEmail(to, `${subject} (teste)`, html, emailConfig().senderRenewal);
 }
 
 // ---------- Ajuste único: cupons e mensagens pedidos pelo dono (dez/2026) ----------
