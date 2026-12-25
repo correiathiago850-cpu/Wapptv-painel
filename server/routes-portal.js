@@ -485,14 +485,14 @@ export const portalRoutes = {
     const resv = reserveFreeTrial({ ipKey, email: b.email, whatsapp: b.whatsapp, deviceId: ensureDevice(ctx) });
     if (resv.reason) {
       audit({ actorType: 'customer', actorName: String(b.email || '').slice(0, 60), action: 'free_trial.blocked', ok: false, detail: `repetido por ${resv.reason} (${ipKey})`, ip: ctx.ip });
-      // Mesmo dispositivo/conexão: mostra os dados do teste que ele já tem.
-      const prev = resv.reason === 'ip' ? existingTrialCredentials(ipKey) : null;
+      // Mesmo aparelho: mostra os dados do teste que ele já tem.
+      const prev = resv.reason === 'device' ? existingTrialCredentials(ensureDevice(ctx)) : null;
       if (prev && prev.username) {
         return { paid: true, type: 'trial', existing: true, freeTrial: true, credentials: prev,
-          note: 'Você já usou o teste grátis nesta conexão. Aqui estão os dados do teste que você já tem. Para continuar assistindo, é só escolher um plano. 😊' };
+          note: 'Você já usou o teste grátis neste aparelho. Aqui estão os dados do teste que você já tem. Para continuar assistindo, é só escolher um plano. 😊' };
       }
       fail(409, resv.reason === 'ip'
-        ? 'O teste grátis já foi usado nesta conexão. Para continuar assistindo, é só escolher um plano. 😊'
+        ? 'O teste grátis já foi usado nesta internet. Se foi você, seus dados estão no e-mail que enviamos. Para continuar assistindo, é só escolher um plano. 😊'
         : resv.reason === 'device' ? 'O teste grátis já foi usado neste aparelho. Para continuar assistindo, é só escolher um plano. 😊'
         : 'Este e-mail ou WhatsApp já usou o teste grátis. Para continuar assistindo, é só escolher um plano. 😊');
     }
@@ -627,7 +627,10 @@ export const portalRoutes = {
     const payer = { name: p.name || l.username, email: p.email, whatsapp: p.phone || l.whatsapp, cpf, device: deviceOf(ctx.req), deviceId };
     if (b.method === 'card') {
       if (!mpConfig().configured) fail(503, 'O pagamento no cartão não está disponível agora.');
-      const order = createOrder({ type: 'renew', lineId: l.id, plan, payer, coupon, offer: o });
+      // Abriu de novo o mesmo link: continua no mesmo pedido em vez de criar outro.
+      const same = one("SELECT * FROM checkout_orders WHERE offer_token=? AND plan_id=? AND COALESCE(coupon_code,'')=? AND status='pending' AND pix_code IS NULL AND created_at > ? ORDER BY id DESC LIMIT 1", o.token, plan.id, coupon, new Date(Date.now() - 20 * 3600_000).toISOString());
+      const ok = same && (!coupon || checkCoupon(coupon, { plan, ...p, lineId: l.id, offer: o, device: deviceId }).ok);
+      const order = ok ? same : createOrder({ type: 'renew', lineId: l.id, plan, payer, coupon, offer: o });
       return { ref: order.ref, amountCents: order.amount_cents, publicKey: mpConfig().publicKey, email: p.email || '' };
     }
     if (!pixReady()) fail(503, 'O Pix não está disponível agora.');

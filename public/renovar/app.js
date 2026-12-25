@@ -111,6 +111,9 @@ function choose(d) {
     go.disabled = false;
   };
   view();
+  // Botão "Pix" ou "Cartão" do e-mail com o plano já definido: abre direto o pagamento.
+  const known = want ? String(sel.planId) === want : d.promos.length ? d.promos.length === 1 : sel.planId === d.currentPlanId;
+  if (q.get('m') === method && known && !(d.hadPromo && !d.promos.length) && !(method === 'pix' && d.needCpf)) go.click();
 }
 
 (async () => {

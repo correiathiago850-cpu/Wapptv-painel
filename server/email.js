@@ -58,7 +58,7 @@ export const AUTO_STAGES = [
   { key: 'upsell7', label: '7 dias depois de assinar o mensal', offset: null },
 ];
 // Cupons de cada e-mail (editáveis no painel).
-const STAGE_COUPONS = { after7: ['RETORNO50'], after7b: ['LEVE4'], after30: ['MAIS15'], upsell7: ['LEVE4', 'ANO10'] };
+const STAGE_COUPONS = { after7: ['RETORNO50'], after7b: ['GANHE1'], after30: ['MAIS15'], upsell7: ['GANHE1', 'ANO10'] };
 export const AUTO_DEFAULT_MSG = {
   before7: 'Oi {nome}! Sua Wapp TV vence em 7 dias. Garanta já sua renovação e continue assistindo 📺',
   before3: '{nome}, faltam 3 dias para o seu plano vencer. Renove e não fique sem seus canais e filmes!',
@@ -81,7 +81,7 @@ const DEFAULT_SUBJECT = {
   after7: 'Volte para a Wapp TV com {desconto} 💚',
   after7b: 'Renove 3 meses e ganhe {desconto} 🎁',
   after30: 'Volte e ganhe {desconto} na Wapp TV 🎁',
-  upsell7: 'Ganhe até 2 meses grátis na sua Wapp TV 🎁',
+  upsell7: 'Pegue o plano anual pagando só 10 meses 🎁',
 };
 
 // Configuração completa da régua (lida pela API e pelo envio).
@@ -462,8 +462,7 @@ function stageMail(stage, ctx, pay) {
   let extra = '';
   if (pay) {
     if (promos.length > 1) {
-      extra = promos.map((o) => offerBox(o, until, btnHtml('Quero esta oferta', `${pay.url}&p=${o.planId}`))).join('')
-        + '<p style="margin:0 0 6px;font-size:14px;color:#cdd8ea">Pague no cartão ou no Pix: você escolhe na próxima tela.</p>';
+      extra = promos.map((o) => offerBox(o, until, payButtons(`${pay.url}&p=${o.planId}`, pay.method, { card: 'Pagar no cartão', pix: 'Pagar com Pix' }))).join('');
     } else extra = (first ? offerBox(first, until) : '') + payButtons(pay.url, pay.method);
   }
   const summary = pay && ctx.username ? { username: ctx.username, plano: ctx.planName || '', vencimento: ctx.validade || '' } : null;
@@ -748,7 +747,7 @@ export function setupReturnOffers() {
   };
   add('RETORNO50', 'percent', 50, 'days:30', 0, 1);
   add('MAIS15', 'bonus', 0, 'days:30', 15, 0);
-  add('LEVE4', 'bonus', 0, 'days:90', 30, 0);
+  add('GANHE1', 'bonus', 0, 'days:90', 30, 0);
   add('ANO10', 'months', 10, 'days:365', 0, 0);
   // O cupom de 50% do teste divide o limite "uma vez na vida" com o de retorno.
   run("UPDATE coupons SET once=1 WHERE code IN ('VOLTA50','MENSAL50') AND first_only=1 AND value=50");

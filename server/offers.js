@@ -33,7 +33,7 @@ export function promoOption(code) {
   return {
     coupon: c.code, planId: plan.id, planName: plan.name, days: plan.days, bonusDays: a.bonusDays,
     cents: a.cents, oldCents: a.cents < plan.price_cents ? plan.price_cents : 0,
-    title: c.type === 'months' ? `1 ano: pague só ${c.value} meses` : `${months(plan.days)}${extra}`, benefit,
+    title: c.type === 'months' ? `Pegue o plano anual pagando só ${c.value} meses` : `${months(plan.days)}${extra}`, benefit,
   };
 }
 export function planOptions(offer) {

@@ -333,10 +333,10 @@ export function freeTrialBlockReason({ ipKey, email, whatsapp, deviceId }) {
   const win = windowDays > 0 ? ' AND created_at >= ?' : '';
   const extra = windowDays > 0 ? [sinceIso(windowDays)] : [];
   const count = (col, v) => (v ? (one(`SELECT COUNT(*) c FROM free_trials WHERE ${col}=?${win}`, v, ...extra) || {}).c || 0 : 0);
+  if (count('device_id', deviceId) >= 1) return 'device';
   if (ipKey && count('ip', ipKey) >= maxPerIp) return 'ip';
   if (count('email_key', emailKey(email)) >= 1) return 'email';
   if (count('phone_key', phoneKey(whatsapp)) >= 1) return 'phone';
-  if (count('device_id', deviceId) >= 1) return 'device';
   return null;
 }
 export const freeTrialBlocked = (ipKey) => freeTrialBlockReason({ ipKey }) !== null;
@@ -404,10 +404,11 @@ export async function fulfillFreeTrial(order, ip, reservationId = null) {
   }
 }
 
-// Dados de acesso do teste que este IP já criou (para mostrar em vez de barrar).
-export function existingTrialCredentials(ip) {
-  if (!ip) return null;
-  const ft = one("SELECT order_ref, username FROM free_trials WHERE ip=? AND username != '' ORDER BY id DESC LIMIT 1", String(ip));
+// Dados do teste já criado NESTE APARELHO. Nunca pela conexão: no mesmo Wi-Fi (ou na mesma
+// operadora) pode ser outra pessoa, e ela veria o usuário e a senha de quem testou antes.
+export function existingTrialCredentials(device) {
+  if (!device) return null;
+  const ft = one("SELECT order_ref, username FROM free_trials WHERE device_id=? AND username != '' ORDER BY id DESC LIMIT 1", String(device));
   if (!ft) return null;
   if (ft.order_ref) {
     const o = one('SELECT result FROM checkout_orders WHERE ref=?', ft.order_ref);
