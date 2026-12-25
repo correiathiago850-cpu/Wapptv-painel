@@ -13,8 +13,9 @@ import { seal, open } from './crypto-box.js';
 import { mpConfig, createPixPayment } from './mercadopago.js';
 import { pauseCardForPixCycle } from './subscriptions-pix.js';
 import { createPixForOrder, pixReady } from './pix.js';
+import { checkCoupon, isRestricted, emailKey } from './coupons.js';
 import { recordReferralCommission } from './referrals.js';
-import { wa, log, nowIso } from './util.js';
+import { wa, log, nowIso, fail } from './util.js';
 import { randomBytes } from 'node:crypto';
 
 // Guarda nome/e-mail/WhatsApp do checkout pelo USUÁRIO criado. É a garantia de que o
@@ -43,15 +44,14 @@ function durationBody(days) {
 }
 
 // Preço final de um plano com cupom e/ou indicação aplicados (validação central).
-export function priceFor(plan, { coupon, ref } = {}) {
+export function priceFor(plan, { coupon, ref, email } = {}) {
   let price = plan.price_cents;
   let couponCode = null; let refCode = null;
   if (coupon) {
-    const c = one('SELECT * FROM coupons WHERE UPPER(code)=? AND active=1', String(coupon).toUpperCase());
-    if (c && !(c.expires_at && Date.parse(`${c.expires_at}T23:59:59`) < Date.now()) && !(c.max_uses > 0 && c.used_count >= c.max_uses)) {
-      const disc = c.type === 'percent' ? Math.round((price * c.value) / 100) : Math.min(c.value, price);
-      price = Math.max(0, price - disc); couponCode = c.code;
-    }
+    const r = checkCoupon(coupon, { plan, email });
+    if (r.ok) { price = Math.max(0, price - r.discount); couponCode = r.coupon.code; }
+    // Cupom com regra (plano, prazo, 1ª compra): avisa em vez de cobrar o preço cheio calado.
+    else if (isRestricted(r.coupon)) fail(400, r.message);
   }
   if (ref && plan.days >= 30) {
     const rc = one('SELECT line_id FROM referral_codes WHERE code=?', String(ref).toUpperCase());
@@ -65,15 +65,15 @@ export function priceFor(plan, { coupon, ref } = {}) {
 
 // Cria o pedido (fica "pending" até o pagamento confirmar).
 export function createOrder({ type = 'new', lineId = null, plan, payer = {}, coupon, ref }) {
-  const { amountCents, couponCode, refCode } = priceFor(plan, { coupon, ref });
+  const { amountCents, couponCode, refCode } = priceFor(plan, { coupon, ref, email: payer.email });
   const refToken = newRef();
   const r = run(
     `INSERT INTO checkout_orders(ref, type, line_id, plan_id, plan_name, amount_cents, days, screens,
-      payer_name, payer_email, payer_whatsapp, coupon_code, ref_code, status, mode, created_at, updated_at)
-     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending', ?, ?, ?)`,
+      payer_name, payer_email, payer_whatsapp, coupon_code, ref_code, status, mode, device, created_at, updated_at)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending', ?, ?, ?, ?)`,
     refToken, type, lineId, plan.id, plan.name, amountCents, plan.days, plan.screens || 1,
     (payer.name || '').slice(0, 120) || null, (payer.email || '').slice(0, 160) || null, (payer.whatsapp || '').slice(0, 40) || null,
-    couponCode, refCode, mpConfig().mode || 'test', nowIso(), nowIso());
+    couponCode, refCode, mpConfig().mode || 'test', payer.device || '', nowIso(), nowIso());
   return one('SELECT * FROM checkout_orders WHERE id=?', Number(r.lastInsertRowid));
 }
 
@@ -307,14 +307,6 @@ export function freeTrialConfig() {
 }
 // E-mail normalizado: minúsculas; no Gmail ignora pontos e o "+apelido"
 // (joao.silva+1@gmail.com é a MESMA caixa de joaosilva@gmail.com).
-export function emailKey(email) {
-  let [user = '', domain = ''] = String(email || '').trim().toLowerCase().split('@');
-  if (!user || !domain) return '';
-  if (domain === 'googlemail.com') domain = 'gmail.com';
-  user = user.split('+')[0];
-  if (domain === 'gmail.com') user = user.replace(/\./g, '');
-  return `${user}@${domain}`;
-}
 // WhatsApp normalizado: só os últimos 8 dígitos + DDD (ignora +55, 0, 9º dígito).
 export function phoneKey(phone) {
   let d = String(phone || '').replace(/\D/g, '');

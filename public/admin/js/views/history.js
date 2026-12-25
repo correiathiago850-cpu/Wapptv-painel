@@ -8,6 +8,7 @@ const LABELS = {
   'customer.block': 'Bloqueado', 'customer.unblock': 'Desbloqueado', 'customer.extend': 'Renovado',
   'customer.bonus48h': '48 horas adicionadas', 'customer.activate': 'Teste convertido em cliente',
   'customer.plan': 'Plano alterado', 'customer.recreate': 'Recriado com nova senha', 'customer.delete': 'Cliente excluído',
+  'trial_coupon.catchup': 'Cupom enviado a quem fez teste antes',
   'email_links.update': 'Links dos e-mails alterados',
   'demo_account.update': 'Conta de teste do app alterada',
   'customer.app_activate': 'Ativação de app solicitada',

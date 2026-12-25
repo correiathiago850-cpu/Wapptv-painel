@@ -11,9 +11,11 @@ export async function renderCoupons() {
 
   async function load() {
     wrap.replaceChildren(spinner());
-    let data;
-    try { data = await get('/coupons'); } catch (e) { wrap.replaceChildren(errorBox(e.message)); return; }
+    let data; let plans = [];
+    try { [data, plans] = await Promise.all([get('/coupons'), get('/plans').then((r) => (r.items || []).filter((p) => !p.isTest))]); } catch (e) { wrap.replaceChildren(errorBox(e.message)); return; }
     const items = data.items;
+    const scopes = [{ value: '', label: 'Todos os planos' }, { value: 'days:30', label: 'Só plano mensal (1 mês)' },
+      ...plans.map((p) => ({ value: `plan:${p.id}`, label: `Só o plano ${p.name}` }))];
 
     const head = h('div', { class: 'page-head' },
       h('div', {}, h('h1', {}, 'Cupons de desconto'),
@@ -27,6 +29,10 @@ export async function renderCoupons() {
 
     wrap.replaceChildren(h('div', { class: 'form-grid' }, head, list));
 
+    function rules(c) {
+      return [scopes.find((s) => s.value === c.scope)?.label || 'Plano que não existe mais',
+        c.firstOnly ? 'só na primeira compra' : '', c.validDays ? `vale ${c.validDays} dias para cada cliente que recebe por e-mail` : ''].filter(Boolean).join(' · ');
+    }
     function card(c) {
       const uses = c.maxUses > 0 ? `${c.usedCount}/${c.maxUses} usos` : `${c.usedCount} usos (ilimitado)`;
       return h('div', { class: 'panel panel-pad plan-item' },
@@ -36,7 +42,8 @@ export async function renderCoupons() {
             h('div', { class: 'plan-price' }, h('strong', {}, discountText(c)))),
           h('div', { class: 'plan-tags' }, h('span', { class: `pill ${c.active ? 'active' : ''}` }, c.active ? 'Ativo' : 'Inativo'))),
         h('div', { class: 'muted', style: 'font-size:.9rem' },
-          uses + (c.expiresAt ? ` · válido até ${fmtDate(c.expiresAt)}` : ' · sem validade')),
+          uses + (c.expiresAt ? ` · válido até ${fmtDate(c.expiresAt)}` : ' · sem data de validade')),
+        h('div', { class: 'muted', style: 'font-size:.9rem' }, rules(c)),
         h('div', { class: 'btn-row' },
           h('button', { class: 'btn btn-sm', onclick: () => openForm(c) }, icon('edit', 16), 'Editar'),
           h('button', { class: 'btn btn-sm btn-danger', onclick: () => remove(c) }, icon('trash', 16), 'Excluir')));
@@ -50,6 +57,9 @@ export async function renderCoupons() {
         { name: 'value', label: 'Desconto', type: 'text', inputmode: 'decimal',
           value: c ? (c.type === 'percent' ? String(c.value) : toReais(c.value)) : '',
           hint: 'Porcentagem: digite 10 (= 10%). Valor fixo: digite 5,00 (= R$ 5).' },
+        { name: 'scope', label: 'Vale para', type: 'select', value: c?.scope || '', options: scopes },
+        { name: 'firstOnly', type: 'checkbox', label: 'Só na primeira compra (no cartão, desconta só o primeiro pagamento)', value: c ? c.firstOnly : false },
+        { name: 'validDays', label: 'Dias de validade para cada cliente (0 = não usar)', type: 'number', min: 0, value: c?.validDays ?? 0, hint: 'Conta a partir do e-mail com o cupom. Só quem recebeu consegue usar.' },
         { name: 'maxUses', label: 'Limite de usos (0 = ilimitado)', type: 'number', min: 0, value: c?.maxUses ?? 0 },
         { name: 'expires', label: 'Validade (opcional)', type: 'date', value: c?.expiresAt || '' },
         { name: 'active', type: 'checkbox', label: 'Ativo', value: c ? c.active : true },
@@ -58,7 +68,7 @@ export async function renderCoupons() {
         onSubmit: async (v, m) => {
           const type = v.type === 'amount' ? 'amount' : 'percent';
           const value = type === 'percent' ? (parseInt(v.value, 10) || 0) : parseReais(v.value);
-          const body = { code: v.code, type, value, maxUses: Number(v.maxUses) || 0, expiresAt: v.expires || null, active: v.active };
+          const body = { code: v.code, type, value, maxUses: Number(v.maxUses) || 0, expiresAt: v.expires || null, active: v.active, scope: v.scope || '', firstOnly: Boolean(v.firstOnly), validDays: Number(v.validDays) || 0 };
           if (c) await put(`/coupons/${c.id}`, body); else await post('/coupons', body);
           m.close(); toast(c ? 'Cupom atualizado.' : 'Cupom criado.'); load();
         },

@@ -200,6 +200,18 @@ try { db.exec("ALTER TABLE profiles ADD COLUMN cpf TEXT NOT NULL DEFAULT ''"); }
 try { db.exec('ALTER TABLE subscriptions ADD COLUMN charges_seen INTEGER NOT NULL DEFAULT 0'); } catch { /* já existe */ }
 try { db.exec('ALTER TABLE subscriptions ADD COLUMN periods_granted INTEGER NOT NULL DEFAULT 0'); } catch { /* já existe */ }
 // Pix de renovação reaproveitado por ciclo (para o copia-e-cola dos e-mails).
+// Cupons: plano em que vale, validade por cliente (dias) e "só na primeira compra".
+for (const c of ["scope TEXT NOT NULL DEFAULT ''", 'valid_days INTEGER NOT NULL DEFAULT 0', 'first_only INTEGER NOT NULL DEFAULT 0']) {
+  try { db.exec(`ALTER TABLE coupons ADD COLUMN ${c}`); } catch { /* já existe */ }
+}
+db.exec(`CREATE TABLE IF NOT EXISTS coupon_grants (
+  code TEXT NOT NULL, email_key TEXT NOT NULL, granted_at TEXT NOT NULL, expires_at TEXT NOT NULL, PRIMARY KEY(code, email_key))`);
+// Aparelho usado na compra/teste (botão certo da loja no e-mail).
+try { db.exec("ALTER TABLE checkout_orders ADD COLUMN device TEXT NOT NULL DEFAULT ''"); } catch { /* já existe */ }
+// Cliente (teste ou ativo) que entrou no portal do colaborador com o acesso do app.
+for (const c of ['client_line_id INTEGER', 'client_username TEXT']) {
+  try { db.exec(`ALTER TABLE affiliates ADD COLUMN ${c}`); } catch { /* já existe */ }
+}
 try { db.exec('ALTER TABLE checkout_orders ADD COLUMN renew_cycle TEXT'); } catch { /* já existe */ }
 try { db.exec('ALTER TABLE checkout_orders ADD COLUMN pix_code TEXT'); } catch { /* já existe */ }
 try { db.exec('ALTER TABLE checkout_orders ADD COLUMN pix_ticket TEXT'); } catch { /* já existe */ }

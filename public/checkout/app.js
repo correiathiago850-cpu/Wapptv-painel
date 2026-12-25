@@ -277,6 +277,7 @@ async function loadPlans() {
   }
 }
 
+let openedFromEmail = false;
 function renderPlans(plans) {
   setDemoBanner(true);
   subtitle.textContent = 'Escolha seu plano e comece a assistir';
@@ -302,6 +303,10 @@ function renderPlans(plans) {
 
   view.replaceChildren(grid);
   highlightPlanFromUrl();
+  // Link do e-mail com cupom e plano: abre direto esse plano (uma vez; "Trocar plano" continua valendo).
+  const q = new URLSearchParams(location.search);
+  const target = q.get('cupom') && !openedFromEmail ? paid.find((p) => String(p.id) === q.get('plan')) : null;
+  if (target) { openedFromEmail = true; renderCheckout(target); return; }
 
   // Notificação no rodapé, no estilo da faixa de teste (desliza ao abrir).
   removeTestToast();
@@ -431,7 +436,7 @@ function renderCheckout(plan) {
     if (!code) return;
     couponMsg.className = 'coupon-msg'; couponMsg.textContent = 'Validando…';
     try {
-      const r = await fetch(`/api/portal/validate-coupon?code=${encodeURIComponent(code)}&priceCents=${plan.priceCents}`).then((x) => x.json());
+      const r = await fetch(`/api/portal/validate-coupon?code=${encodeURIComponent(code)}&priceCents=${plan.priceCents}&planId=${plan.id}&email=${encodeURIComponent(email.value.trim())}`).then((x) => x.json());
       if (r.valid) {
         finalCents = r.finalCents;
         couponMsg.className = 'coupon-msg ok'; couponMsg.textContent = `✓ ${r.label} aplicado`;
@@ -443,6 +448,10 @@ function renderCheckout(plan) {
       }
     } catch { couponMsg.className = 'coupon-msg err'; couponMsg.textContent = 'Erro ao validar o cupom.'; }
   };
+  // Cupom vindo do link do e-mail (?cupom=): já preenche e aplica ao digitar o e-mail.
+  const couponParam = (new URLSearchParams(location.search).get('cupom') || '').toUpperCase().slice(0, 40);
+  if (couponParam) { couponInput.value = couponParam; couponMsg.textContent = 'Digite acima o e-mail em que você recebeu o cupom.'; }
+  email.addEventListener('change', () => { if (couponInput.value.trim()) applyCoupon(); });
   const couponPanel = el('div', { class: 'panel' },
     el('h4', {}, 'Cupom de desconto'),
     el('div', { class: 'coupon-row' }, couponInput, el('button', { class: 'btn btn-dark', onclick: applyCoupon }, 'Aplicar')),
@@ -483,6 +492,7 @@ function renderCheckout(plan) {
 
   // Linha de erro VISÍVEL (em vez de alerta que some): mostra exatamente o que deu.
   const payErr = el('div', { class: 'coupon-msg err', style: 'display:none' });
+  const payMsg = (m) => (/cupom/i.test(m) ? m : `Mercado Pago: ${m}`);
   const showErr = (m) => { payErr.style.display = 'block'; payErr.textContent = m; };
   const clearErr = () => { payErr.style.display = 'none'; payErr.textContent = ''; };
 
@@ -498,15 +508,15 @@ function renderCheckout(plan) {
         if (!cpf.value.trim()) { showErr('Informe seu CPF para gerar o PIX.'); finalize.disabled = false; finalize.textContent = old; return; }
         const r = await apiPost('/api/portal/checkout/pix', { ...commonBody(), cpf: cpf.value.trim() });
         if (r.qrCode || r.qrBase64) { showPix(r); return; }
-        showErr(r.error ? `Mercado Pago: ${r.error}` : 'Não foi possível gerar o PIX agora. Tente de novo em instantes.');
+        showErr(r.error ? payMsg(r.error) : 'Não foi possível gerar o PIX agora. Tente de novo em instantes.');
       } else if (method === 'boleto') {
         const r = await apiPost('/api/portal/checkout/boleto', commonBody());
         if (r.initPoint) { location.href = r.initPoint; return; }
-        showErr(r.error ? `Mercado Pago: ${r.error}` : 'Não foi possível gerar o boleto agora. Tente de novo em instantes.');
+        showErr(r.error ? payMsg(r.error) : 'Não foi possível gerar o boleto agora. Tente de novo em instantes.');
       } else {
         const init = await apiPost('/api/portal/checkout/order-init', commonBody());
         if (init.ref && init.publicKey) { await showCard(init); return; }
-        showErr(init.error ? `Mercado Pago: ${init.error}` : 'Não foi possível iniciar o pagamento agora. Tente de novo em instantes.');
+        showErr(init.error ? payMsg(init.error) : 'Não foi possível iniciar o pagamento agora. Tente de novo em instantes.');
       }
     } catch (e) { showErr(`Erro de conexão: ${e.message || e}. Tente de novo.`); }
     finalize.disabled = false; finalize.textContent = old;

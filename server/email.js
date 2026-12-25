@@ -1,10 +1,11 @@
 // Envio de e-mails automáticos com design, via Resend.
 // A chave do Resend fica guardada CRIPTOGRAFADA em getSetting('automsg').resend_key_enc
 // (nunca é devolvida pela API nem vai pro código). As 7 etapas (régua) ficam na mesma config.
-import { getSetting, run, one, all } from './db.js';
+import { getSetting, setSetting, run, one, all, appSettings, DEFAULT_SETTINGS } from './db.js';
 import { open } from './crypto-box.js';
 import { log, nowIso, daysLeft, DAY } from './util.js';
 import { cachedLines } from './lines.js';
+import { couponByCode, grantCoupon, emailKey, paidOrders } from './coupons.js';
 
 const RESEND_API = 'https://api.resend.com/emails';
 
@@ -50,7 +51,7 @@ export const AUTO_STAGES = [
   { key: 'renewed', label: 'Renovação confirmada', offset: null },
   { key: 'after3', label: '3 dias depois de vencer', offset: 3 },
   { key: 'after7', label: '7 dias depois de vencer', offset: 7 },
-  { key: 'after30', label: '30 dias depois (promoção)', offset: 30 },
+  { key: 'after30', label: '30 dias depois de vencer', offset: 30 },
 ];
 export const AUTO_DEFAULT_MSG = {
   before7: 'Oi {nome}! Sua Wapp TV vence em 7 dias. Garanta já sua renovação e continue assistindo 📺',
@@ -60,7 +61,7 @@ export const AUTO_DEFAULT_MSG = {
   renewed: 'Renovação confirmada, {nome}! ✅ Seu acesso continua liberado. Obrigado por seguir com a gente 💚',
   after3: 'Sentimos sua falta, {nome}! Faz 3 dias que seu plano venceu. Volte com 1 clique 💚',
   after7: '{nome}, última chamada! Renove e recupere seu acesso completo à Wapp TV.',
-  after30: '🎁 {nome}, uma oferta especial para você voltar! Condição exclusiva por tempo limitado.',
+  after30: 'Oi {nome}! Já faz um mês que seu plano venceu. Que tal voltar? É só renovar para assistir de novo aos seus canais, filmes e séries.',
 };
 const DEFAULT_SUBJECT = {
   before7: 'Sua Wapp TV vence em 7 dias',
@@ -70,7 +71,7 @@ const DEFAULT_SUBJECT = {
   renewed: 'Renovação confirmada ✅',
   after3: 'Sentimos sua falta na Wapp TV',
   after7: 'Última chamada para voltar à Wapp TV',
-  after30: '🎁 Oferta especial para você voltar',
+  after30: 'Que tal voltar para a Wapp TV? 💚',
 };
 
 // Configuração completa da régua (lida pela API e pelo envio).
@@ -169,6 +170,7 @@ export const EMAIL_LINK_DEFAULTS = {
   renew: 'https://www.wapptv.tv/area-cliente/',
   portal: 'https://www.wapptv.tv/area-cliente/',
 };
+const PARTNER_URL = 'https://www.wapptv.tv/colaborador/';
 export function emailLinks() {
   const s = (getSetting('automsg', {}) || {}).links || {};
   return {
@@ -264,6 +266,28 @@ function pixHtml(pix) {
   </div>`;
 }
 
+// Botões das lojas: mostra primeiro a do aparelho do cliente. Sem saber o aparelho,
+// mostra as duas. A App Store só aparece quando o link estiver cadastrado no painel.
+function storeLinks() {
+  const app = getSetting('app', {}) || {}; const auto = getSetting('automsg', {}) || {};
+  return {
+    android: auto.play_store_url || app.playstore_url || 'https://play.google.com/store/search?q=wapp%20tv&c=apps',
+    ios: app.appstore_url || '',
+  };
+}
+function storeButtons(device) {
+  const s = storeLinks();
+  const play = () => btnOutline('Baixar na Play Store', s.android); const apple = () => btnOutline('Baixar na App Store', s.ios);
+  const small = (t, u) => `<p style="margin:0 0 14px;font-size:13px;color:#9fb0c9">${t} <a href="${esc(u)}" style="color:#4ade80">Baixe aqui</a></p>`;
+  if (!s.ios) return play();
+  if (device === 'ios') return apple() + small('Também usa Android?', s.android);
+  if (device === 'android') return play() + small('Também usa iPhone?', s.ios);
+  return play() + apple();
+}
+const storeText = (t, device) => { const has = storeLinks().ios; return !has || device === 'android' ? t : t.replace(/Play Store/g, device === 'ios' ? 'App Store' : 'Play Store ou App Store'); };
+/** Aparelho usado no último teste/compra feito com este e-mail. */
+const deviceFor = (email) => one("SELECT device FROM checkout_orders WHERE LOWER(payer_email)=LOWER(?) AND device != '' ORDER BY id DESC LIMIT 1", String(email || ''))?.device || '';
+
 function renderTemplate({ title, message, creds, ctaLabel, ctaUrl, footerNote, pix, summary }) {
   const paras = String(message || '').split(/\n+/).filter(Boolean).map((x) => para(esc(x))).join('');
   const card = `<h1 style="margin:0 0 16px;font-size:22px;line-height:1.3;color:#e7edf7">${esc(title)}</h1>
@@ -290,7 +314,7 @@ function renderWelcomeTemplate(tmpl, ctx) {
   const blocks = {
     '{acesso}': () => credsHtml(creds),
     '{botao_portal}': () => btnHtml('Portal do Cliente', ctx.portalUrl),
-    '{botao_app}': () => btnOutline('Baixar na Play Store', ctx.playStoreUrl),
+    '{botao_app}': () => storeButtons(ctx.device),
   };
   const fillTokens = (s) => s
     .replace(/\{nome\}/gi, ctx.name || '')
@@ -305,7 +329,7 @@ function renderWelcomeTemplate(tmpl, ctx) {
     if (blocks[line]) { html += blocks[line](); continue; }
     if (line.startsWith('# ')) { html += `<h1 style="margin:0 0 14px;font-size:23px;line-height:1.3;color:#e7edf7">${mdInline(fillTokens(line.slice(2)))}</h1>`; continue; }
     // "Wapp TV" ganha a cor da marca automaticamente; tokens inline preenchidos.
-    html += para(mdInline(fillTokens(line)).replace(/Wapp TV/g, '<strong style="color:#16a34a">Wapp TV</strong>'));
+    html += para(mdInline(storeText(fillTokens(line), ctx.device)).replace(/Wapp TV/g, '<strong style="color:#16a34a">Wapp TV</strong>'));
   }
   return shell(html);
 }
@@ -358,7 +382,6 @@ function fillVars(text, ctx) {
 export async function sendStageEmail(stageKey, ctx) {
   if (!ctx.email) return { ok: false, skipped: true, reason: 'Cliente sem e-mail cadastrado.' };
   const links = emailLinks();
-  const saved = getSetting('automsg', {}) || {};
   const emCfg = emailConfig();
 
   // E-mail de COMPRA (boas-vindas): texto-modelo editável (por plano ou o padrão global).
@@ -368,12 +391,11 @@ export async function sendStageEmail(stageKey, ctx) {
     if (!wc.enabled) return { ok: false, skipped: true, reason: ctx.isTrial ? 'Mensagem do teste desligada.' : 'Mensagem de compra desligada.' };
     const tmpl = (ctx.welcomeMsg && ctx.welcomeMsg.trim()) ? ctx.welcomeMsg : wc.message;
     const subject = (ctx.welcomeSubject && ctx.welcomeSubject.trim()) ? ctx.welcomeSubject : wc.subject;
-    const playStoreUrl = saved.play_store_url || 'https://play.google.com/store/search?q=wapp%20tv&c=apps';
     const html = renderWelcomeTemplate(tmpl, {
       name: ctx.name, username: ctx.username, password: ctx.password,
       planPhrase: ctx.planPhrase || '', validade: ctx.validade || '',
       portalUrl: ctx.portalUrl || links.portal,
-      playStoreUrl,
+      device: deviceFor(ctx.email),
     });
     return sendEmail(ctx.email, fillVars(subject, ctx) || (ctx.isTrial ? TRIAL_WELCOME_DEFAULT_SUBJECT : WELCOME_DEFAULT_SUBJECT), html, emCfg.senderPurchase);
   }
@@ -417,6 +439,13 @@ export async function sendStageEmail(stageKey, ctx) {
 
 const fmtDate = (iso) => { const t = Date.parse(iso); return Number.isFinite(t) ? new Date(t).toLocaleDateString('pt-BR', { timeZone: 'America/Fortaleza' }) : ''; };
 const profileEmail = (lineId) => one('SELECT name, email FROM profiles WHERE line_id = ?', lineId) || {};
+// Nome e e-mail do cliente; se o cadastro ainda não tem, usa o que ele digitou no checkout.
+function contactOf(l) {
+  const p = profileEmail(l.id);
+  if (p.email) return p;
+  const c = one('SELECT name, email FROM checkout_profiles WHERE username = ?', String(l.username || '')) || {};
+  return { name: p.name || c.name, email: c.email || '' };
+}
 const alreadySent = (lineId, stage, ref) => !!one('SELECT id FROM email_log WHERE line_id=? AND stage=? AND ref=?', lineId, stage, ref);
 const markSent = (lineId, stage, ref) => { try { run('INSERT OR IGNORE INTO email_log(line_id, stage, ref, sent_at) VALUES(?,?,?,?)', lineId, stage, ref, nowIso()); } catch { /* ignora */ } };
 
@@ -483,7 +512,7 @@ export async function runAutoEmails() {
       if (dl == null) continue;
       for (const s of timeStages) {
         if (dl !== -s.offset) continue;
-        const prof = profileEmail(l.id);
+        const prof = contactOf(l);
         if (!prof.email) continue;
         const ref = `${s.key}:${l.expDate || ''}`;
         if (alreadySent(l.id, s.key, ref)) continue;
@@ -509,13 +538,13 @@ export const TRIAL_DEFAULT_SUBJECT = {
   trial_before1h: 'Seu teste está acabando ⏳',
   trial_expired: 'Seu teste acabou — continue assistindo! 📺',
   trial_after24h: 'Que tal voltar pra Wapp TV? 💚',
-  trial_after7d: 'Uma oferta especial pra você 🎁',
+  trial_after7d: '50% de desconto no seu primeiro mês 🎁',
 };
 export const TRIAL_DEFAULT_MSG = {
   trial_before1h: 'Oi {nome}! Seu teste grátis da Wapp TV acaba em cerca de 1 hora.\nGostou da experiência? Garanta já o seu acesso e não pare de assistir aos seus canais, filmes e séries favoritos.\nUse o código {cupom} no checkout e aproveite!',
   trial_expired: 'Oi {nome}! Seu teste grátis acabou, mas a diversão não precisa parar. 😊\nAssine agora e volte a assistir tudo em alta definição, sem travamento.\nUse o código {cupom} no checkout.',
   trial_after24h: 'Oi {nome}! Passou 1 dia desde o seu teste na Wapp TV.\nQue tal voltar? Com o código {cupom} você assina com uma condição especial. É rápido, fácil e sem complicação.',
-  trial_after7d: 'Oi {nome}! Preparamos uma oferta pra você voltar pra Wapp TV.\nUse o código {cupom} e aproveite. Estamos te esperando de volta! 💚',
+  trial_after7d: 'Oi {nome}! Liberamos um presente só seu: {desconto} de desconto no primeiro mês do Plano Mensal da Wapp TV.\nSeu cupom: {cupom}\nEle vale por 3 dias, até {validade}, só no Plano Mensal. Na hora de assinar, use este mesmo e-mail.\nDepois do primeiro mês, a renovação é pelo preço normal do plano.',
 };
 
 export function trialConfig() {
@@ -529,6 +558,8 @@ export function trialConfig() {
       return {
         key: st.key, label: st.label, hoursFromExpiry: st.hoursFromExpiry,
         enabled: d.enabled !== false,
+        // Cada mensagem tem o seu cupom ('' = sem cupom).
+        coupon: typeof d.coupon === 'string' ? d.coupon : (s.trial_promo_code || ''),
         subject: (typeof d.subject === 'string' && d.subject.trim()) ? d.subject : TRIAL_DEFAULT_SUBJECT[st.key],
         message: (typeof d.message === 'string' && d.message.trim()) ? d.message : TRIAL_DEFAULT_MSG[st.key],
       };
@@ -551,32 +582,164 @@ export function emailStatus() {
         : `Compra confirmada (${welcomeConfig().enabled ? 'ligado' : 'desligado'}) e teste liberado (${trialWelcomeConfig().enabled ? 'ligado' : 'desligado'})`,
       welcomeConfig().enabled && trialWelcomeConfig().enabled),
       ...trial.stages.map((s) => row(s.key, `Teste: ${s.label.toLowerCase()}`, trial.enabled && s.enabled)),
+      row('referral_invite', 'Convite para indicar e ganhar (24h depois)', inviteConfig().enabled && appSettings().referral_program_enabled !== false),
       ...auto.stages.map((s) => row(s.key, s.label, s.enabled && s.channels.includes('email'))),
     ],
   };
 }
 
-function fillTrial(text, name, cupom) {
-  return String(text || '').replace(/\{nome\}/gi, name || '').replace(/\{cupom\}/gi, cupom || '');
+// Troca {nome}, {cupom}, {desconto} e {validade}. Sem cupom, tira as frases que falam dele.
+function fillTrial(text, v) {
+  let t = String(text || '');
+  if (!v.cupom) t = t.split('\n').map((l) => l.split(/(?<=[.!?])\s+/).filter((f) => !/\{(cupom|desconto|validade)\}/i.test(f)).join(' ')).join('\n');
+  return t.replace(/\{nome\}/gi, v.name || '').replace(/\{cupom\}/gi, v.cupom || '')
+    .replace(/\{desconto\}/gi, v.desconto || '').replace(/\{validade\}/gi, v.validade || '');
+}
+const fmtDay = (iso) => new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Fortaleza', day: '2-digit', month: '2-digit', year: 'numeric' });
+/** Cupom da etapa pronto para uso (existe e está ativo), ou null. */
+function stageCoupon(stage) {
+  const c = stage.coupon ? couponByCode(stage.coupon) : null;
+  if (!c || !c.active || (c.expires_at && Date.parse(`${c.expires_at}T23:59:59-03:00`) < Date.now())) return null;
+  return c;
+}
+function trialHtml(stage, name, c, expiresAt) {
+  const v = {
+    name, cupom: c ? c.code : '',
+    desconto: !c ? '' : c.type === 'percent' ? `${c.value}%` : `R$ ${(c.value / 100).toFixed(2).replace('.', ',')}`,
+    validade: expiresAt ? fmtDay(expiresAt) : (c && c.expires_at ? fmtDay(`${c.expires_at}T12:00:00-03:00`) : ''),
+  };
+  const subject = fillTrial(stage.subject, v);
+  const url = new URL(emailLinks().checkout);
+  if (c) {
+    url.searchParams.set('cupom', c.code);
+    const plan = c.scope === 'days:30' ? one('SELECT id FROM sale_plans WHERE active=1 AND is_test=0 AND days BETWEEN 28 AND 31 ORDER BY sort, id LIMIT 1')
+      : String(c.scope).startsWith('plan:') ? { id: c.scope.slice(5) } : null;
+    if (plan) url.searchParams.set('plan', plan.id);
+  }
+  const html = renderTemplate({
+    title: subject, message: fillTrial(stage.message, v), creds: null,
+    ctaLabel: c && c.scope ? `Usar meu cupom de ${v.desconto}` : 'Assinar agora', ctaUrl: url.href,
+    footerNote: c ? `Seu código de desconto: ${c.code}${v.validade ? ` · válido até ${v.validade}` : ''}` : '',
+  });
+  return { subject, html };
 }
 
 // Monta e envia um e-mail de teste (reconquista) usando o template com design.
 async function sendTrialStage(stage, ft, cfg, emCfg) {
   const order = ft.order_ref ? one('SELECT payer_name FROM checkout_orders WHERE ref=?', ft.order_ref) : null;
   const name = (order && order.payer_name) || (ft.email || '').split('@')[0] || 'cliente';
-  const subject = fillTrial(stage.subject, name, cfg.promoCode);
-  const message = fillTrial(stage.message, name, cfg.promoCode);
-  const links = emailLinks();
-  const checkoutUrl = links.checkout;
-  const html = renderTemplate({
-    title: subject,
-    message,
-    creds: null,
-    ctaLabel: 'Assinar agora',
-    ctaUrl: checkoutUrl,
-    footerNote: cfg.promoCode ? `Seu código de desconto: ${cfg.promoCode}` : '',
-  });
+  const c = stageCoupon(stage);
+  // Prazo por cliente: começa a contar no envio deste e-mail.
+  const expiresAt = c && c.valid_days > 0 ? grantCoupon(c, ft.email) : null;
+  const { subject, html } = trialHtml(stage, name, c, expiresAt);
   return sendEmail(ft.email, subject, html, emCfg.senderRenewal);
+}
+
+// ---------- Cupom do 7º dia para quem fez o teste HÁ MAIS TEMPO (botão no painel) ----------
+// Só quem não assinou e ainda não recebeu este cupom. No máximo 60 por clique.
+export function catchupList() {
+  const st = trialConfig().stages.find((x) => x.key === 'trial_after7d'); const c = stageCoupon(st);
+  if (!c || !(c.valid_days > 0)) return { coupon: '', items: [], stage: st };
+  const limit = new Date(Date.now() - (TRIAL_DURATION_H + 168 + 6) * 3600_000).toISOString();
+  const seen = new Set();
+  const items = all("SELECT * FROM free_trials WHERE email IS NOT NULL AND email != '' AND username != '' AND created_at < ? ORDER BY id DESC", limit).filter((ft) => {
+    const k = emailKey(ft.email);
+    if (!k || seen.has(k)) return false;
+    seen.add(k);
+    return !one('SELECT 1 AS x FROM coupon_grants WHERE code=? AND email_key=?', c.code.toUpperCase(), k) && !paidOrders(ft.email).length;
+  });
+  return { coupon: c.code, items, stage: st };
+}
+let catchupRunning = false;
+export async function sendCatchup() {
+  const emCfg = emailConfig();
+  if (!emCfg.enabled) return { ok: false, reason: 'O envio de e-mails está desligado ou sem a chave do Resend.' };
+  if (catchupRunning) return { ok: false, reason: 'Já existe um envio em andamento.' };
+  catchupRunning = true;
+  let sent = 0; let failed = '';
+  try {
+    const { items, stage, coupon } = catchupList();
+    for (const ft of items.slice(0, 60)) {
+      const r = await sendTrialStage(stage, ft, null, emCfg);
+      if (r.ok) { markSent(0, 'trial_after7d', `ft${ft.id}`); sent++; } else {
+        run('DELETE FROM coupon_grants WHERE code=? AND email_key=?', coupon.toUpperCase(), emailKey(ft.email)); // não recebeu: pode tentar de novo
+        failed = r.reason || 'falha no envio';
+        if (r.status) break;
+      }
+      await new Promise((ok) => setTimeout(ok, 600)); // respeita o limite por segundo do Resend
+    }
+    return { ok: true, sent, left: catchupList().items.length, failed };
+  } finally { catchupRunning = false; }
+}
+
+// ---------- CONVITE "INDIQUE E GANHE" (24h depois do teste ou da ativação) ----------
+export const INVITE_DEFAULT_SUBJECT = 'Precisando de uma renda extra? Ganhe até {maximo} por indicação 💰';
+export const INVITE_DEFAULT_MSG = `Oi {nome}! Sabia que dá para ganhar dinheiro indicando a Wapp TV?
+Você recebe a partir de {minimo} por indicação, e até {maximo} quando a pessoa assina o plano anual. Não tem limite de indicações.
+É simples: entre no Portal do Colaborador, copie o seu link e envie para amigos, família e grupos. Quando alguém assinar pelo seu link, a comissão aparece no seu saldo e você recebe por Pix.
+Você já tem acesso! Entre com o mesmo usuário e senha do aplicativo.
+Seu usuário: {usuario}`;
+const brl = (c) => (Number(c || 0) / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }).replace(',00', '');
+export function inviteConfig() {
+  const s = (getSetting('automsg', {}) || {}).referral_invite || {};
+  return { enabled: s.enabled !== false, subject: s.subject || INVITE_DEFAULT_SUBJECT, message: s.message || INVITE_DEFAULT_MSG };
+}
+function inviteHtml({ name, username }) {
+  const s = { ...DEFAULT_SETTINGS, ...(getSetting('app', {}) || {}) }; const cfg = inviteConfig();
+  const tiers = [s.referral_commission_cents, s.referral_commission_3m_cents, s.referral_commission_6m_cents, s.referral_commission_12m_cents].map((x) => Number(x) || 0);
+  const fill = (t) => String(t).split('\n').filter((l) => username || !l.includes('{usuario}')).join('\n')
+    .replace(/\{nome\}/gi, name || '').replace(/\{usuario\}/gi, username || '')
+    .replace(/\{minimo\}/gi, brl(tiers[0])).replace(/\{maximo\}/gi, brl(Math.max(...tiers)));
+  const subject = fill(cfg.subject);
+  return { subject, html: renderTemplate({
+    title: subject, message: fill(cfg.message), creds: null, ctaLabel: 'Quero ganhar dinheiro', ctaUrl: PARTNER_URL,
+    footerNote: `Comissão por compra paga: 1 mês ${brl(tiers[0])}, 3 meses ${brl(tiers[1])}, 6 meses ${brl(tiers[2])}, 1 ano ${brl(tiers[3])}. Saque a partir de ${brl(s.referral_min_payout_cents)}.`,
+  }) };
+}
+let inviteRunning = false;
+/** Uma vez por pessoa (e-mail). Vale para teste, compra no site e conta criada no painel. */
+export async function runInviteEmails() {
+  const emCfg = emailConfig();
+  if (inviteRunning || !emCfg.enabled || !inviteConfig().enabled || appSettings().referral_program_enabled === false) return;
+  inviteRunning = true; let sent = 0;
+  try {
+    const from = new Date(Date.now() - 72 * 3600_000).toISOString(); const to = new Date(Date.now() - 24 * 3600_000).toISOString();
+    const list = [
+      ...all(`SELECT f.email, f.username, o.payer_name AS name FROM free_trials f LEFT JOIN checkout_orders o ON o.ref=f.order_ref
+        WHERE f.email != '' AND f.username != '' AND f.created_at BETWEEN ? AND ?`, from, to),
+      ...cachedLines().filter((l) => !l.trash && !l.isTrial && l.createdAt && Date.parse(l.createdAt) >= Date.parse(from) && Date.parse(l.createdAt) <= Date.parse(to))
+        .map((l) => { const p = contactOf(l); return { email: p.email, name: p.name, username: l.username }; }),
+    ];
+    for (const x of list) {
+      const key = emailKey(x.email);
+      if (!key || alreadySent(0, 'referral_invite', key)) continue;
+      const { subject, html } = inviteHtml({ name: x.name || String(x.email).split('@')[0], username: x.username });
+      const r = await sendEmail(x.email, subject, html, emCfg.senderRenewal);
+      if (r.ok) { markSent(0, 'referral_invite', key); sent++; }
+    }
+  } catch (e) { log('runInviteEmails erro:', e.message); }
+  finally { inviteRunning = false; if (sent) log('Convites de indicação enviados:', sent); }
+}
+export async function sendInviteTest(to) {
+  const { subject, html } = inviteHtml({ name: 'Cliente', username: 'exemplo123' });
+  return sendEmail(to, `${subject} (teste)`, html, emailConfig().senderRenewal);
+}
+
+// ---------- Ajuste único: cupons e mensagens pedidos pelo dono (dez/2026) ----------
+export function setupCampaigns() {
+  if (getSetting('campaign_2026_12', null)) return;
+  const add = (code, value, scope, days, first) => {
+    if (!couponByCode(code)) run('INSERT INTO coupons(code, type, value, active, max_uses, used_count, expires_at, scope, valid_days, first_only, created_at) VALUES(?,?,?,1,0,0,NULL,?,?,?,?)', code, 'percent', value, scope, days, first, nowIso());
+    return code;
+  };
+  const ten = add('VOLTA10', 10, '', 0, 0);
+  const half = add(couponByCode('VOLTA50') ? 'MENSAL50' : 'VOLTA50', 50, 'days:30', 3, 1);
+  const s = getSetting('automsg', {}) || {}; const st = { ...(s.trial_stages || {}) };
+  const old = st.trial_after7d || null;
+  st.trial_after24h = { ...st.trial_after24h, coupon: ten };
+  st.trial_after7d = { enabled: old?.enabled !== false, coupon: half }; // assunto e texto novos (padrão)
+  setSetting('automsg', { ...s, trial_stages: st });
+  setSetting('campaign_2026_12', { at: nowIso(), previous7d: old });
 }
 
 // Varredura dos testes grátis: envia cada etapa uma única vez, no horário certo.
@@ -596,7 +759,7 @@ export async function runTrialEmails() {
       if (!created) continue;
       const expiry = created + TRIAL_DURATION_H * 3600_000;
       // Converteu? (assinou um plano pago com o mesmo e-mail depois do teste) → não manda win-back.
-      const converted = ft.email ? one("SELECT id FROM checkout_orders WHERE payer_email=? AND type='new' AND status='fulfilled' AND created_at >= ?", ft.email, ft.created_at) : null;
+      const converted = paidOrders(ft.email).some((o) => o.created_at >= ft.created_at);
       for (const st of cfg.stages) {
         if (!st.enabled) continue;
         const threshold = expiry + st.hoursFromExpiry * 3600_000;
@@ -619,10 +782,8 @@ export async function sendTrialTestEmail(to, stageKey) {
   const cfg = trialConfig();
   const st = cfg.stages.find((s) => s.key === stageKey) || cfg.stages[0];
   const emCfg = emailConfig();
-  const subject = fillTrial(st.subject, 'Cliente', cfg.promoCode || 'EXEMPLO10');
-  const message = fillTrial(st.message, 'Cliente', cfg.promoCode || 'EXEMPLO10');
-  const links = emailLinks();
-  const html = renderTemplate({ title: subject, message, creds: null, ctaLabel: 'Assinar agora', ctaUrl: links.checkout, footerNote: `Seu código de desconto: ${cfg.promoCode || 'EXEMPLO10'}` });
+  const c = stageCoupon(st);
+  const { subject, html } = trialHtml(st, 'Cliente', c, c && c.valid_days > 0 ? new Date(Date.now() + c.valid_days * DAY).toISOString() : null);
   return sendEmail(to, `${subject} (teste)`, html, emCfg.senderRenewal);
 }
 
@@ -630,14 +791,12 @@ export async function sendTrialTestEmail(to, stageKey) {
 // pra você ver exatamente o que o cliente recebe na compra.
 export async function sendTestEmail(to, tmpl, { trial = false } = {}) {
   const links = emailLinks();
-  const saved = getSetting('automsg', {}) || {};
   const wc = trial ? trialWelcomeConfig() : welcomeConfig();
-  const playStoreUrl = saved.play_store_url || 'https://play.google.com/store/search?q=wapp%20tv&c=apps';
   const venc = new Date(Date.now() + 90 * DAY).toLocaleDateString('pt-BR', { timeZone: 'America/Fortaleza' });
   const html = renderWelcomeTemplate((tmpl && tmpl.trim()) ? tmpl : wc.message, {
     name: 'Cliente', username: 'exemplo123', password: 'senha456',
     planPhrase: trial ? 'Teste grátis (4 horas)' : `3 meses — válido até ${venc}`, validade: venc,
-    portalUrl: links.portal, playStoreUrl,
+    portalUrl: links.portal, device: '',
   });
   return sendEmail(to, `${wc.subject} (teste)`, html, emailConfig().senderPurchase);
 }

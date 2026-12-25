@@ -11,6 +11,8 @@ import { one, all, run, audit, appSettings } from './db.js';
 import { createSession, destroySession, destroySessionsOf, sessionCookie, loginAllowed, loginFailed, loginOk, safeEqual } from './auth.js';
 import { seal, open } from './crypto-box.js';
 import { fail, situation, daysLeft, str, wa, nowIso, log } from './util.js';
+import { checkCoupon, isFirstOnly, deviceOf } from './coupons.js';
+import { emailLinks } from './email.js';
 import { mpConfig, createPreference, createPixPayment, createCardPayment, getPayment } from './mercadopago.js';
 import { createOrder, fulfillOrder, orderByRef, orderPublic, fulfillFreeTrial, existingTrialCredentials, reserveFreeTrial, releaseFreeTrial } from './checkout.js';
 import { trialKey } from './client-ip.js';
@@ -53,14 +55,14 @@ function confirmOrderBg(ref, pid) {
 
 const pubSettings = () => {
   const s = appSettings();
-  // createUrl (link de pagamento/assinatura) é público: o app já o expõe em /app-config.json.
-  return { companyName: s.company_name, supportWhatsapp: s.support_whatsapp, supportHours: s.support_hours, whatsappMessage: s.whatsapp_message, allowPasswordChange: s.allow_client_password_change, allowPackageChange: s.allow_client_package_change, faq: s.faq, createUrl: s.renew_url || '', renewUrl: s.renovar_url || s.renew_url || '', playstoreUrl: s.playstore_url || '', appstoreUrl: s.appstore_url || '', boletoEnabled: mpConfig().configured, pixGateway: pixGateway() };
+  // Links do SITE (não os do aplicativo): mudar os botões do app não quebra o portal.
+  return { companyName: s.company_name, supportWhatsapp: s.support_whatsapp, supportHours: s.support_hours, whatsappMessage: s.whatsapp_message, allowPasswordChange: s.allow_client_password_change, allowPackageChange: s.allow_client_package_change, faq: s.faq, createUrl: emailLinks().checkout, renewUrl: emailLinks().checkout, playstoreUrl: s.playstore_url || '', appstoreUrl: s.appstore_url || '', boletoEnabled: mpConfig().configured, pixGateway: pixGateway() };
 };
 const profileOf = (id) => one('SELECT name, email, phone FROM profiles WHERE line_id = ?', id) || {};
 // Completa o perfil com os dados digitados no checkout (compra ou teste), caso ainda
 // faltem. Procura pelo usuário, pelo pedido ligado à linha e pelo registro do teste.
 // Funciona também para quem comprou/testou antes desta correção.
-function ensureProfile(l) {
+export function ensureProfile(l) {
   const p = profileOf(l.id);
   if (p.name && p.email && p.phone) return p;
   const src = [
@@ -93,7 +95,7 @@ function customerView(l) {
 const pubPay = (p) => ({ id: p.id, amountCents: p.amount_cents, method: p.method, paidAt: p.paid_at, periodDays: p.period_days, periodMonths: p.period_months, reference: p.reference });
 
 // Código de indicação do cliente (gera na primeira vez e reaproveita depois).
-function ensureReferralCode(lineId) {
+export function ensureReferralCode(lineId) {
   const row = one('SELECT code FROM referral_codes WHERE line_id = ?', lineId);
   if (row) return row.code;
   let code = '';
@@ -136,6 +138,25 @@ async function checkOnServer(username, password) {
   }
 }
 
+/** Confere usuário e senha do app (teste ou ativo). Usado aqui e no portal do colaborador. */
+export async function verifyCustomer(username, password) {
+  let line = await fetchLineWithPassword(username);
+  let valid;
+  if (line && line.password != null && String(line.password) !== '') {
+    valid = safeEqual(String(line.password), password);
+  } else {
+    const srv = await checkOnServer(username, password);
+    if (srv === null) fail(503, 'Login indisponível: a API não informa a senha e o "Endereço do servidor" não está configurado no painel.');
+    valid = srv;
+    if (valid && !line) {
+      await syncLines();
+      line = cachedLineByUsername(username);
+      if (!line) { await syncLines({ force: true }); line = cachedLineByUsername(username); }
+    }
+  }
+  return { valid: Boolean(valid), line };
+}
+
 function me(ctx) {
   if (!ctx.session) fail(401, 'Sessão inválida ou expirada.');
   const l = cachedLine(ctx.session.subject);
@@ -163,20 +184,7 @@ export const portalRoutes = {
     //  2) Servidor de streaming (player_api.php): usado só quando a API NÃO
     //     informa a senha. Depende do "Endereço do servidor" e de o servidor
     //     aceitar o acesso do painel.
-    let line = await fetchLineWithPassword(username);
-    let valid;
-    if (line && line.password != null && String(line.password) !== '') {
-      valid = safeEqual(String(line.password), password);
-    } else {
-      const srv = await checkOnServer(username, password);
-      if (srv === null) fail(503, 'Login indisponível: a API não informa a senha e o "Endereço do servidor" não está configurado no painel.');
-      valid = srv;
-      if (valid && !line) {
-        await syncLines();
-        line = cachedLineByUsername(username);
-        if (!line) { await syncLines({ force: true }); line = cachedLineByUsername(username); }
-      }
-    }
+    const { valid, line } = await verifyCustomer(username, password);
     if (!valid || !line || line.trash) {
       loginFailed(key); loginFailed(keyUser);
       audit({ actorType: 'customer', actorName: username.slice(0, 60), action: 'portal.login', ok: false, detail: valid && !line ? 'acesso válido, mas linha não encontrada na API' : 'credenciais inválidas', ip: ctx.ip });
@@ -334,15 +342,12 @@ export const portalRoutes = {
   // Valida um cupom no checkout público (sem login). Não consome o uso aqui;
   // o uso é contado quando o pagamento for confirmado (fase do Mercado Pago).
   'GET /validate-coupon': (ctx) => {
-    const code = String(ctx.query.code || '').trim().toUpperCase();
     const price = Math.max(0, Number(ctx.query.priceCents) || 0);
-    if (!code) return { valid: false, message: 'Informe o cupom.' };
-    const c = one('SELECT * FROM coupons WHERE UPPER(code) = ? AND active = 1', code);
-    if (!c) return { valid: false, message: 'Cupom inválido.' };
-    if (c.expires_at && Date.parse(`${c.expires_at}T23:59:59`) < Date.now()) return { valid: false, message: 'Cupom expirado.' };
-    if (c.max_uses > 0 && c.used_count >= c.max_uses) return { valid: false, message: 'Cupom esgotado.' };
-    const discount = c.type === 'percent' ? Math.round((price * c.value) / 100) : Math.min(c.value, price);
-    const finalCents = Math.max(0, price - discount);
+    const plan = ctx.query.planId ? one('SELECT * FROM sale_plans WHERE id=? AND active=1', Number(ctx.query.planId)) : null;
+    const r = checkCoupon(ctx.query.code, { plan, email: ctx.query.email, priceCents: price });
+    if (!r.ok) return { valid: false, message: r.message };
+    const c = r.coupon; const discount = r.discount;
+    const finalCents = Math.max(0, (plan ? plan.price_cents : price) - discount);
     const label = c.type === 'percent' ? `${c.value}% de desconto` : `R$ ${(c.value / 100).toFixed(2).replace('.', ',')} de desconto`;
     return { valid: true, code: c.code, discountCents: discount, finalCents, label };
   },
@@ -366,7 +371,7 @@ export const portalRoutes = {
     if (!mpConfig().configured) fail(503, 'O pagamento ainda não está disponível. Fale com o suporte.');
     const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(b.planId));
     if (!plan) fail(400, 'Plano indisponível.');
-    const order = createOrder({ type: 'new', plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp }, coupon: b.coupon, ref: b.ref });
+    const order = createOrder({ type: 'new', plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, device: deviceOf(ctx.req) }, coupon: b.coupon, ref: b.ref });
     const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
     try {
       const pref = await createPreference({ ref: order.ref, planId: plan.id, planName: plan.name, amountCents: order.amount_cents, payerName: order.payer_name, payerEmail: order.payer_email, type: 'new' }, baseUrl);
@@ -385,7 +390,7 @@ export const portalRoutes = {
     const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(b.planId));
     if (!plan) fail(400, 'Plano indisponível.');
     const lineId = ctx.session ? (cachedLine(ctx.session.subject)?.id ?? null) : null;
-    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp }, coupon: b.coupon, ref: b.ref });
+    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, device: deviceOf(ctx.req) }, coupon: b.coupon, ref: b.ref });
     const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
     try {
       const pref = await createPreference({ ref: order.ref, planId: plan.id, planName: plan.name, amountCents: order.amount_cents, payerName: order.payer_name, payerEmail: order.payer_email, type: order.type }, baseUrl, { restrictTo: 'ticket' });
@@ -402,7 +407,7 @@ export const portalRoutes = {
     const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(b.planId));
     if (!plan) fail(400, 'Plano indisponível.');
     const lineId = ctx.session ? (cachedLine(ctx.session.subject)?.id ?? null) : null;
-    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp }, coupon: b.coupon, ref: b.ref });
+    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, device: deviceOf(ctx.req) }, coupon: b.coupon, ref: b.ref });
     return { ref: order.ref, amountCents: order.amount_cents, publicKey: mpConfig().publicKey };
   },
 
@@ -415,7 +420,9 @@ export const portalRoutes = {
     const plan = one('SELECT * FROM sale_plans WHERE id=?', order.plan_id);
     // Compra nova no cartão => vira ASSINATURA: o cartão fica salvo no Mercado Pago e
     // renova sozinho. O acesso é liberado NA HORA (quando a assinatura é autorizada).
-    if (order.type === 'new' && plan && !plan.is_test) {
+    // Cupom "só no primeiro mês" é cobrado UMA vez: se virasse assinatura, o desconto
+    // se repetiria em todas as cobranças.
+    if (order.type === 'new' && plan && !plan.is_test && !isFirstOnly(order.coupon_code)) {
       try {
         const r = await activateCardSubscription({ order, plan, cardToken: b.token, payerEmail: b.payer?.email || order.payer_email });
         if (r.approved) return { id: r.preapprovalId, status: 'approved', status_detail: 'subscription' };
@@ -441,7 +448,7 @@ export const portalRoutes = {
     const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(b.planId));
     if (!plan) fail(400, 'Plano indisponível.');
     const lineId = ctx.session ? (cachedLine(ctx.session.subject)?.id ?? null) : null;
-    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp }, coupon: b.coupon, ref: b.ref });
+    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, device: deviceOf(ctx.req) }, coupon: b.coupon, ref: b.ref });
     const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
     try {
       // Segue o seletor do painel NA HORA: Asaas gera QR Asaas, Mercado Pago gera QR MP.
@@ -482,7 +489,7 @@ export const portalRoutes = {
     }
     let done;
     try {
-      const order = createOrder({ type: 'new', plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp }, ref: b.ref });
+      const order = createOrder({ type: 'new', plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, device: deviceOf(ctx.req) }, ref: b.ref });
       done = await fulfillFreeTrial(order, ipKey, resv.id);
     } catch (e) { releaseFreeTrial(resv.id); throw e; }
     const pub = orderPublic(done);

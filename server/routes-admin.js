@@ -18,7 +18,7 @@ import { testConnection as mpTestConnection, getPayment } from './mercadopago.js
 import { testConnection as asaasTestConnection } from './asaas.js';
 import { fulfillOrder, orderByRef } from './checkout.js';
 import { resolveClientIp, trialKey } from './client-ip.js';
-import { autoConfig, emailLinks, emailStatus, sendTestEmail, welcomeConfig, trialWelcomeConfig, TRIAL_WELCOME_DEFAULT_MSG, TRIAL_WELCOME_DEFAULT_SUBJECT, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
+import { autoConfig, emailLinks, emailStatus, inviteConfig, sendInviteTest, catchupList, sendCatchup, sendTestEmail, welcomeConfig, trialWelcomeConfig, TRIAL_WELCOME_DEFAULT_MSG, TRIAL_WELCOME_DEFAULT_SUBJECT, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
 import { refConfig, balance as refBalance, verifyCommission, verifyClientCommissions, verifyOwnerCommissions, adminSetCommission, adminAdjustByCode, markPayoutPaid, rejectPayout } from './referrals.js';
 
 // ---------- Visões ----------
@@ -170,7 +170,8 @@ function planInput(b) {
 
 // ---------- Cupons de desconto ----------
 function couponView(r) {
-  return { id: r.id, code: r.code, type: r.type, value: r.value, active: !!r.active, maxUses: r.max_uses, usedCount: r.used_count, expiresAt: r.expires_at || null };
+  return { id: r.id, code: r.code, type: r.type, value: r.value, active: !!r.active, maxUses: r.max_uses, usedCount: r.used_count, expiresAt: r.expires_at || null,
+    scope: r.scope || '', validDays: r.valid_days || 0, firstOnly: !!r.first_only };
 }
 function couponInput(b) {
   const code = (str(b.code, 40, 'Código') || '').toUpperCase().replace(/\s+/g, '');
@@ -182,6 +183,9 @@ function couponInput(b) {
     active: b.active === false ? 0 : 1,
     max_uses: intIn(b.maxUses ?? 0, 0, 1000000, 'Limite de usos'),
     expires_at: b.expiresAt ? String(b.expiresAt).slice(0, 10) : null,
+    scope: /^(days:30|plan:\d+)$/.test(String(b.scope || '')) ? b.scope : '',
+    valid_days: intIn(b.validDays ?? 0, 0, 365, 'Dias por cliente'),
+    first_only: b.firstOnly ? 1 : 0,
   };
 }
 
@@ -416,8 +420,8 @@ export const adminRoutes = {
   'POST /coupons': (ctx) => {
     const c = couponInput(ctx.body);
     if (one('SELECT id FROM coupons WHERE UPPER(code) = ?', c.code)) fail(400, 'Já existe um cupom com esse código.');
-    const r = run('INSERT INTO coupons(code, type, value, active, max_uses, used_count, expires_at, created_at) VALUES(?,?,?,?,?,0,?,?)',
-      c.code, c.type, c.value, c.active, c.max_uses, c.expires_at, nowIso());
+    const r = run('INSERT INTO coupons(code, type, value, active, max_uses, used_count, expires_at, scope, valid_days, first_only, created_at) VALUES(?,?,?,?,?,0,?,?,?,?,?)',
+      c.code, c.type, c.value, c.active, c.max_uses, c.expires_at, c.scope, c.valid_days, c.first_only, nowIso());
     return { coupon: couponView(one('SELECT * FROM coupons WHERE id = ?', r.lastInsertRowid)) };
   },
   'PUT /coupons/:id': (ctx) => {
@@ -426,8 +430,8 @@ export const adminRoutes = {
     const c = couponInput(ctx.body);
     const clash = one('SELECT id FROM coupons WHERE UPPER(code) = ? AND id <> ?', c.code, id);
     if (clash) fail(400, 'Já existe um cupom com esse código.');
-    run('UPDATE coupons SET code=?, type=?, value=?, active=?, max_uses=?, expires_at=? WHERE id=?',
-      c.code, c.type, c.value, c.active, c.max_uses, c.expires_at, id);
+    run('UPDATE coupons SET code=?, type=?, value=?, active=?, max_uses=?, expires_at=?, scope=?, valid_days=?, first_only=? WHERE id=?',
+      c.code, c.type, c.value, c.active, c.max_uses, c.expires_at, c.scope, c.valid_days, c.first_only, id);
     return { coupon: couponView(one('SELECT * FROM coupons WHERE id = ?', id)) };
   },
   'DELETE /coupons/:id': (ctx) => { run('DELETE FROM coupons WHERE id = ?', Number(ctx.params.id)); return { ok: true }; },
@@ -623,7 +627,7 @@ export const adminRoutes = {
   // ---------- Mensagens para quem fez SÓ O TESTE grátis (reconquista) ----------
   'GET /trial-messages': () => {
     const cfg = trialConfig();
-    return { ...cfg, defaults: TRIAL_STAGES.map((s) => ({ key: s.key, label: s.label, subject: TRIAL_DEFAULT_SUBJECT[s.key], message: TRIAL_DEFAULT_MSG[s.key] })) };
+    return { ...cfg, invite: inviteConfig(), catchup: catchupList().items.length, defaults: TRIAL_STAGES.map((s) => ({ key: s.key, label: s.label, subject: TRIAL_DEFAULT_SUBJECT[s.key], message: TRIAL_DEFAULT_MSG[s.key] })) };
   },
   'PUT /trial-messages': (ctx) => {
     const b = ctx.body || {};
@@ -632,15 +636,24 @@ export const adminRoutes = {
     const inStages = (b.stages && typeof b.stages === 'object') ? b.stages : {};
     for (const st of TRIAL_STAGES) {
       const v = inStages[st.key] || {};
-      stages[st.key] = { enabled: v.enabled !== false, subject: str(v.subject, 160, 'Assunto') || '', message: str(v.message, 2000, 'Mensagem') || '' };
+      stages[st.key] = { enabled: v.enabled !== false, subject: str(v.subject, 160, 'Assunto') || '', message: str(v.message, 2000, 'Mensagem') || '', coupon: (str(v.coupon, 40, 'Cupom') || '').toUpperCase() };
     }
-    setSetting('automsg', { ...prev, trial_enabled: b.enabled === true, trial_promo_code: str(b.promoCode, 40, 'Código') || '', trial_stages: stages });
+    const inv = b.invite || {};
+    const referral_invite = b.invite ? { enabled: inv.enabled !== false, subject: str(inv.subject, 160, 'Assunto') || '', message: str(inv.message, 2000, 'Mensagem') || '' } : prev.referral_invite;
+    setSetting('automsg', { ...prev, trial_enabled: b.enabled === true, trial_stages: stages, referral_invite });
     const cfg = trialConfig();
-    return { ...cfg, defaults: TRIAL_STAGES.map((s) => ({ key: s.key, label: s.label, subject: TRIAL_DEFAULT_SUBJECT[s.key], message: TRIAL_DEFAULT_MSG[s.key] })) };
+    return { ...cfg, invite: inviteConfig(), catchup: catchupList().items.length, defaults: TRIAL_STAGES.map((s) => ({ key: s.key, label: s.label, subject: TRIAL_DEFAULT_SUBJECT[s.key], message: TRIAL_DEFAULT_MSG[s.key] })) };
+  },
+  // Cupom do 7º dia para quem fez o teste há mais tempo (só quando o dono clicar).
+  'POST /trial-messages/catchup': async (ctx) => {
+    const r = await sendCatchup();
+    if (!r.ok) fail(400, r.reason);
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'trial_coupon.catchup', ok: true, detail: `${r.sent} enviados`, ip: ctx.ip });
+    return r;
   },
   'POST /trial-messages/test': async (ctx) => {
     const to = str(ctx.body?.to, 160, 'E-mail') || fail(400, 'Informe um e-mail para o teste.');
-    const r = await sendTrialTestEmail(to, str(ctx.body?.stage, 40) || 'trial_expired');
+    const r = ctx.body?.stage === 'invite' ? await sendInviteTest(to) : await sendTrialTestEmail(to, str(ctx.body?.stage, 40) || 'trial_expired');
     if (!r.ok) fail(400, r.reason || 'Não foi possível enviar (confira a chave do Resend, o remetente e se o domínio está verificado).');
     return { ok: true, id: r.id };
   },

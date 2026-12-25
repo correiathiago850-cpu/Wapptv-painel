@@ -83,7 +83,7 @@ export function accessInfo(lineId) {
   if (!lineId) return null;
   const l = cachedLine(lineId);
   if (!l) return { lineId, username: null, pending: true };
-  return { lineId, username: l.username || null, expDate: l.expDate ? String(l.expDate).slice(0, 10) : null };
+  return { lineId, username: l.username || null, expDate: l.expDate ? String(l.expDate).slice(0, 10) : null, isTrial: Boolean(l.isTrial), expired: Boolean(l.expDate && Date.parse(l.expDate) < Date.now()) };
 }
 
 // ---------- Saldo (derivado do histórico imutável) ----------

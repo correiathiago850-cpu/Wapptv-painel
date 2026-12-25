@@ -4,6 +4,11 @@
 import { one, run, appSettings } from './db.js';
 import { hashPassword, verifyPassword, createSession, destroySession, sessionCookie, loginAllowed, loginFailed, loginOk } from './auth.js';
 import { fail, str, wa, nowIso } from './util.js';
+import { open } from './crypto-box.js';
+import { safeEqual } from './auth.js';
+import { cachedLineByUsername } from './lines.js';
+import { verifyCustomer, ensureReferralCode, ensureProfile } from './routes-portal.js';
+import { emailLinks } from './email.js';
 import { refConfig, balance, clientHistory, clientPayouts, getPixKeyMasked, setPixKey, requestPixPayout, requestDaysPayout, affiliateSwapOptions, accessInfo } from './referrals.js';
 
 function genCode() {
@@ -12,11 +17,39 @@ function genCode() {
   while (one('SELECT 1 FROM affiliates WHERE code=?', c) || one('SELECT 1 FROM referral_codes WHERE code=?', c));
   return c;
 }
-function affOwner(ctx) { if (!ctx.affiliate) fail(401, 'Sessão inválida ou expirada.'); return { aff: ctx.affiliate.id }; }
+// Cliente do app usa o MESMO saldo e código que tem no portal do cliente.
+const ownerOf = (aff) => (aff.client_line_id ? aff.client_line_id : { aff: aff.id });
+function affOwner(ctx) { if (!ctx.affiliate) fail(401, 'Sessão inválida ou expirada.'); return ownerOf(ctx.affiliate); }
+
+// ---------- Entrar com o acesso do aplicativo (teste ou ativo) ----------
+// Senha do teste guardada (criptografada) no pedido: funciona mesmo se o teste já venceu.
+function trialPasswordOk(username, password) {
+  const t = one("SELECT o.result FROM free_trials f JOIN checkout_orders o ON o.ref=f.order_ref WHERE f.username=? ORDER BY f.id DESC LIMIT 1", username);
+  try { const r = JSON.parse(open(t.result) || '{}'); return r.username === username && Boolean(r.password) && safeEqual(String(r.password), password); } catch { return false; }
+}
+async function clientAffiliate(username, password) {
+  const blocked = (appSettings().portal_blocked_usernames || []).map((u) => String(u).trim().toLowerCase());
+  if (blocked.includes(username.toLowerCase())) return null;
+  let line = null;
+  if (trialPasswordOk(username, password)) line = cachedLineByUsername(username);
+  else {
+    const r = await verifyCustomer(username, password);
+    if (!r.valid || !r.line || r.line.trash) return null;
+    line = r.line;
+  }
+  const known = (line && one('SELECT * FROM affiliates WHERE client_line_id=?', line.id)) || one('SELECT * FROM affiliates WHERE client_username=? ORDER BY id DESC LIMIT 1', username);
+  if (known) { run('UPDATE affiliates SET pass_hash=? WHERE id=?', hashPassword(password), known.id); return known; }
+  const p = (line ? ensureProfile(line) : one('SELECT email, whatsapp AS phone FROM free_trials WHERE username=? ORDER BY id DESC LIMIT 1', username)) || {};
+  // O "#" evita confundir com contas de parceiro que tenham o mesmo nome de usuário.
+  const r = run('INSERT INTO affiliates(name, email, username, pass_hash, whatsapp, code, client_line_id, client_username, created_at) VALUES(?,?,?,?,?,?,?,?,?)',
+    p.name || username, p.email || '', `${username}#${line ? line.id : 'teste'}`, hashPassword(password), p.phone || '',
+    line ? ensureReferralCode(line.id) : genCode(), line ? line.id : null, username, nowIso());
+  return one('SELECT * FROM affiliates WHERE id=?', Number(r.lastInsertRowid));
+}
 function pub() {
   const s = appSettings();
   return {
-    supportWhatsapp: s.support_whatsapp || '', createUrl: s.renew_url || '',
+    supportWhatsapp: s.support_whatsapp || '', createUrl: emailLinks().checkout,
     siteUrl: s.app_site_url || s.site_url || '',
     marketing: Array.isArray(s.marketing_assets) ? s.marketing_assets : [],
   };
@@ -27,10 +60,10 @@ function pub() {
 const ACCESS_SWAP_ENABLED = false;
 
 function meData(aff) {
-  const owner = { aff: aff.id }; const cfg = refConfig(); const p = pub();
+  const owner = ownerOf(aff); const cfg = refConfig(); const p = pub();
   return {
-    name: aff.name || '', username: aff.username, email: aff.email || '', whatsapp: aff.whatsapp || '',
-    hasAccess: !!aff.line_id, access: accessInfo(aff.line_id), code: aff.code, createUrl: p.createUrl, supportWhatsapp: p.supportWhatsapp, siteUrl: p.siteUrl,
+    name: aff.name || '', username: aff.client_username || aff.username, isClient: !!aff.client_username, email: aff.email || '', whatsapp: aff.whatsapp || '',
+    hasAccess: !!(aff.line_id || aff.client_line_id), access: accessInfo(aff.line_id || aff.client_line_id), code: aff.code, createUrl: p.createUrl, supportWhatsapp: p.supportWhatsapp, siteUrl: p.siteUrl,
     commissionTiers: { base: cfg.commissionCents, m3: cfg.commission3mCents, m6: cfg.commission6mCents, m12: cfg.commission12mCents },
     discountPercent: cfg.discountPercent, minPayoutCents: cfg.minPayoutCents,
     accessSwapEnabled: ACCESS_SWAP_ENABLED, swapOptions: ACCESS_SWAP_ENABLED ? affiliateSwapOptions() : [], marketing: p.marketing,
@@ -60,13 +93,20 @@ export const affiliateRoutes = {
     ctx.setCookie(sessionCookie('affiliate', sid, ctx.secure));
     return { ok: true, me: meData(aff) };
   },
-  'POST /auth/login': (ctx) => {
+  'POST /auth/login': async (ctx) => {
     const username = String(ctx.body.username || '').trim();
     const password = String(ctx.body.password || '');
     const key = `aff:${username}:${ctx.ip}`;
     if (!loginAllowed(key)) fail(429, 'Muitas tentativas. Aguarde um pouco e tente de novo.');
-    const aff = one('SELECT * FROM affiliates WHERE username=?', username);
-    if (!aff || !verifyPassword(password, aff.pass_hash)) { loginFailed(key); fail(401, 'Usuário ou senha incorretos.'); }
+    if (!username || !password || username.length > 60 || password.length > 100) fail(400, 'Informe usuário e senha.');
+    if (!loginAllowed(`affip:${ctx.ip}`)) fail(429, 'Muitas tentativas. Aguarde um pouco e tente de novo.');
+    let aff = one('SELECT * FROM affiliates WHERE username=? AND client_username IS NULL', username);
+    if (!aff || !verifyPassword(password, aff.pass_hash)) {
+      aff = one('SELECT * FROM affiliates WHERE client_username=? ORDER BY id DESC LIMIT 1', username);
+      if (!aff || !verifyPassword(password, aff.pass_hash)) aff = await clientAffiliate(username, password);
+    }
+    if (!aff) loginFailed(`affip:${ctx.ip}`);
+    if (!aff) { loginFailed(key); fail(401, 'Usuário ou senha incorretos.'); }
     loginOk(key);
     const sid = createSession('affiliate', aff.id, ctx.ip);
     ctx.setCookie(sessionCookie('affiliate', sid, ctx.secure));

@@ -102,6 +102,7 @@ function renderAuth(mode = 'login') {
 
   const panel = h('div', { class: 'panel panel-pad form-grid' },
     h('h2', {}, mode === 'login' ? 'Entrar' : 'Criar conta de parceiro'),
+    mode === 'login' ? h('p', { class: 'muted', style: 'font-size:.86rem' }, 'Já é cliente ou fez o teste? Entre com o mesmo usuário e senha do aplicativo.') : null,
     mode === 'register' ? h('p', { class: 'muted', style: 'font-size:.86rem' }, 'Crie sua conta só para indicar e ganhar. Não precisa ser cliente nem ter assinatura.') : null,
     mode === 'register' ? h('div', { class: 'field' }, h('label', {}, 'Nome'), name) : null,
     mode === 'register' ? h('div', { class: 'field' }, h('label', {}, 'E-mail'), email) : null,
@@ -173,9 +174,9 @@ function renderDashboard(me) {
       ? h('div', { style: 'background:rgba(34,197,94,.1);border:1px solid var(--line);border-radius:12px;padding:12px' },
         h('div', { class: 'muted', style: 'font-size:.8rem' }, 'Usuário'),
         h('strong', { style: 'font-size:1.1rem' }, me.access.username),
-        me.access.expDate ? h('div', { class: 'muted', style: 'font-size:.82rem;margin-top:6px' }, `Vence em ${me.access.expDate.split('-').reverse().join('/')}`) : null)
+        me.access.expDate ? h('div', { class: 'muted', style: 'font-size:.82rem;margin-top:6px' }, `${me.access.isTrial ? 'Teste' : 'Assinatura'}: ${me.access.expired ? 'venceu' : 'vence'} em ${me.access.expDate.split('-').reverse().join('/')}`) : null)
       : h('p', { class: 'muted' }, 'Seu acesso foi criado e está sincronizando com o fornecedor. Atualize em instantes para ver o usuário.'),
-    h('p', { class: 'muted', style: 'font-size:.82rem' }, 'A senha aparece só no momento em que o acesso é criado, por segurança. Os e-mails de boas-vindas, vencimento e renovação chegam automaticamente no seu e-mail cadastrado.' + (me.accessSwapEnabled ? ' Para somar dias, use "Trocar por acesso".' : ''))) : null;
+    me.isClient ? h('a', { class: 'btn', href: '/area-cliente/' }, 'Abrir portal do cliente') : h('p', { class: 'muted', style: 'font-size:.82rem' }, 'A senha aparece só no momento em que o acesso é criado, por segurança. Os e-mails de boas-vindas, vencimento e renovação chegam automaticamente no seu e-mail cadastrado.' + (me.accessSwapEnabled ? ' Para somar dias, use "Trocar por acesso".' : ''))) : null;
 
   const histRows = me.history.length
     ? h('div', { class: 'rows' }, me.history.map((it) => {
