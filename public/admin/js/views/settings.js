@@ -117,7 +117,7 @@ export async function renderPortalConfig() {
 
 // Chave liga/desliga. `onChange(novoValor)` salva; se falhar, a chave volta.
 function switchBtn(label, on, onChange) {
-  const b = h('button', { class: 'switch', type: 'button', role: 'switch', 'aria-label': label });
+  const b = h('button', { class: 'app-switch', type: 'button', role: 'switch', 'aria-label': label });
   const set = (v) => { b.setAttribute('aria-checked', String(v)); b.dataset.on = v ? '1' : ''; };
   set(on);
   b.onclick = async () => {
