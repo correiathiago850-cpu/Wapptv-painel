@@ -27,13 +27,10 @@ const COMM_STATUS = { pending: ['Aguardando validação', 'expiring'], valid: ['
 const wrap = (...kids) => h('div', { style: 'max-width:620px;margin:0 auto;padding:16px' }, ...kids);
 let ACTIVE_TAB = 'painel'; // aba atual do painel do colaborador
 
-// Botões que enviam a mensagem com o código pelo WhatsApp: OCULTOS por enquanto
-// (a pedido do dono). Os botões de copiar continuam. Para mostrar de novo: true.
-const SHOW_WA_SHARE = false;
-// Aba "Divulgação": OCULTA por enquanto (a pedido do dono). Para mostrar de novo: true.
-const SHOW_DIVULGACAO = false;
-// Banner do topo OCULTO por enquanto (a pedido do dono). Para mostrar de novo: true.
-const SHOW_BANNER = false;
+// Chaves para esconder partes do portal (false = escondido). Todas ligadas desde 26/12/2026.
+const SHOW_WA_SHARE = true;   // botões que enviam o link pelo WhatsApp
+const SHOW_DIVULGACAO = true; // aba "Divulgação"
+const SHOW_BANNER = true;     // banner da tela de entrada
 // Banner ilustrado do topo (celular com a plataforma de streaming + tags dos apps + 💰).
 const BANNER_TAG = (dot, name) => `<span style="display:inline-flex;align-items:center;gap:5px;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);color:#fff;font-size:.68rem;font-weight:700;padding:3px 8px;border-radius:7px"><i style="width:7px;height:7px;border-radius:50%;background:${dot};display:inline-block"></i>${name}</span>`;
 const BANNER_PHONE = `<svg viewBox="0 0 110 212" style="width:100%;height:auto;display:block;transform:rotate(-7deg);filter:drop-shadow(0 10px 18px rgba(0,0,0,.45))">
@@ -154,8 +151,9 @@ function renderDashboard(me) {
       h('div', { class: 'ref-code-box' }, h('span', { class: 'muted' }, 'Código'), h('code', { class: 'ref-code-val' }, me.code)),
       h('button', { class: 'btn btn-sm', onclick: () => copyText(me.code) }, icon('copy', 16), 'Copiar')),
     h('div', { class: 'btn-row' },
-      SHOW_WA_SHARE ? h('a', { class: 'btn btn-primary', href: waShare, target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', 18), 'Compartilhar') : null,
-      h('button', { class: 'btn', onclick: () => copyText(link) }, icon('copy', 18), 'Copiar link')));
+      SHOW_WA_SHARE ? h('a', { class: 'btn btn-primary', href: waShare, target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', 18), 'Indicar pelo WhatsApp') : null,
+      h('button', { class: 'btn', onclick: () => copyText(link) }, icon('copy', 18), 'Copiar link')),
+    h('p', { class: 'muted', style: 'font-size:.82rem' }, 'Quem abrir o seu link já entra no checkout com o seu código preenchido. O código fica guardado no aparelho da pessoa por 30 dias.'));
 
   const resgate = h('section', { class: 'panel panel-pad form-grid' },
     h('h2', {}, 'Usar meu saldo'),

@@ -17,7 +17,7 @@ import { emailLinks, setOptout } from './email.js';
 import { mpConfig, createPreference, createPixPayment, createCardPayment, getPayment, findPaymentByRef } from './mercadopago.js';
 import { FINAL, createOrder, fulfillOrder, orderByRef, orderPublic, fulfillFreeTrial, existingTrialCredentials, reserveFreeTrial, releaseFreeTrial } from './checkout.js';
 import { trialKey } from './client-ip.js';
-import { refConfig, balance, clientHistory, clientPayouts, getPixKeyMasked, setPixKey, requestPixPayout, requestDaysPayout, daySwapOptions } from './referrals.js';
+import { refOwner, refConfig, balance, clientHistory, clientPayouts, getPixKeyMasked, setPixKey, requestPixPayout, requestDaysPayout, daySwapOptions } from './referrals.js';
 import { activateCardSubscription, cancelCardSubscription, subByLine, handleSubscriptionWebhook } from './subscriptions.js';
 import { activatePixAuto, cancelPixAuto, pixAutoByLine, applyPixAutoPayment } from './subscriptions-pix.js';
 import { asaasConfig, getPayment as asaasGetPayment } from './asaas.js';
@@ -508,7 +508,7 @@ export const portalRoutes = {
     // Limite REAL de teste: por IP (rede /64 no IPv6), por e-mail e por WhatsApp.
     // A vaga é reservada antes de criar o teste, então cliques repetidos e várias
     // abas/navegadores ao mesmo tempo não passam.
-    const resv = reserveFreeTrial({ ipKey, email: b.email, whatsapp: b.whatsapp, deviceId: ensureDevice(ctx) });
+    const resv = reserveFreeTrial({ ipKey, email: b.email, whatsapp: b.whatsapp, deviceId: ensureDevice(ctx), ref: b.ref });
     if (resv.reason) {
       audit({ actorType: 'customer', actorName: String(b.email || '').slice(0, 60), action: 'free_trial.blocked', ok: false, detail: `repetido por ${resv.reason} (${ipKey})`, ip: ctx.ip });
       // Mesmo aparelho: mostra os dados do teste que ele já tem.
@@ -806,13 +806,12 @@ export const portalRoutes = {
     const priceCents = Math.max(0, Math.round(Number(ctx.query.priceCents) || 0));
     const days = Math.max(0, Math.round(Number(ctx.query.days) || 0));
     if (!code) return { valid: false };
-    const rc = one('SELECT line_id FROM referral_codes WHERE code = ?', code);
-    if (!rc) return { valid: false, reason: 'Código de indicação inválido.' };
+    if (!refOwner(code)) return { valid: false, reason: 'Código de indicação inválido.' };
     // Regra: o desconto da indicação só vale para planos de 1 mês (30 dias) ou mais.
     if (days && days < 30) return { valid: false, reason: 'O desconto por indicação vale só para planos de 1 mês ou mais.' };
     const percent = Math.max(0, Math.min(100, Number(appSettings().referral_discount_percent) || 0));
     const discountCents = Math.round(priceCents * percent / 100);
-    return { valid: true, code, percent, discountCents, finalCents: Math.max(0, priceCents - discountCents), label: `${percent}% de desconto por indicação` };
+    return { valid: true, code, percent, discountCents, finalCents: Math.max(0, priceCents - discountCents), label: percent ? `${percent}% de desconto por indicação` : 'Código de indicação' };
   },
 
   // ---------- Indicação (indique e ganhe) ----------

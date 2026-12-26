@@ -16,7 +16,7 @@ import { mpConfig, createPixPayment } from './mercadopago.js';
 import { pauseCardForPixCycle } from './subscriptions-pix.js';
 import { createPixForOrder, pixReady } from './pix.js';
 import { checkCoupon, isRestricted, emailKey, phoneKey, cpfKey, markCouponUsed } from './coupons.js';
-import { recordReferralCommission } from './referrals.js';
+import { recordReferralCommission, refOwner } from './referrals.js';
 import { cleanSrc } from './conversions.js';
 import { log, nowIso, fail, parsePhone } from './util.js';
 import { randomBytes } from 'node:crypto';
@@ -47,10 +47,10 @@ export function priceFor(plan, { coupon, ref, ...who } = {}) {
     else if (isRestricted(r.coupon)) fail(400, r.message);
   }
   if (ref && plan.days >= 30) {
-    const rc = one('SELECT line_id FROM referral_codes WHERE code=?', String(ref).toUpperCase());
-    if (rc) {
+    const own = refOwner(ref); // código de cliente OU de colaborador
+    if (own) {
       const pct = Math.max(0, Math.min(100, Number(appSettings().referral_discount_percent) || 0));
-      price = Math.max(0, price - Math.round((price * pct) / 100)); refCode = String(ref).toUpperCase();
+      price = Math.max(0, price - Math.round((price * pct) / 100)); refCode = own.code;
     }
   }
   return { amountCents: price, couponCode, refCode, bonusDays };
@@ -171,13 +171,13 @@ function failOrder(order, what, e) {
 // mas sem estender dias automaticamente (o cliente escolhe Pix ou troca por dias).
 async function applyReferral(order, newLabel) {
   if (!order.ref_code) return;
-  const rc = one('SELECT line_id FROM referral_codes WHERE code=?', order.ref_code);
-  if (!rc) return;
+  const own = refOwner(order.ref_code);
+  if (!own) return;
   const fresh = orderByRef(order.ref) || order; // pega o status final já gravado (fulfilled)
-  try {
+  if (own.line) try {
     run(`INSERT INTO referrals(referrer_line_id, code, referred_label, status, reward_days, created_at, confirmed_at, bonus_applied)
          VALUES(?,?,?, 'confirmed', 0, ?, ?, 1)`,
-      rc.line_id, order.ref_code, newLabel || 'Indicação', nowIso(), nowIso());
+      own.line, order.ref_code, newLabel || 'Indicação', nowIso(), nowIso());
   } catch (e) { log('referrals (histórico) não gravado:', e.message); }
   // Comissão em dinheiro — só em compra REAL e paga (a própria função barra teste/grátis/autoindicação).
   try { recordReferralCommission(fresh, newLabel, fresh.line_id); } catch (e) { log('comissão não registrada:', e.message); }
@@ -367,13 +367,13 @@ export const freeTrialBlocked = (ipKey) => freeTrialBlockReason({ ipKey }) !== n
 // Reserva a vaga ANTES de chamar o fornecedor (numa transação): assim dois cliques
 // ou várias abas ao mesmo tempo não criam vários testes. Devolve o id da reserva ou
 // o motivo do bloqueio.
-export function reserveFreeTrial({ ipKey, email, whatsapp, deviceId }) {
+export function reserveFreeTrial({ ipKey, email, whatsapp, deviceId, ref }) {
   db.exec('BEGIN IMMEDIATE');
   try {
     const reason = freeTrialBlockReason({ ipKey, email, whatsapp, deviceId });
     if (reason) { db.exec('ROLLBACK'); return { reason }; }
-    const r = run('INSERT INTO free_trials(ip, email, whatsapp, username, order_ref, created_at, email_key, phone_key, device_id) VALUES(?,?,?,?,?,?,?,?,?)',
-      String(ipKey || ''), String(email || ''), String(whatsapp || ''), '', '', nowIso(), emailKey(email) || null, phoneKey(whatsapp) || null, deviceId || null);
+    const r = run('INSERT INTO free_trials(ip, email, whatsapp, username, order_ref, created_at, email_key, phone_key, device_id, ref_code) VALUES(?,?,?,?,?,?,?,?,?,?)',
+      String(ipKey || ''), String(email || ''), String(whatsapp || ''), '', '', nowIso(), emailKey(email) || null, phoneKey(whatsapp) || null, deviceId || null, refOwner(ref)?.code || null);
     db.exec('COMMIT');
     return { id: Number(r.lastInsertRowid) };
   } catch (e) { try { db.exec('ROLLBACK'); } catch { /* já desfeito */ } throw e; }

@@ -55,9 +55,8 @@ function pub() {
   };
 }
 
-// "Trocar saldo por acesso" no portal do colaborador. OCULTO por enquanto (a pedido
-// do dono). O código continua aqui: para voltar, é só trocar para true.
-const ACCESS_SWAP_ENABLED = false;
+// "Trocar saldo por acesso" no portal do colaborador (false = escondido e recusado).
+const ACCESS_SWAP_ENABLED = true;
 
 function meData(aff) {
   const owner = ownerOf(aff); const cfg = refConfig(); const p = pub();

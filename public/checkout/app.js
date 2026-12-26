@@ -1,5 +1,6 @@
 // Checkout público (esboço). Passo 1: escolher plano. Passo 2: dados + pagamento.
 import { parsePhone, maskPhone } from '/assets/phone.js';
+import { getRef, changeRef } from '/assets/ref.js';
 const view = document.getElementById('view');
 const subtitle = document.getElementById('subtitle');
 
@@ -278,6 +279,7 @@ async function loadPlans() {
   }
 }
 
+const checkRef = (code, plan) => fetch(`/api/portal/validate-referral?code=${encodeURIComponent(code)}&priceCents=${plan.priceCents}&days=${plan.days}`).then((x) => x.json()).catch(() => ({ valid: false, reason: 'Erro ao validar o código.' }));
 let openedFromEmail = false;
 function renderPlans(plans) {
   setDemoBanner(true);
@@ -302,7 +304,14 @@ function renderPlans(plans) {
         el('button', { class: 'btn btn-green btn-block', onclick: () => renderCheckout(p) }, 'Assinar agora'))));
   }
 
-  view.replaceChildren(grid);
+  const invited = el('div', { class: 'panel', style: 'display:none;margin-bottom:14px;border-color:#22c55e' });
+  view.replaceChildren(invited, grid);
+  // Veio por indicação: avisa já na lista de planos.
+  const sample = paid.find((p) => p.days >= 30);
+  if (getRef() && sample) checkRef(getRef(), sample).then((r) => {
+    if (!r.valid) return;
+    invited.replaceChildren(el('b', {}, 'Você foi indicado!'), el('div', { class: 'trust', style: 'display:block' }, `${r.percent ? `${r.percent}% de desconto já garantido` : 'Código já aplicado'} com o código ${r.code}.`)); invited.style.display = '';
+  });
   highlightPlanFromUrl();
   // Link do e-mail com cupom e plano: abre direto esse plano (uma vez; "Trocar plano" continua valendo).
   const q = new URLSearchParams(location.search);
@@ -369,7 +378,7 @@ function renderFreeTrial(plan) {
     if (tel.error) { show(tel.error); phone.focus(); return; }
     btn.disabled = true; const old = btn.textContent; btn.textContent = 'Liberando…';
     try {
-      const ref = new URLSearchParams(location.search).get('ref') || undefined;
+      const ref = getRef() || undefined;
       const r = await fetch('/api/portal/checkout/free-trial', {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-requested-with': 'fetch' },
         body: JSON.stringify({ planId: plan.id, name: name.value.trim(), email: email.value.trim(), whatsapp: phone.value.trim() || undefined, ref }),
@@ -432,8 +441,13 @@ function renderCheckout(plan) {
   setMethod('pix');
 
   // Cupom de desconto
-  let finalCents = plan.priceCents;
+  let couponCents = plan.priceCents; let refPercent = 0; // cupom primeiro, depois a indicação (igual ao servidor)
   const priceEl = el('div', { class: 's-price' }, money(plan.priceCents));
+  const paintPrice = () => {
+    const final = Math.max(0, couponCents - Math.round((couponCents * refPercent) / 100));
+    if (final < plan.priceCents) priceEl.replaceChildren(el('span', { class: 'old-price' }, money(plan.priceCents)), el('span', {}, money(final)));
+    else priceEl.replaceChildren(document.createTextNode(money(plan.priceCents)));
+  };
   const couponInput = el('input', { class: 'input', placeholder: 'Tem um cupom?' });
   const couponMsg = el('div', { class: 'coupon-msg' });
   const applyCoupon = async () => {
@@ -443,14 +457,13 @@ function renderCheckout(plan) {
     try {
       const r = await fetch(`/api/portal/validate-coupon?code=${encodeURIComponent(code)}&priceCents=${plan.priceCents}&planId=${plan.id}&email=${encodeURIComponent(email.value.trim())}`).then((x) => x.json());
       if (r.valid) {
-        finalCents = r.finalCents;
+        couponCents = r.finalCents;
         couponMsg.className = 'coupon-msg ok'; couponMsg.textContent = `✓ ${r.label} aplicado`;
-        priceEl.replaceChildren(el('span', { class: 'old-price' }, money(plan.priceCents)), el('span', {}, money(finalCents)));
       } else {
-        finalCents = plan.priceCents;
+        couponCents = plan.priceCents;
         couponMsg.className = 'coupon-msg err'; couponMsg.textContent = r.message || 'Cupom inválido.';
-        priceEl.replaceChildren(document.createTextNode(money(plan.priceCents)));
       }
+      paintPrice();
     } catch { couponMsg.className = 'coupon-msg err'; couponMsg.textContent = 'Erro ao validar o cupom.'; }
   };
   // Cupom vindo do link do e-mail (?cupom=): já preenche e aplica ao digitar o e-mail.
@@ -463,32 +476,29 @@ function renderCheckout(plan) {
     couponMsg);
 
   // Código de indicação (desconto para quem foi indicado). Preenche sozinho pelo link ?ref=.
-  const refParam = (new URLSearchParams(location.search).get('ref') || '').toUpperCase();
-  const refInput = el('input', { class: 'input', placeholder: 'Código de indicação' });
-  if (refParam) refInput.value = refParam;
+  const refInput = el('input', { class: 'input', placeholder: 'Código de indicação', maxlength: '20', autocapitalize: 'characters' });
+  const fromLink = getRef();
+  if (fromLink) refInput.value = fromLink;
   const refMsg = el('div', { class: 'coupon-msg' });
+  // Trocou ou apagou o código: vale o que está no campo.
   const applyRef = async () => {
-    const code = refInput.value.trim();
-    if (!code) return;
+    const code = refInput.value.trim().toUpperCase(); refInput.value = code;
+    if (!code) { changeRef(''); refPercent = 0; refMsg.className = 'coupon-msg'; refMsg.textContent = ''; paintPrice(); return; }
     refMsg.className = 'coupon-msg'; refMsg.textContent = 'Validando…';
-    try {
-      const r = await fetch(`/api/portal/validate-referral?code=${encodeURIComponent(code)}&priceCents=${plan.priceCents}&days=${plan.days}`).then((x) => x.json());
-      if (r.valid) {
-        finalCents = r.finalCents;
-        refMsg.className = 'coupon-msg ok'; refMsg.textContent = `✓ ${r.label} aplicado`;
-        priceEl.replaceChildren(el('span', { class: 'old-price' }, money(plan.priceCents)), el('span', {}, money(finalCents)));
-      } else {
-        finalCents = plan.priceCents;
-        refMsg.className = 'coupon-msg err'; refMsg.textContent = r.reason || 'Código de indicação inválido.';
-        priceEl.replaceChildren(document.createTextNode(money(plan.priceCents)));
-      }
-    } catch { refMsg.className = 'coupon-msg err'; refMsg.textContent = 'Erro ao validar o código.'; }
+    const r = await checkRef(code, plan);
+    if (refInput.value.trim().toUpperCase() !== code) return; // mudou enquanto validava
+    refPercent = r.valid ? r.percent : 0;
+    if (r.valid) changeRef(code); else if (/inv[aá]lido/i.test(r.reason || '')) changeRef('');
+    refMsg.className = `coupon-msg ${r.valid ? 'ok' : 'err'}`;
+    refMsg.textContent = r.valid ? `✓ ${r.label} aplicado.${code === fromLink ? ' Se preferir, você pode trocar o código.' : ''}` : r.reason || 'Código de indicação inválido.';
+    paintPrice();
   };
+  refInput.addEventListener('change', applyRef);
   const refPanel = el('div', { class: 'panel' },
     el('h4', {}, 'Código de indicação'),
     el('div', { class: 'coupon-row' }, refInput, el('button', { class: 'btn btn-dark', onclick: applyRef }, 'Aplicar')),
     refMsg);
-  if (refParam) applyRef();
+  if (fromLink) applyRef();
 
   const apiPost = (path, body) => fetch(path, {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-requested-with': 'fetch' }, body: JSON.stringify(body),

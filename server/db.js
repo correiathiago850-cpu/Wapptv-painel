@@ -221,6 +221,7 @@ for (const c of ['bonus_days INTEGER NOT NULL DEFAULT 0', 'offer_token TEXT', 'd
   try { db.exec(`ALTER TABLE checkout_orders ADD COLUMN ${c}`); } catch { /* já existe */ }
 }
 try { db.exec('ALTER TABLE free_trials ADD COLUMN device_id TEXT'); } catch { /* já existe */ }
+try { db.exec('ALTER TABLE free_trials ADD COLUMN ref_code TEXT'); } catch { /* já existe */ } // quem indicou o teste
 // Aparelho usado na compra/teste (botão certo da loja no e-mail).
 try { db.exec("ALTER TABLE checkout_orders ADD COLUMN device TEXT NOT NULL DEFAULT ''"); } catch { /* já existe */ }
 // Cliente (teste ou ativo) que entrou no portal do colaborador com o acesso do app.

@@ -106,6 +106,15 @@ export function balance(owner) {
   };
 }
 
+/** Dono de um código de indicação: cliente (line) ou colaborador (aff). null = código não existe. */
+export function refOwner(code) {
+  const c = String(code || '').trim().toUpperCase(); if (!c) return null;
+  const rc = one('SELECT line_id FROM referral_codes WHERE code=?', c);
+  if (rc) return { code: c, line: Number(rc.line_id) };
+  const aff = one('SELECT id FROM affiliates WHERE code=?', c);
+  return aff ? { code: c, aff: aff.id } : null;
+}
+
 // ---------- Registrar comissão (checkout, compra PAGA e REAL) ----------
 export function recordReferralCommission(order, buyerUsername, buyerLineId) {
   try {

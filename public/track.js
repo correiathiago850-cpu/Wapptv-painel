@@ -14,3 +14,10 @@
   hit();
   setInterval(function () { if (document.visibilityState === 'visible') hit(); }, 60000);
 })();
+// Link de indicação aberto em qualquer página: guarda o código para o checkout (ver assets/ref.js).
+(function () {
+  try {
+    var c = (new URLSearchParams(location.search).get('ref') || '').trim().toUpperCase();
+    if (/^[A-Z0-9_-]{3,20}$/.test(c) && location.pathname.indexOf('/renovar') !== 0 && location.pathname.indexOf('/retorno') < 0) localStorage.setItem('wtv_ref', JSON.stringify({ code: c, at: Date.now() }));
+  } catch (e) { /* ignora */ }
+})();
