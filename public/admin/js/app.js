@@ -22,6 +22,7 @@ import { renderPortalApps } from './views/portal-apps.js';
 import { renderFinance } from './views/finance.js';
 import { renderCheckoutConfig } from './views/checkout-config.js';
 import { renderCheckoutOrders } from './views/checkout-orders.js';
+import { renderEmailsSent } from './views/email-sent.js';
 import { renderEmailResults } from './views/email-results.js';
 import { renderSettings, renderPortalConfig, renderAppConfig } from './views/settings.js';
 import { renderResellers } from './views/resellers.js';
@@ -63,6 +64,7 @@ const NAV = [
   { href: '#/app-wapptv', label: 'Aplicativo Wapp TV', icon: 'tv', match: /^\/app-wapptv/ },
   { section: 'E-mails automáticos' },
   { href: '#/emails', label: 'Visão geral', icon: 'layers', match: /^\/emails$/ },
+  { href: '#/emails-enviados', label: 'E-mails enviados', icon: 'mail', match: /^\/emails-enviados/ },
   { href: '#/emails-resultado', label: 'Resultado dos e-mails', icon: 'wallet', match: /^\/emails-resultado/ },
   { href: '#/mensagens-teste', label: '1. Teste grátis', icon: 'mail', match: /^\/mensagens-teste/ },
   { href: '#/mensagens-compra', label: '2. Compra e indicação', icon: 'mail', match: /^\/mensagens-compra/ },
@@ -95,6 +97,7 @@ const ROUTES = [
   [/^\/financeiro$/, renderFinance],
   [/^\/checkout$/, renderCheckoutConfig],
   [/^\/checkout-pedidos$/, renderCheckoutOrders],
+  [/^\/emails-enviados$/, renderEmailsSent],
   [/^\/emails-resultado$/, renderEmailResults],
   [/^\/apps-portal$/, renderPortalApps],
   [/^\/portal$/, renderPortalConfig],

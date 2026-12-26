@@ -307,6 +307,14 @@ export async function renderCustomer({ params, navigate }) {
             : h('button', { class: 'btn btn-ghost btn-sm', onclick: () => voidPayment(p) }, 'Estornar'))))
         : empty('Nenhum pagamento registrado para este cliente.')),
 
+    h('section', { class: 'panel' },
+      h('div', { class: 'panel-head' }, h('h2', {}, `E-mails enviados (${data.emails.items.length})`)),
+      data.emails.optout ? h('p', { class: 'hint', style: 'padding:0 16px' }, 'Este cliente pediu para não receber promoções.') : null,
+      data.emails.items.length
+        ? h('div', { class: 'rows' }, data.emails.items.map((m) => h('div', { class: 'row' },
+          h('div', { class: 'who' }, h('strong', { style: 'white-space:normal' }, m.label), h('span', { class: 'num' }, fmtDateTime(m.sentAt))), h('span', { class: 'pill' }, m.group))))
+        : empty(data.emails.email ? 'Nenhum e-mail automático enviado para este cliente.' : 'Este cliente não tem e-mail cadastrado, por isso não recebe nada.')),
+
     h('div', { class: 'grid grid-2' },
       h('section', { class: 'panel' },
         h('div', { class: 'panel-head' }, h('h2', {}, 'Histórico de operações')),

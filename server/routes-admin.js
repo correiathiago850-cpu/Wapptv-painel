@@ -20,6 +20,7 @@ import { fulfillOrder, orderByRef } from './checkout.js';
 import { approvedPayment, problemCount } from './reconcile.js';
 import { runJob, jobByKey } from './extend.js';
 import { conversionReport, attributor } from './conversions.js';
+import { emailsOfLine, emailHistory } from './email-history.js';
 import { resolveClientIp, trialKey } from './client-ip.js';
 import { autoConfig, emailLinks, emailMap, sampleEmail, sendSample, inviteConfig, catchupList, sendCatchup, sendTestEmail, welcomeConfig, trialWelcomeConfig, TRIAL_WELCOME_DEFAULT_MSG, TRIAL_WELCOME_DEFAULT_SUBJECT, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
 import { refConfig, balance as refBalance, verifyCommission, verifyClientCommissions, verifyOwnerCommissions, adminSetCommission, adminAdjustByCode, markPayoutPaid, rejectPayout } from './referrals.js';
@@ -413,6 +414,7 @@ export const adminRoutes = {
     audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'order.resolved', ok: true, detail: j.key, ip: ctx.ip });
     return { ok: true };
   },
+  'GET /emails-sent': async (ctx) => { await syncLines().catch(() => {}); return emailHistory(ctx.query); },
   'GET /email-conversions': async (ctx) => { await syncLines().catch(() => {}); return conversionReport(Math.max(0, Math.min(3650, Number(ctx.query.days ?? 30) || 0))); },
   'GET /plans': () => ({
     items: all('SELECT * FROM sale_plans ORDER BY sort, id').map(planView),
@@ -747,6 +749,7 @@ export const adminRoutes = {
     return {
       customer: adminView(l),
       payments: all('SELECT * FROM payments WHERE line_id = ? ORDER BY paid_at DESC', l.id),
+      emails: emailsOfLine(l),
       history: all('SELECT * FROM audit WHERE line_id = ? ORDER BY id DESC LIMIT 30', l.id),
       tickets: all('SELECT * FROM tickets WHERE line_id = ? ORDER BY updated_at DESC', l.id),
     };
