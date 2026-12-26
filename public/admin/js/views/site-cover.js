@@ -1,4 +1,5 @@
-// Capa do site: o carrossel do topo de wapptv.tv. Nada muda no site até tocar em "Publicar".
+// Editar site: capa, streamings, canais, categorias, prints, logo e contato de wapptv.tv.
+// Nada muda no site até tocar em "Publicar no site".
 import { h, icon, toast, confirmModal, fmtDateTime } from '../ui.js';
 import { get, post, put } from '../api.js';
 
@@ -23,18 +24,41 @@ async function upload(file, maxW, maxH) {
   }
 }
 
+const TABS = [['capa', 'Capa'], ['streamings', 'Streamings'], ['canais', 'Canais'], ['categorias', 'Categorias'], ['prints', 'Prints do app'], ['geral', 'Logo e contato']];
+const PART = { capa: 'slides', streamings: 'vitA', canais: 'vitB', categorias: 'cats', prints: 'prints', geral: 'geral' };
+const clone = (x) => JSON.parse(JSON.stringify(x));
+
 export async function renderSiteCover() {
   let d = await get('/site-cover');
-  let slides = d.slides.map((s) => ({ ...s })); let dirty = false; let openAt = -1;
+  const parts = Object.values(PART);
+  const w = Object.fromEntries(parts.map((k) => [k, clone(d[k])])); // cópia em edição
+  const dirty = new Set(); let tab = 'capa'; let openAt = -1;
   const list = h('div', { class: 'form-grid' });
   const state = h('span', { class: 'muted' });
   const publish = h('button', { class: 'btn btn-primary', type: 'button', onclick: save }, 'Publicar no site');
-  const touch = () => { dirty = true; paintState(); };
+  const addBtn = h('button', { class: 'btn', type: 'button', onclick: () => add() });
+  const resetBtn = h('button', { class: 'btn btn-sm', type: 'button', onclick: () => reset() }, 'Voltar esta parte para a original');
+  const touch = () => { dirty.add(PART[tab]); paintState(); };
+  const nameOf = (part) => TABS.find(([k]) => PART[k] === part)[1];
   function paintState() {
-    publish.disabled = !dirty;
-    state.textContent = dirty ? 'Há mudanças que ainda não foram para o site.' : d.custom ? `Publicada em ${fmtDateTime(d.at)}` : 'O site está com a capa original.';
+    publish.disabled = !dirty.size;
+    state.textContent = dirty.size ? `Ainda não foi para o site: ${[...dirty].map(nameOf).join(', ')}.` : d.at ? `Última publicação: ${fmtDateTime(d.at)}` : 'O site está como veio de fábrica.';
   }
   const field = (label, el, hint) => h('div', { class: 'field' }, h('label', {}, label, el), hint ? h('span', { class: 'hint' }, hint) : null);
+
+  function photoField(obj, key, label, hint, wd, hh, removable, after) {
+    const file = h('input', { type: 'file', accept: 'image/*', hidden: true });
+    const btn = h('button', { class: 'btn btn-sm', type: 'button', onclick: () => file.click() }, label);
+    const del = removable ? h('button', { class: 'btn btn-sm', type: 'button', hidden: !obj[key], onclick: () => { obj[key] = ''; del.hidden = true; touch(); after(); } }, 'Tirar') : null;
+    file.onchange = async () => {
+      const f = file.files[0]; if (!f) return;
+      btn.disabled = true; btn.textContent = 'Enviando…';
+      try { obj[key] = await upload(f, wd, hh); if (del) del.hidden = false; touch(); after(); } catch (e) { toast(e.message, 'err'); }
+      btn.disabled = false; btn.textContent = label; file.value = '';
+    };
+    return h('div', { class: 'field' }, h('div', { class: 'btn-row' }, btn, del), hint ? h('span', { class: 'hint' }, hint) : null, file);
+  }
+  const input = (obj, key, max, ph, after, multi) => { const el = h(multi ? 'textarea' : 'input', { class: 'input', maxlength: max, placeholder: ph || '' }); el.value = obj[key] || ''; el.addEventListener('input', () => { obj[key] = el.value; touch(); after?.(); }); return el; };
 
   function editor(s) {
     const prev = h('div', { class: 'cover-prev', 'aria-label': 'Como fica no celular' });
@@ -45,18 +69,7 @@ export async function renderSiteCover() {
     ].filter(Boolean));
     const text = (key, max, ph, multi) => { const el = h(multi ? 'textarea' : 'input', { class: 'input', maxlength: max, placeholder: ph }); el.value = s[key] || ''; el.addEventListener('input', () => { s[key] = el.value; touch(); paint(); }); return el; };
     const pick = (key, opts) => { const el = h('select', { class: 'input' }, opts.map(([v, l]) => h('option', { value: v }, l))); el.value = s[key]; el.onchange = () => { s[key] = el.value; touch(); paint(); }; return el; };
-    const photo = (key, label, hint, w, hh, removable) => {
-      const file = h('input', { type: 'file', accept: 'image/*', hidden: true });
-      const btn = h('button', { class: 'btn btn-sm', type: 'button', onclick: () => file.click() }, label);
-      const del = removable ? h('button', { class: 'btn btn-sm', type: 'button', hidden: !s[key], onclick: () => { s[key] = ''; del.hidden = true; touch(); paint(); } }, 'Tirar') : null;
-      file.onchange = async () => {
-        const f = file.files[0]; if (!f) return;
-        btn.disabled = true; btn.textContent = 'Enviando…';
-        try { s[key] = await upload(f, w, hh); if (del) del.hidden = false; touch(); paint(); } catch (e) { toast(e.message, 'err'); }
-        btn.disabled = false; btn.textContent = label; file.value = '';
-      };
-      return h('div', { class: 'field' }, h('div', { class: 'btn-row' }, btn, del), h('span', { class: 'hint' }, hint), file);
-    };
+    const photo = (key, label, hint, wd, hh, removable) => photoField(s, key, label, hint, wd, hh, removable, paint);
     paint();
     return h('div', { class: 'form-grid', style: 'margin-top:14px' },
       h('div', {}, prev, h('span', { class: 'hint' }, 'Como fica no celular (aproximado).')),
@@ -70,43 +83,98 @@ export async function renderSiteCover() {
       field('Classificação', pick('age', AGES)));
   }
 
-  function paint() {
-    list.replaceChildren(...slides.map((s, i) => {
-      const move = (to) => { slides.splice(to, 0, slides.splice(i, 1)[0]); if (openAt === i) openAt = to; else openAt = -1; touch(); paint(); };
-      return h('section', { class: 'panel panel-pad', style: s.on ? null : 'opacity:.65' },
-        h('div', { class: 'cover-item' }, h('img', { src: url(s.image) || '/icon.svg', alt: '' }),
-          h('div', {}, h('strong', {}, `${i + 1}. ${s.title || 'Sem título'}`), h('div', { class: 'muted', style: 'font-size:.85rem' }, [s.on ? s.kind : 'Escondido do site', s.on ? s.meta : ''].filter(Boolean).join(' · ')))),
-        h('div', { class: 'btn-row', style: 'margin-top:10px' },
-          h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => { openAt = openAt === i ? -1 : i; paint(); } }, openAt === i ? 'Fechar' : 'Editar'),
-          h('button', { class: 'btn btn-sm', type: 'button', disabled: i === 0, 'aria-label': `Subir destaque ${i + 1}`, onclick: () => move(i - 1) }, '↑'),
-          h('button', { class: 'btn btn-sm', type: 'button', disabled: i === slides.length - 1, 'aria-label': `Descer destaque ${i + 1}`, onclick: () => move(i + 1) }, '↓'),
-          h('button', { class: 'btn btn-sm', type: 'button', onclick: () => { s.on = !s.on; touch(); paint(); } }, s.on ? 'Esconder' : 'Mostrar'),
-          h('button', { class: 'btn btn-sm btn-danger', type: 'button', 'aria-label': `Remover destaque ${i + 1}`, onclick: async () => { if (!(await confirmModal('Remover destaque', `Tirar "${s.title || 'este destaque'}" da capa? Ele só sai do site quando você publicar.`, { confirmLabel: 'Remover', danger: true }))) return; slides.splice(i, 1); openAt = -1; touch(); paint(); } }, icon('trash', 16))),
-        openAt === i ? editor(s) : null);
-    }));
+  const confirmDel = (name) => confirmModal('Remover', `Tirar "${name || 'este item'}"? Só sai do site quando você publicar.`, { confirmLabel: 'Remover', danger: true });
+  // Botões comuns de uma lista: subir, descer e remover.
+  function tools(arr, i, name, min = 1) {
+    const move = (to) => { arr.splice(to, 0, arr.splice(i, 1)[0]); openAt = openAt === i ? to : -1; touch(); paint(); };
+    return [
+      h('button', { class: 'btn btn-sm', type: 'button', disabled: i === 0, 'aria-label': `Subir ${i + 1}`, onclick: () => move(i - 1) }, '↑'),
+      h('button', { class: 'btn btn-sm', type: 'button', disabled: i === arr.length - 1, 'aria-label': `Descer ${i + 1}`, onclick: () => move(i + 1) }, '↓'),
+      h('button', { class: 'btn btn-sm btn-danger', type: 'button', disabled: arr.length <= min, 'aria-label': `Remover ${i + 1}`, onclick: async () => { if (!(await confirmDel(name))) return; arr.splice(i, 1); openAt = -1; touch(); paint(); } }, icon('trash', 16)),
+    ];
   }
-  const add = () => { if (slides.length >= 12) return toast('Use no máximo 12 destaques.', 'err'); slides.unshift({ kind: 'Série', title: '', desc: '', meta: '', age: 'L', pos: 'center', on: true, image: '', titleImage: '' }); openAt = 0; touch(); paint(); list.firstChild.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  const slideCard = (s, i, arr) => h('section', { class: 'panel panel-pad', style: s.on ? null : 'opacity:.65' },
+    h('div', { class: 'cover-item' }, h('img', { src: url(s.image) || '/icon.svg', alt: '' }),
+      h('div', {}, h('strong', {}, `${i + 1}. ${s.title || 'Sem título'}`), h('div', { class: 'muted', style: 'font-size:.85rem' }, s.on ? [s.kind, s.meta].filter(Boolean).join(' · ') : 'Escondido do site'))),
+    h('div', { class: 'btn-row', style: 'margin-top:10px' },
+      h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => { openAt = openAt === i ? -1 : i; paint(); } }, openAt === i ? 'Fechar' : 'Editar'),
+      h('button', { class: 'btn btn-sm', type: 'button', onclick: () => { s.on = !s.on; touch(); paint(); } }, s.on ? 'Esconder' : 'Mostrar'), tools(arr, i, s.title)),
+    openAt === i ? editor(s) : null);
+  // Logo de streaming/canal ou foto de categoria: nome e imagem direto no cartão.
+  const itemCard = (logo) => (x, i, arr) => {
+    const img = h('img', { alt: '', class: logo ? 'logo' : '' }); const show = () => { img.src = url(x.image) || '/icon.svg'; }; show();
+    return h('section', { class: 'panel panel-pad' },
+      h('div', { class: 'cover-item' }, img, h('div', {}, field(`Nome ${i + 1}`, input(x, 'name', 40, logo ? 'Ex.: Netflix' : 'Ex.: Filmes')))),
+      h('div', { style: 'display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:flex-start' },
+        photoField(x, 'image', 'Trocar imagem', '', logo ? 480 : 1000, logo ? 300 : 1000, true, show), h('div', { class: 'btn-row' }, tools(arr, i, x.name))));
+  };
+  const note = (t) => h('p', { class: 'muted', style: 'margin:0' }, t);
+  const bigPhoto = (obj, key, label, hint, wd, hh, empty) => {
+    const img = h('img', { alt: '', style: 'max-width:220px;max-height:160px;border-radius:10px;background:#000;object-fit:contain' }); const none = h('span', { class: 'muted' }, empty);
+    const show = () => { img.hidden = !obj[key]; none.hidden = Boolean(obj[key]); if (obj[key]) img.src = url(obj[key]); }; show();
+    return h('section', { class: 'panel panel-pad form-grid' }, h('strong', {}, label), h('div', {}, img, none), photoField(obj, key, 'Trocar imagem', hint, wd, hh, true, show));
+  };
+  const VIEW = {
+    capa: () => [note('Os destaques que passam no topo do site, nesta ordem.'), w.slides.map(slideCard)],
+    streamings: () => [note('A fileira de logos que passa no site. Melhor usar PNG sem fundo.'), h('section', { class: 'panel panel-pad' }, field('Título da fileira', input(w.vitA, 'title', 40, 'Streamings'))), w.vitA.items.map(itemCard(true))],
+    canais: () => [note('A segunda fileira de logos. Melhor usar PNG sem fundo.'), h('section', { class: 'panel panel-pad' }, field('Título da fileira', input(w.vitB, 'title', 40, 'Canais'))), w.vitB.items.map(itemCard(true))],
+    categorias: () => [note('Os quadros de Filmes, Séries, Esportes. Melhor usar foto deitada. Sem foto, aparece um desenho padrão.'), w.cats.map(itemCard(false))],
+    prints: () => [note('Fotos das telas do aplicativo. Sem foto, o site mostra uma tela de exemplo.'),
+      [['tv', 'Na TV'], ['catalogo', 'Catálogo'], ['categorias', 'Categorias'], ['inicio', 'Tela inicial']].map(([k, l]) => bigPhoto(w.prints, k, l, '', 1200, 1200, 'Usando a tela de exemplo.'))],
+    geral: () => [bigPhoto(w.geral, 'logo', 'Logo do site', 'PNG sem fundo. Sem imagem, vale a logo atual da Wapp TV.', 700, 300, 'Usando a logo atual da Wapp TV.'),
+      h('section', { class: 'panel panel-pad form-grid' },
+        field('Nome da marca', input(w.geral, 'brand', 30, 'wapp tv')),
+        field('WhatsApp do site', input(w.geral, 'whatsapp', 20, '(84) 99999-1234'), 'Recebe quem toca nos botões de WhatsApp do site.'),
+        field('Mensagem do botão flutuante', input(w.geral, 'waFabMsg', 300, '', null, true)),
+        field('Mensagem do botão de suporte', input(w.geral, 'waSupportMsg', 300, '', null, true)),
+        field('Link do botão "Área do cliente"', input(w.geral, 'clientAreaUrl', 300, '/area-cliente/')),
+        field('Empresa e CNPJ (rodapé)', input(w.geral, 'footerCompany', 160)))],
+  };
+  const ADD = {
+    capa: ['Novo destaque', () => { w.slides.unshift({ kind: 'Série', title: '', desc: '', meta: '', age: 'L', pos: 'center', on: true, image: '', titleImage: '' }); openAt = 0; }, () => w.slides.length < 12],
+    streamings: ['Novo streaming', () => w.vitA.items.unshift({ name: '', image: '' }), () => w.vitA.items.length < 40],
+    canais: ['Novo canal', () => w.vitB.items.unshift({ name: '', image: '' }), () => w.vitB.items.length < 40],
+    categorias: ['Nova categoria', () => w.cats.unshift({ name: '', art: 'city', image: '' }), () => w.cats.length < 12],
+  };
+  const tabs = h('div', { class: 'btn-row', role: 'group', 'aria-label': 'Partes do site' });
+  function paint() {
+    tabs.replaceChildren(...TABS.map(([k, l]) => h('button', { type: 'button', class: `btn btn-sm ${k === tab ? 'btn-primary' : ''}`, 'aria-pressed': String(k === tab), onclick: () => { tab = k; openAt = -1; paint(); } }, l)));
+    addBtn.hidden = !ADD[tab]; if (ADD[tab]) addBtn.replaceChildren(icon('plus', 18), ADD[tab][0]);
+    resetBtn.hidden = !d.changed.includes(PART[tab]) && !dirty.has(PART[tab]);
+    list.replaceChildren(...VIEW[tab]().flat(9).filter(Boolean));
+    paintState();
+  }
+  function add() {
+    const [, make, ok] = ADD[tab];
+    if (!ok()) { toast('Chegou no máximo de itens desta parte.', 'err'); return; }
+    make(); touch(); paint(); list.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
   async function save() {
-    const bad = slides.findIndex((s) => !s.image || !s.title.trim());
-    if (bad >= 0) { openAt = bad; paint(); list.children[bad].scrollIntoView({ behavior: 'smooth' }); return toast(`Destaque ${bad + 1}: falta ${slides[bad].image ? 'o título' : 'a foto de fundo'}.`, 'err'); }
+    const bad = dirty.has('slides') ? w.slides.findIndex((s) => !s.image || !s.title.trim()) : -1;
+    if (bad >= 0) { tab = 'capa'; openAt = bad; paint(); toast(`Destaque ${bad + 1}: falta ${w.slides[bad].image ? 'o título' : 'a foto de fundo'}.`, 'err'); return; }
     publish.disabled = true; publish.textContent = 'Publicando…';
-    try { d = await put('/site-cover', { slides }); slides = d.slides.map((s) => ({ ...s })); dirty = false; openAt = -1; paint(); toast('Capa publicada no site.', 'ok'); } catch (e) { toast(e.message, 'err'); }
+    try {
+      d = await put('/site-cover', Object.fromEntries([...dirty].map((k) => [k, w[k]])));
+      for (const k of parts) w[k] = clone(d[k]); dirty.clear(); openAt = -1; paint(); toast('Publicado no site.', 'ok');
+    } catch (e) { toast(e.message, 'err'); }
     publish.textContent = 'Publicar no site'; paintState();
   }
-  const reset = async () => {
-    if (!(await confirmModal('Voltar para a capa original', 'As mudanças feitas aqui serão apagadas e o site volta para a primeira capa.', { confirmLabel: 'Voltar', danger: true }))) return;
-    try { d = await post('/site-cover/reset', {}); slides = d.slides.map((s) => ({ ...s })); dirty = false; openAt = -1; paint(); paintState(); toast('O site voltou para a capa original.', 'ok'); } catch (e) { toast(e.message, 'err'); }
-  };
+  async function reset() {
+    const part = PART[tab];
+    if (!(await confirmModal('Voltar para a original', `As mudanças em "${nameOf(part)}" serão apagadas, no painel e no site.`, { confirmLabel: 'Voltar', danger: true }))) return;
+    try { d = await post('/site-cover/reset', { part }); w[part] = clone(d[part]); dirty.delete(part); openAt = -1; paint(); toast('Voltou para a original.', 'ok'); } catch (e) { toast(e.message, 'err'); }
+  }
   // Fechar a página com mudanças não publicadas: o navegador pergunta antes.
-  const guard = (e) => { if (!root.isConnected) return window.removeEventListener('beforeunload', guard); if (dirty) e.preventDefault(); };
+  const guard = (e) => { if (!root.isConnected) return window.removeEventListener('beforeunload', guard); if (dirty.size) e.preventDefault(); };
   window.addEventListener('beforeunload', guard);
-  paint(); paintState();
+  paint();
   const root = h('div', { class: 'form-grid' },
-    h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Capa do site'), h('p', { class: 'muted' }, 'Os destaques que passam no topo de wapptv.tv, nesta ordem.'))),
-    h('section', { class: 'panel panel-pad' }, state, h('div', { class: 'btn-row', style: 'margin-top:10px' }, publish,
-      h('button', { class: 'btn', type: 'button', onclick: add }, icon('plus', 18), 'Novo destaque'),
+    h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Editar site'), h('p', { class: 'muted' }, 'Nada muda em wapptv.tv até você publicar.'))),
+    tabs,
+    h('section', { class: 'panel panel-pad' }, state, h('div', { class: 'btn-row', style: 'margin-top:10px' }, publish, addBtn,
       h('a', { class: 'btn', href: '/', target: '_blank', rel: 'noopener' }, 'Ver o site'))),
     list,
-    h('div', { class: 'btn-row' }, h('button', { class: 'btn btn-sm', type: 'button', onclick: reset }, 'Voltar para a capa original')));
+    h('p', { class: 'hint', style: 'margin:0' }, 'Os preços e planos são mudados em Checkout e vendas → Planos de venda.'),
+    h('div', { class: 'btn-row' }, resetBtn));
   return root;
 }

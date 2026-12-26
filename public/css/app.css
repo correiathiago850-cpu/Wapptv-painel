@@ -253,6 +253,7 @@ button.row { width: 100%; border: 0; border-top: 1px solid var(--line); backgrou
 .cover-prev .tt { display: block; font-size: 1.3rem; font-weight: 800; margin-bottom: 4px; }
 .cover-item { display: flex; gap: 12px; align-items: center; }
 .cover-item > img { flex: none; width: 92px; aspect-ratio: 16/10; object-fit: cover; border-radius: 8px; background: #000; }
+.cover-item > img.logo { object-fit: contain; background: #1b2740; padding: 6px; }
 .cover-item > div { min-width: 0; flex: 1; }
 .trial-bar { flex-wrap: nowrap; margin-bottom: 14px; }
 .trial-bar .search { flex: 1 1 0; min-width: 0; }

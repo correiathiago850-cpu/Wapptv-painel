@@ -43,7 +43,7 @@ function wappMark(px = 24) {
 const NAV = [
   { section: 'Geral' },
   { href: '#/', label: 'Visão geral', icon: 'dashboard', match: /^\/$/ },
-  { href: '#/capa-site', label: 'Capa do site', icon: 'tv', match: /^\/capa-site/ },
+  { href: '#/capa-site', label: 'Editar site', icon: 'tv', match: /^\/capa-site/ },
   { href: '#/visitas', label: 'Visitas do site', icon: 'eye', match: /^\/visitas/ },
   { section: 'Clientes' },
   { href: '#/clientes', label: 'Clientes', icon: 'users', match: /^\/clientes(?!\/novo)/ },

@@ -269,7 +269,7 @@ const server = createServer(async (req, res) => {
   if (url.pathname.startsWith('/site-img/') && (req.method === 'GET' || req.method === 'HEAD')) {
     const im = imageOf(url.pathname.slice(10));
     if (!im) { res.writeHead(404); return res.end(); }
-    res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': im.mime, 'Cache-Control': 'public, max-age=31536000, immutable' });
+    res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox", 'Content-Type': im.mime, 'Cache-Control': 'public, max-age=31536000, immutable' });
     return res.end(req.method === 'HEAD' ? undefined : Buffer.from(im.data));
   }
   if (url.pathname === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
