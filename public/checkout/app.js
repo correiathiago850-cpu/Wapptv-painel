@@ -552,7 +552,7 @@ function renderCheckout(plan) {
       el('div', { class: 'panel' },
         el('h4', {}, 'Pagar com cartão'),
         el('div', { style: 'font-size:1.5rem;font-weight:800;margin:4px 0 14px' }, money(init.amountCents)),
-        init.nextCents ? el('p', { class: 'trust', style: 'display:block;margin:-8px 0 14px' }, `Hoje você paga ${money(init.amountCents)}, com o desconto da indicação. As próximas renovações, a cada ${init.days} dias, são de ${money(init.nextCents)} no mesmo cartão. Dá para cancelar quando quiser no portal.`) : null,
+        init.nextCents ? el('p', { class: 'trust', style: 'display:block;margin:-8px 0 14px' }, `Hoje você paga ${money(init.amountCents)}, já com o desconto. As próximas renovações, a cada ${init.days} dias, são de ${money(init.nextCents)} no mesmo cartão. Dá para cancelar quando quiser no portal.`) : null,
         el('div', { id: 'cardBrick_container' }),
         msg)));
     msg.className = 'coupon-msg'; msg.textContent = 'Carregando o formulário seguro…';

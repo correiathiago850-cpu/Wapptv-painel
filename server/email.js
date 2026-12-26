@@ -692,7 +692,7 @@ export function emailMap() {
         row('welcome', 'Compra confirmada', 'Na hora, com usuário e senha', welcomeConfig().enabled, [], 'mensagens-compra'),
         a('upsell7', 'Oferta de 3 meses ou 1 ano', '7 dias depois de assinar o mensal')] },
       { title: '3. Indicação', hint: 'Para teste e assinante, uma vez por pessoa.', items: [
-        row('referral_invite', 'Indique e ganhe dinheiro', '24 horas depois do teste ou da ativação', inviteConfig().enabled && ref, [], 'mensagens-compra')] },
+        row('referral_invite', 'Indique e ganhe dinheiro', '24 horas depois de assinar, ou 3 dias depois do teste', inviteConfig().enabled && ref, [], 'mensagens-compra')] },
       { title: '4. Vencimento', hint: 'Não vai para quem tem renovação automática em dia.', items: [
         a('before7', 'Vence em 7 dias', '7 dias antes'), a('before3', 'Vence em 3 dias', '3 dias antes'), a('before1', 'Vence amanhã', '1 dia antes'),
         a('expired0', 'Venceu hoje', 'No dia'), a('renewed', 'Renovação confirmada', 'Na hora do pagamento'),
@@ -836,7 +836,7 @@ export async function sendCatchup() {
   } finally { catchupRunning = false; }
 }
 
-// ---------- CONVITE "INDIQUE E GANHE" (24h depois do teste ou da ativação) ----------
+// ---------- CONVITE "INDIQUE E GANHE" (assinou: 24h depois; só testou: 3 dias depois) ----------
 export const INVITE_DEFAULT_SUBJECT = 'Precisando de uma renda extra? Ganhe até {maximo} por indicação 💰';
 export const INVITE_DEFAULT_MSG = `Oi {nome}! Indique a Wapp TV e receba de {minimo} a {maximo} por cada pessoa que assinar. Não tem limite de indicações.
 Você já tem acesso: entre com o mesmo usuário e senha do aplicativo.
@@ -876,16 +876,22 @@ export async function runInviteEmails() {
   if (inviteRunning || !emCfg.enabled || !inviteConfig().enabled || appSettings().referral_program_enabled === false) return;
   inviteRunning = true; let sent = 0;
   try {
-    const from = new Date(Date.now() - 72 * 3600_000).toISOString(); const to = new Date(Date.now() - 24 * 3600_000).toISOString();
+    const ago = (h) => new Date(Date.now() - h * 3600_000).toISOString();
+    const from = ago(72); const to = ago(24);
+    // Nunca chega junto de outro e-mail automático: espera 20 h do último (a janela é de 2 dias).
+    const recent = (key, line) => {
+      const ids = [...all('SELECT id FROM free_trials WHERE email_key=?', key).map((t) => `ft${t.id}`)];
+      return Boolean((line && one('SELECT 1 AS x FROM email_log WHERE line_id=? AND sent_at>?', line, ago(20))) || ids.some((r) => one('SELECT 1 AS x FROM email_log WHERE line_id=0 AND ref=? AND sent_at>?', r, ago(20))));
+    };
     const list = [
       ...all(`SELECT f.email, f.username, o.payer_name AS name FROM free_trials f LEFT JOIN checkout_orders o ON o.ref=f.order_ref
-        WHERE f.email != '' AND f.username != '' AND f.created_at BETWEEN ? AND ?`, from, to),
+        WHERE f.email != '' AND f.username != '' AND f.created_at BETWEEN ? AND ?`, ago(120), ago(72)), // o convite para assinar sai no dia seguinte ao teste
       ...cachedLines().filter((l) => !l.trash && !l.isTrial && l.createdAt && Date.parse(l.createdAt) >= Date.parse(from) && Date.parse(l.createdAt) <= Date.parse(to))
-        .map((l) => { const p = contactOf(l); return { email: p.email, name: p.name, username: l.username }; }),
+        .map((l) => { const p = contactOf(l); return { email: p.email, name: p.name, username: l.username, line: l.id }; }),
     ];
     for (const x of list) {
       const key = emailKey(x.email);
-      if (!key || alreadySent(0, 'referral_invite', key)) continue;
+      if (!key || alreadySent(0, 'referral_invite', key) || recent(key, x.line)) continue;
       const { subject, html } = inviteHtml({ name: x.name || String(x.email).split('@')[0], username: x.username });
       const r = await sendEmail(x.email, subject, html, emCfg.senderRenewal, { promo: true });
       if (r.ok) { markSent(0, 'referral_invite', key, r.id); sent++; }

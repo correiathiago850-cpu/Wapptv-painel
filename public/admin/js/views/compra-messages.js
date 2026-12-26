@@ -66,7 +66,7 @@ export async function renderCompraMessages() {
   try { [compra, auto, coupons, inv] = await Promise.all([get('/compra-message'), get('/automessages'), get('/coupons').then((r) => r.items), get('/invite-message')]); } catch (e) { wrap.replaceChildren(errorBox(e.message)); return wrap; }
   const up = auto.stages.find((s) => s.key === 'upsell7');
   const upCard = mailCard({ key: 'upsell7', title: 'Oferta de 3 meses ou 1 ano', hint: 'Sai 7 dias depois de o cliente assinar o plano mensal. Uma vez por acesso. Cada promoção vira uma caixa com preço e botão.', enabled: up.enabled, subject: up.subject, message: up.message, coupons, slots: up.couponSlots, chosen: up.coupons });
-  const invCard = mailCard({ key: 'referral_invite', title: 'Indique e ganhe dinheiro', hint: 'Sai 24 horas depois do teste ou da ativação, uma vez por pessoa. Variáveis: {nome} · {usuario} · {minimo} · {maximo}.', enabled: inv.enabled, subject: inv.subject, message: inv.message, rows: 9 });
+  const invCard = mailCard({ key: 'referral_invite', title: 'Indique e ganhe dinheiro', hint: 'Sai 24 horas depois de assinar, ou 3 dias depois do teste para quem não assinou. Uma vez por pessoa. Variáveis: {nome} · {usuario} · {minimo} · {maximo}.', enabled: inv.enabled, subject: inv.subject, message: inv.message, rows: 9 });
   upCard.node.append(h('div', { class: 'btn-row' }, saveButton(() => put('/automessages', { stages: { upsell7: { ...upCard.value(), channels: ['email'] } } }))));
   invCard.node.append(h('div', { class: 'btn-row' }, saveButton(() => put('/invite-message', invCard.value()))));
   wrap.replaceChildren(h('div', { class: 'form-grid' },

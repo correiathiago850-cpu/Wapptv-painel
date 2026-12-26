@@ -52,6 +52,13 @@ export function usedOnce({ email, phone, cpf, device, lineId } = {}) {
   const tests = [['email_key', emailKey(email)], ['phone_key', phoneKey(phone)], ['cpf_key', cpfKey(cpf)], ['device_id', device || ''], ['line_id', Number(lineId) || '']].filter(([, v]) => v);
   return tests.some(([col, v]) => one(`SELECT 1 AS x FROM coupon_uses WHERE once=1 AND ${col}=?`, v));
 }
+/** Esta pessoa já pagou com ESTE cupom? (sem comparar aparelho: familiares dividem o celular) */
+export function usedCode(code, { email, phone, cpf, lineId } = {}) {
+  const tests = [['email_key', emailKey(email)], ['phone_key', phoneKey(phone)], ['cpf_key', cpfKey(cpf)], ['line_id', Number(lineId) || '']].filter(([, v]) => v);
+  // Compra nova: a conta nasce depois do uso do cupom, então confere também pelos pedidos dela.
+  if (lineId && one("SELECT 1 AS x FROM checkout_orders WHERE line_id=? AND coupon_code=? AND status IN ('fulfilled','resolved')", Number(lineId), String(code).toUpperCase())) return true;
+  return tests.some(([col, v]) => one(`SELECT 1 AS x FROM coupon_uses WHERE code=? AND ${col}=?`, String(code).toUpperCase(), v));
+}
 /** Pagamento confirmado: conta o uso, marca a pessoa e fecha a oferta. Repetir não conta de novo. */
 export function markCouponUsed(order) {
   if (order.offer_token && order.coupon_code) run('UPDATE offers SET used_at=?, order_ref=? WHERE token=? AND used_at IS NULL', nowIso(), order.ref, order.offer_token);
@@ -137,6 +144,8 @@ export function checkCoupon(code, { plan, email, priceCents, phone, cpf, device,
     if (!found) return no('Este cupom é pessoal e só vale para renovar pelo botão do e-mail que você recebeu, dentro do prazo.', c);
   }
   if (c.once && usedOnce({ email, phone, cpf, device, lineId })) return no('Você já usou um cupom de 50%. Ele vale uma única vez por pessoa.', c);
+  // Desconto vale para UM pagamento. (Oferta pessoal do e-mail já é de uso único pelo próprio link.)
+  if (!c.renew_only && usedCode(c.code, { email, phone, cpf, lineId })) return { ...no('Você já usou este cupom. O desconto vale para um pagamento só.', c), used: true };
   if (!c.renew_only && (c.valid_days > 0 || c.first_only) && !emailKey(email)) return no('Preencha primeiro o e-mail em que você recebeu o cupom.', c);
   if (c.valid_days > 0 && !c.renew_only) {
     const g = grantOf(c.code, email);

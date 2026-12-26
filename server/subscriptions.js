@@ -148,7 +148,7 @@ export async function handleSubscriptionWebhook(topic, id) {
   if (topic === 'subscription_authorized_payment') await processCharge(await getAuthorizedPayment(id));
 }
 
-/** Assinou com código de indicação: depois da 1ª cobrança, a assinatura volta ao preço normal. */
+/** Assinou com desconto (cupom ou indicação): depois da 1ª cobrança, a assinatura volta ao preço normal. */
 export async function restoreFullPrices() {
   for (const s of all("SELECT * FROM subscriptions WHERE full_cents IS NOT NULL AND status='authorized' AND gateway='mercadopago' LIMIT 25")) {
     const first = one("SELECT 1 AS x FROM extend_jobs WHERE sub_id=? AND status='counted'", s.id);

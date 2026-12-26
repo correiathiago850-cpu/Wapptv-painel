@@ -39,12 +39,12 @@ const newRef = () => 'WT' + Date.now().toString(36).toUpperCase() + randomBytes(
 // Preço final de um plano com cupom e/ou indicação aplicados (validação central).
 export function priceFor(plan, { coupon, ref, ...who } = {}) {
   let price = plan.price_cents; let bonusDays = 0;
-  let couponCode = null; let refCode = null; let nextCents = null;
+  let couponCode = null; let refCode = null;
   if (coupon) {
     const r = checkCoupon(coupon, { plan, ...who });
     if (r.ok) { bonusDays = r.bonusDays; price = Math.max(0, price - r.discount); couponCode = r.coupon.code; }
     // Cupom com regra (plano, prazo, 1ª compra): avisa em vez de cobrar o preço cheio calado.
-    else if (isRestricted(r.coupon)) fail(400, r.message);
+    else if (r.used || isRestricted(r.coupon)) fail(400, r.message);
   }
   if (ref && plan.days >= 30) {
     const own = refOwner(ref); // código de cliente OU de colaborador
@@ -52,11 +52,11 @@ export function priceFor(plan, { coupon, ref, ...who } = {}) {
       // Só na primeira assinatura da pessoa. Avisa em vez de cobrar o preço cheio calado.
       if (alreadyCustomer(who)) fail(400, 'O código de indicação vale só na primeira assinatura, e você já é cliente.');
       const pct = Math.max(0, Math.min(100, Number(appSettings().referral_discount_percent) || 0));
-      nextCents = price; // as renovações no cartão voltam para este valor
       price = Math.max(0, price - Math.round((price * pct) / 100)); refCode = own.code;
     }
   }
-  return { amountCents: price, couponCode, refCode, bonusDays, nextCents };
+  // Todo desconto vale só para este pagamento: no cartão, as renovações voltam ao preço do plano.
+  return { amountCents: price, couponCode, refCode, bonusDays, nextCents: price < plan.price_cents ? plan.price_cents : null };
 }
 
 // Cria o pedido (fica "pending" até o pagamento confirmar).

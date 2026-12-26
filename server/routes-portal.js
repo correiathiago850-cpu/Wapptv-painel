@@ -11,7 +11,7 @@ import { one, all, run, audit, appSettings } from './db.js';
 import { createSession, destroySession, destroySessionsOf, sessionCookie, loginAllowed, loginFailed, loginOk, safeEqual } from './auth.js';
 import { seal, open } from './crypto-box.js';
 import { fail, situation, daysLeft, str, wa, nowIso, log, phoneOrFail } from './util.js';
-import { checkCoupon, isFirstOnly, deviceOf, ensureDevice, usedOnce, cpfKey, couponByCode, alreadyCustomer } from './coupons.js';
+import { checkCoupon, isFirstOnly, deviceOf, ensureDevice, usedOnce, cpfKey, couponByCode, alreadyCustomer, usedCode } from './coupons.js';
 import { offerBy, planOptions, contact, payMethod } from './offers.js';
 import { emailLinks, setOptout } from './email.js';
 import { mpConfig, createPreference, createPixPayment, createCardPayment, getPayment, findPaymentByRef } from './mercadopago.js';
@@ -438,6 +438,7 @@ export const portalRoutes = {
     const cardCpf = b.payer?.identification?.number;
     if (cpfKey(cardCpf)) {
       if (couponByCode(order.coupon_code)?.once && usedOnce({ cpf: cardCpf })) fail(400, 'Este CPF já usou um cupom de 50%. Ele vale uma única vez por pessoa.');
+      if (order.coupon_code && order.type === 'new' && usedCode(order.coupon_code, { cpf: cardCpf })) fail(400, 'Este CPF já usou este cupom. O desconto vale para um pagamento só. Volte e continue sem o cupom.');
       if (order.ref_code && alreadyCustomer({ cpf: cardCpf })) fail(400, 'O código de indicação vale só na primeira assinatura, e este CPF já é de cliente. Volte e continue sem o código.');
       run('UPDATE checkout_orders SET cpf_key=? WHERE id=?', cpfKey(cardCpf), order.id);
     }
