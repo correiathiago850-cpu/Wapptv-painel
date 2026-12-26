@@ -20,6 +20,7 @@ import { fulfillOrder, orderByRef } from './checkout.js';
 import { approvedPayment, problemCount } from './reconcile.js';
 import { runJob, jobByKey } from './extend.js';
 import { conversionReport, attributor } from './conversions.js';
+import { getCover, setCover, resetCover, saveImage } from './site-cover.js';
 import { emailsOfLine, emailHistory } from './email-history.js';
 import { syncDeliveries, trackStatus, saveReadKey } from './email-tracking.js';
 import { resolveClientIp, trialKey } from './client-ip.js';
@@ -416,6 +417,11 @@ export const adminRoutes = {
     return { ok: true };
   },
   'GET /emails-sent': async (ctx) => { await syncLines().catch(() => {}); return { ...emailHistory(ctx.query), track: trackStatus() }; },
+  // Capa do site (carrossel do topo).
+  'GET /site-cover': () => getCover(),
+  'POST /site-images': (ctx) => saveImage(ctx.body?.data),
+  'PUT /site-cover': (ctx) => { const r = setCover(ctx.body?.slides); audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'site.cover', ok: true, detail: `${r.slides.length} destaque(s)`, ip: ctx.ip }); return r; },
+  'POST /site-cover/reset': (ctx) => { const r = resetCover(); audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'site.cover', ok: true, detail: 'voltou para a original', ip: ctx.ip }); return r; },
   'POST /emails-sent/sync': () => syncDeliveries(),
   'PUT /emails-sent/key': async (ctx) => { const r = await saveReadKey(ctx.body?.key); audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'email_key.read', ok: true, ip: ctx.ip }); return r; },
   'GET /email-conversions': async (ctx) => { await syncLines().catch(() => {}); return conversionReport(Math.max(0, Math.min(3650, Number(ctx.query.days ?? 30) || 0))); },

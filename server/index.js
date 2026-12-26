@@ -1,5 +1,6 @@
 // Servidor HTTP: entrega as telas (public/) e as rotas /api/admin e /api/portal.
 // Sem dependências externas: precisa só do Node.js 22.13 ou mais novo.
+import { coverVersion, homeWithCover, imageOf } from './site-cover.js';
 import { createServer } from 'node:http';
 import { gzipSync } from 'node:zlib';
 import { readFile, stat } from 'node:fs/promises';
@@ -83,9 +84,11 @@ async function readJson(req) {
   if (req.method === 'GET' || req.method === 'HEAD') return {};
   const chunks = [];
   let size = 0;
+  // Foto da capa do site: maior, e só para o dono logado.
+  const limit = String(req.url).startsWith('/api/admin/site-images') && readSession(req, 'admin') ? 2_200_000 : 256 * 1024;
   for await (const c of req) {
     size += c.length;
-    if (size > 256 * 1024) throw new HttpError(413, 'Requisição grande demais.');
+    if (size > limit) throw new HttpError(413, 'Requisição grande demais.');
     chunks.push(c);
   }
   if (!size) return {};
@@ -170,7 +173,8 @@ async function serveStatic(req, res, path) {
     // (no-cache + ETag): assim toda publicação nova aparece na hora, sem esperar
     // cache do navegador. Imagens/fontes continuam guardadas por 1 dia.
     const isCode = ['.html', '.webmanifest', '.js', '.css', '.json', '.map'].includes(ext) || file.endsWith('sw.js');
-    const etag = `"${st.size.toString(16)}-${Math.round(st.mtimeMs).toString(16)}"`;
+    const cover = path === '/' || path === '/index.html' ? coverVersion() : '';
+    const etag = `"${cover ? `${Date.parse(cover).toString(36)}-` : ''}${st.size.toString(16)}-${Math.round(st.mtimeMs).toString(16)}"`;
     const lastModified = st.mtime.toUTCString();
     // A CSP do checkout PRECISA ir também no 304, senão a revalidação sobrescreve
     // a CSP guardada pela versão restrita e o SDK do Mercado Pago é bloqueado.
@@ -179,11 +183,12 @@ async function serveStatic(req, res, path) {
     // Revalidação barata: se o navegador já tem esta versão, responde 304.
     const inm = req.headers['if-none-match'];
     const ims = req.headers['if-modified-since'];
-    if ((inm && inm === etag) || (ims && Date.parse(ims) >= Math.floor(st.mtimeMs / 1000) * 1000)) {
+    if ((inm && inm === etag) || (!inm && !cover && ims && Date.parse(ims) >= Math.floor(st.mtimeMs / 1000) * 1000)) {
       res.writeHead(304, { ...SECURITY_HEADERS, ...csp, ETag: etag, 'Cache-Control': isCode ? 'no-cache' : 'public, max-age=86400' });
       return res.end();
     }
     let body = req.method === 'HEAD' ? undefined : await readFile(file);
+    if (cover && body) { try { body = Buffer.from(homeWithCover(body.toString('utf8'))); } catch (e) { log('Capa do site com problema, usando a original:', e.message); } }
     const gz = COMPRESSIBLE.has(ext) && acceptsGzip(req) && st.size > 1024;
     if (gz && body) {
       const c = gzCache.get(file);
@@ -261,6 +266,12 @@ const server = createServer(async (req, res) => {
   if (url.pathname === '/api/admin/finance/report.pdf' && req.method === 'GET') return serveFinancePdf(req, res, url);
   const m = url.pathname.match(/^\/api\/(admin|portal|affiliate)(\/.*)?$/);
   if (m) return handleApi(req, res, m[1], m[2] || '/', Object.fromEntries(url.searchParams));
+  if (url.pathname.startsWith('/site-img/') && (req.method === 'GET' || req.method === 'HEAD')) {
+    const im = imageOf(url.pathname.slice(10));
+    if (!im) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Type': im.mime, 'Cache-Control': 'public, max-age=31536000, immutable' });
+    return res.end(req.method === 'HEAD' ? undefined : Buffer.from(im.data));
+  }
   if (url.pathname === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
   // Conta ADM de teste do app (catálogo fictício no formato do Xtream).
   if (url.pathname.startsWith('/demo/')) {

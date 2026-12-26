@@ -244,6 +244,16 @@ button.row { width: 100%; border: 0; border-top: 1px solid var(--line); backgrou
 .toolbar .search { flex: 1 1 240px; position: relative; }
 .toolbar .search svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); }
 .toolbar .search .input { padding-left: 38px; }
+.cover-prev { position: relative; aspect-ratio: 4/5; max-width: 300px; border-radius: 14px; overflow: hidden; background: #000; }
+.cover-prev > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.cover-prev .sh { position: absolute; inset: 0; background: linear-gradient(180deg, #00000073, #0000000d 28%, #0000008c 60%, #000000f0 88%, #000); }
+.cover-prev .in { position: absolute; left: 12px; right: 12px; bottom: 14px; color: #fff; font-size: .78rem; line-height: 1.4; }
+.cover-prev .tg { display: inline-block; background: #fff; color: #000; font-weight: 800; font-size: .62rem; padding: 2px 6px; border-radius: 3px; text-transform: uppercase; margin-bottom: 6px; }
+.cover-prev .in > img { display: block; max-width: 70%; max-height: 70px; margin-bottom: 6px; }
+.cover-prev .tt { display: block; font-size: 1.3rem; font-weight: 800; margin-bottom: 4px; }
+.cover-item { display: flex; gap: 12px; align-items: center; }
+.cover-item > img { flex: none; width: 92px; aspect-ratio: 16/10; object-fit: cover; border-radius: 8px; background: #000; }
+.cover-item > div { min-width: 0; flex: 1; }
 .trial-bar { flex-wrap: nowrap; margin-bottom: 14px; }
 .trial-bar .search { flex: 1 1 0; min-width: 0; }
 .trial-bar .btn { flex: none; }

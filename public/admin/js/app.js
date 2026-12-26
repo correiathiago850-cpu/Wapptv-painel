@@ -22,6 +22,7 @@ import { renderPortalApps } from './views/portal-apps.js';
 import { renderFinance } from './views/finance.js';
 import { renderCheckoutConfig } from './views/checkout-config.js';
 import { renderCheckoutOrders } from './views/checkout-orders.js';
+import { renderSiteCover } from './views/site-cover.js';
 import { renderEmailsSent } from './views/email-sent.js';
 import { renderEmailResults } from './views/email-results.js';
 import { renderSettings, renderPortalConfig, renderAppConfig } from './views/settings.js';
@@ -42,6 +43,7 @@ function wappMark(px = 24) {
 const NAV = [
   { section: 'Geral' },
   { href: '#/', label: 'Visão geral', icon: 'dashboard', match: /^\/$/ },
+  { href: '#/capa-site', label: 'Capa do site', icon: 'tv', match: /^\/capa-site/ },
   { href: '#/visitas', label: 'Visitas do site', icon: 'eye', match: /^\/visitas/ },
   { section: 'Clientes' },
   { href: '#/clientes', label: 'Clientes', icon: 'users', match: /^\/clientes(?!\/novo)/ },
@@ -97,6 +99,7 @@ const ROUTES = [
   [/^\/financeiro$/, renderFinance],
   [/^\/checkout$/, renderCheckoutConfig],
   [/^\/checkout-pedidos$/, renderCheckoutOrders],
+  [/^\/capa-site$/, renderSiteCover],
   [/^\/emails-enviados$/, renderEmailsSent],
   [/^\/emails-resultado$/, renderEmailResults],
   [/^\/apps-portal$/, renderPortalApps],
