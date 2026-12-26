@@ -34,6 +34,9 @@ export function displayName(c) {
   return c.profile?.name || c.username || `#${c.id}`;
 }
 
+/** Etiqueta da situação de um e-mail enviado. */
+export const mailPill = (s) => h('span', { class: `pill ${{ ok: 'active', bad: 'expired', wait: 'expiring' }[s.tone] || ''}` }, s.label);
+
 /** Link do WhatsApp da conta: número do fornecedor ou o digitado no checkout/ficha. */
 export function waHref(...phones) {
   for (const p of phones) {

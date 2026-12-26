@@ -1,7 +1,7 @@
 // Ficha do cliente: dados da API + ficha local, ações e históricos.
 import {
   h, icon, meter, pill, displayName, fmtDate, fmtDateTime, fmtMoney, METHODS, toast,
-  formModal, confirmModal, copyText, empty, waHref } from '../ui.js';
+  formModal, confirmModal, copyText, empty, waHref, mailPill } from '../ui.js';
 import { get, post, patch, del, catalog } from '../api.js';
 import {
   planOptions, iptvOptions, p2pOptions, periodFields, periodFrom, paymentFields, paymentFrom, methodOptions, DEFAULT_IPTV, DEFAULT_P2P,
@@ -312,7 +312,7 @@ export async function renderCustomer({ params, navigate }) {
       data.emails.optout ? h('p', { class: 'hint', style: 'padding:0 16px' }, 'Este cliente pediu para não receber promoções.') : null,
       data.emails.items.length
         ? h('div', { class: 'rows' }, data.emails.items.map((m) => h('div', { class: 'row' },
-          h('div', { class: 'who' }, h('strong', { style: 'white-space:normal' }, m.label), h('span', { class: 'num' }, fmtDateTime(m.sentAt))), h('span', { class: 'pill' }, m.group))))
+          h('div', { class: 'who' }, h('strong', { style: 'white-space:normal' }, m.label), h('span', { class: 'num' }, fmtDateTime(m.sentAt))), mailPill(m.status))))
         : empty(data.emails.email ? 'Nenhum e-mail automático enviado para este cliente.' : 'Este cliente não tem e-mail cadastrado, por isso não recebe nada.')),
 
     h('div', { class: 'grid grid-2' },

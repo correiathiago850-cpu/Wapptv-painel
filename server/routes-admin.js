@@ -21,6 +21,7 @@ import { approvedPayment, problemCount } from './reconcile.js';
 import { runJob, jobByKey } from './extend.js';
 import { conversionReport, attributor } from './conversions.js';
 import { emailsOfLine, emailHistory } from './email-history.js';
+import { syncDeliveries, trackStatus, saveReadKey } from './email-tracking.js';
 import { resolveClientIp, trialKey } from './client-ip.js';
 import { autoConfig, emailLinks, emailMap, sampleEmail, sendSample, inviteConfig, catchupList, sendCatchup, sendTestEmail, welcomeConfig, trialWelcomeConfig, TRIAL_WELCOME_DEFAULT_MSG, TRIAL_WELCOME_DEFAULT_SUBJECT, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
 import { refConfig, balance as refBalance, verifyCommission, verifyClientCommissions, verifyOwnerCommissions, adminSetCommission, adminAdjustByCode, markPayoutPaid, rejectPayout } from './referrals.js';
@@ -414,7 +415,9 @@ export const adminRoutes = {
     audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'order.resolved', ok: true, detail: j.key, ip: ctx.ip });
     return { ok: true };
   },
-  'GET /emails-sent': async (ctx) => { await syncLines().catch(() => {}); return emailHistory(ctx.query); },
+  'GET /emails-sent': async (ctx) => { await syncLines().catch(() => {}); return { ...emailHistory(ctx.query), track: trackStatus() }; },
+  'POST /emails-sent/sync': () => syncDeliveries(),
+  'PUT /emails-sent/key': async (ctx) => { const r = await saveReadKey(ctx.body?.key); audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'email_key.read', ok: true, ip: ctx.ip }); return r; },
   'GET /email-conversions': async (ctx) => { await syncLines().catch(() => {}); return conversionReport(Math.max(0, Math.min(3650, Number(ctx.query.days ?? 30) || 0))); },
   'GET /plans': () => ({
     items: all('SELECT * FROM sale_plans ORDER BY sort, id').map(planView),

@@ -513,7 +513,7 @@ function contactOf(l) {
   return { name: p.name || c.name, email: c.email || '' };
 }
 const alreadySent = (lineId, stage, ref) => !!one('SELECT id FROM email_log WHERE line_id=? AND stage=? AND ref=?', lineId, stage, ref);
-const markSent = (lineId, stage, ref) => { try { run('INSERT OR IGNORE INTO email_log(line_id, stage, ref, sent_at) VALUES(?,?,?,?)', lineId, stage, ref, nowIso()); } catch { /* ignora */ } };
+const markSent = (lineId, stage, ref, id = null) => { try { run('INSERT OR IGNORE INTO email_log(line_id, stage, ref, sent_at, resend_id) VALUES(?,?,?,?,?)', lineId, stage, ref, nowIso(), id || null); } catch { /* ignora */ } };
 
 // Dispara um e-mail de AÇÃO (compra/renovação) na hora, já deduplicando por ciclo.
 export async function sendActionEmail(stageKey, line, extra = {}) {
@@ -536,7 +536,7 @@ export async function sendActionEmail(stageKey, line, extra = {}) {
       password: extra.password || '', validade: venc, daysLeft: daysLeft(line),
       planPhrase, welcomeMsg: extra.welcomeMsg, welcomeSubject: extra.welcomeSubject, line, isTrial: Boolean(extra.isTrial),
     });
-    if (r.ok) markSent(line.id, logKey, ref);
+    if (r.ok) markSent(line.id, logKey, ref, r.id);
     return r;
   } catch (e) { log('sendActionEmail erro:', stageKey, e.message); return { ok: false, reason: e.message }; }
 }
@@ -562,7 +562,7 @@ export async function sendCardFallbackPix(line, extra = {}) {
     const offer = createOffer(line.id, 'card_fallback');
     const m = cardRefusedMail({ name: prof.name || line.username, username: line.username, validade: fmtDate(line.expDate), url: renewUrl(offer.token) });
     const r = await sendEmail(email, m.subject, m.html, emailConfig().senderRenewal);
-    if (r.ok) markSent(line.id, 'card_fallback', ref);
+    if (r.ok) markSent(line.id, 'card_fallback', ref, r.id);
     return r;
   } catch (e) { log('sendCardFallbackPix erro:', e.message); return { ok: false, reason: e.message }; }
 }
@@ -584,7 +584,7 @@ export async function runUpsellEmails() {
       if (!l || l.trash || !o.payer_email || alreadySent(l.id, 'upsell7', 'once')) continue;
       if (one("SELECT 1 AS x FROM checkout_orders WHERE line_id=? AND type='renew' AND status='fulfilled' AND days>31", l.id)) continue; // já foi para um plano maior
       const r = await sendStageEmail('upsell7', { name: o.payer_name || l.username, email: o.payer_email, username: l.username, daysLeft: daysLeft(l), validade: fmtDate(l.expDate), planName: o.pname, line: l });
-      if (r.ok) { markSent(l.id, 'upsell7', 'once'); sent++; }
+      if (r.ok) { markSent(l.id, 'upsell7', 'once', r.id); sent++; }
     }
   } catch (e) { log('runUpsellEmails erro:', e.message); }
   finally { upsellRunning = false; if (sent) log('Ofertas de 7 dias enviadas:', sent); }
@@ -619,7 +619,7 @@ export async function runAutoEmails() {
         const ref = `${s.key}:${l.expDate || ''}`;
         if (alreadySent(l.id, s.key, ref)) continue;
         const r = await sendStageEmail(s.key, { name: prof.name || l.username, email: prof.email, username: l.username, daysLeft: dl, validade: fmtDate(l.expDate), planName: planNameOf(c.plan_id), line: l });
-        if (r.ok) { markSent(l.id, s.key, ref); sent++; }
+        if (r.ok) { markSent(l.id, s.key, ref, r.id); sent++; }
       }
     }
   } catch (e) { log('runAutoEmails erro:', e.message); }
@@ -824,7 +824,7 @@ export async function sendCatchup() {
     const { items, stage, coupon } = catchupList();
     for (const ft of items.slice(0, 60)) {
       const r = await sendTrialStage(stage, ft, null, emCfg);
-      if (r.ok) { markSent(0, 'trial_after7d', `ft${ft.id}`); sent++; } else {
+      if (r.ok) { markSent(0, 'trial_after7d', `ft${ft.id}`, r.id); sent++; } else {
         run('DELETE FROM coupon_grants WHERE code=? AND email_key=?', coupon.toUpperCase(), emailKey(ft.email)); // não recebeu: pode tentar de novo
         failed = r.reason || 'falha no envio';
         if (r.status) break;
@@ -887,7 +887,7 @@ export async function runInviteEmails() {
       if (!key || alreadySent(0, 'referral_invite', key)) continue;
       const { subject, html } = inviteHtml({ name: x.name || String(x.email).split('@')[0], username: x.username });
       const r = await sendEmail(x.email, subject, html, emCfg.senderRenewal, { promo: true });
-      if (r.ok) { markSent(0, 'referral_invite', key); sent++; }
+      if (r.ok) { markSent(0, 'referral_invite', key, r.id); sent++; }
     }
   } catch (e) { log('runInviteEmails erro:', e.message); }
   finally { inviteRunning = false; if (sent) log('Convites de indicação enviados:', sent); }
@@ -938,7 +938,7 @@ export async function runTrialEmails() {
         const ref = `ft${ft.id}`;
         if (alreadySent(0, st.key, ref)) continue;
         const r = await sendTrialStage(st, ft, cfg, emCfg);
-        if (r.ok) { markSent(0, st.key, ref); sent++; }
+        if (r.ok) { markSent(0, st.key, ref, r.id); sent++; }
       }
     }
   } catch (e) { log('runTrialEmails erro:', e.message); }

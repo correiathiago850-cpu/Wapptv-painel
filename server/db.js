@@ -251,7 +251,9 @@ db.exec(`CREATE TABLE IF NOT EXISTS extend_jobs (
   amount_cents INTEGER NOT NULL DEFAULT 0, email TEXT, plan_id INTEGER, payment_ref TEXT, sub_id INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_jobs_status ON extend_jobs(status);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON checkout_orders(status);
-CREATE INDEX IF NOT EXISTS idx_email_stage ON email_log(stage, sent_at)`);
+CREATE INDEX IF NOT EXISTS idx_email_stage ON email_log(stage, sent_at);
+CREATE TABLE IF NOT EXISTS email_deliveries (id TEXT PRIMARY KEY, to_key TEXT NOT NULL, subject TEXT, created_at TEXT NOT NULL, event TEXT NOT NULL, updated_at TEXT NOT NULL)`);
+try { db.exec('ALTER TABLE email_log ADD COLUMN resend_id TEXT'); } catch { /* já existe */ }
 
 export const one = (sql, ...a) => db.prepare(sql).get(...a) ?? null;
 export const all = (sql, ...a) => db.prepare(sql).all(...a);

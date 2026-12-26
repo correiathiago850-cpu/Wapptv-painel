@@ -319,6 +319,11 @@ import('./subscriptions-pix.js').then(({ runSubReactivations }) => {
   setTimeout(() => runSubReactivations().catch(() => {}), 150_000);
   setInterval(() => runSubReactivations().catch(() => {}), 60 * 60 * 1000);
 }).catch(() => {});
+// Situação dos e-mails (entregue, devolvido, spam): atualiza a cada 10 min.
+import('./email-tracking.js').then(({ syncDeliveries }) => {
+  setTimeout(() => syncDeliveries().catch(() => {}), 60_000);
+  setInterval(() => syncDeliveries().catch(() => {}), 10 * 60 * 1000);
+}).catch(() => {});
 // Conferência dos pagamentos no banco: pega o que o aviso automático perdeu e repete falhas.
 import('./reconcile.js').then(({ runReconcile }) => {
   import('./extend.js').then(({ guardSince }) => guardSince()).catch(() => {});
