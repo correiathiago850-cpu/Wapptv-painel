@@ -27,6 +27,8 @@ export async function renderDashboard() {
       h('span', { class: 'muted', title: 'A lista de clientes é relida da API a cada poucos minutos' }, `Clientes lidos da API ${d.lastSyncAt ? fmtDateTime(d.lastSyncAt) : '— ainda não'}`)),
     d.syncError ? h('div', { class: 'error-box', role: 'alert' }, `Não foi possível ler os clientes na API: ${d.syncError}`) : null,
 
+    d.paidProblems ? h('a', { class: 'error-box', role: 'alert', href: '#/checkout-pedidos', style: 'display:block;text-decoration:none' }, `${d.paidProblems === 1 ? '1 pagamento precisa' : `${d.paidProblems} pagamentos precisam`} da sua atenção. Toque para ver.`) : null,
+
     h('section', { class: 'panel status-band', 'aria-labelledby': 'base-title' },
       // Prioridade: clientes ATIVOS em destaque.
       h('a', { class: 'active-hero', href: '#/clientes?view=active' },

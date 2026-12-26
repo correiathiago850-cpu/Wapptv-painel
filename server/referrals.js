@@ -13,6 +13,7 @@ import { api } from './supplier.js';
 import { cachedLine, cachedLineByUsername, fetchLineWithPassword, syncLines, normalizeLine, absorbLine } from './lines.js';
 import { combinedByKey } from './catalog.js';
 import { getPayment } from './mercadopago.js';
+import { fetchOrderPayment } from './pix.js';
 import { seal } from './crypto-box.js';
 import { nowIso, log, fail, parsePhone } from './util.js';
 import { phoneKey } from './coupons.js';
@@ -184,7 +185,14 @@ export async function verifyCommission(id) {
   let payNote = '';
   if (order.mp_payment_id) {
     try {
-      const pay = await getPayment(order.mp_payment_id);
+      let pay;
+      if ((order.gateway || 'mercadopago') === 'asaas') pay = await fetchOrderPayment(order, order.mp_payment_id);
+      else if (/^\d+$/.test(order.mp_payment_id)) pay = await getPayment(order.mp_payment_id);
+      else { // assinatura no cartão: vale a 1ª cobrança dela
+        const j = one("SELECT payment_ref FROM extend_jobs WHERE status='counted' AND sub_id=(SELECT id FROM subscriptions WHERE preapproval_id=?) ORDER BY created_at LIMIT 1", order.mp_payment_id);
+        if (!j) return finalize(c, 'pending', 'Cartão autorizado. Aguardando o Mercado Pago confirmar a 1ª cobrança.');
+        pay = await getPayment(j.payment_ref);
+      }
       const st = String(pay.status || '').toLowerCase();
       if (['refunded', 'charged_back', 'cancelled'].includes(st)) {
         const wasCredited = c.status === 'valid' || c.status === 'redeemed';

@@ -135,10 +135,21 @@ export async function getAuthorizedPayment(id) {
   return mpFetch(`/authorized_payments/${encodeURIComponent(id)}`);
 }
 
+/** Cobranças de uma assinatura, da mais nova para a mais antiga. */
+export async function searchAuthorizedPayments(preapprovalId) {
+  const r = await mpFetch(`/authorized_payments/search?preapproval_id=${encodeURIComponent(preapprovalId)}&limit=15`);
+  return (r?.results || []).sort((a, b) => String(b.debit_date || b.date_created || '').localeCompare(String(a.debit_date || a.date_created || '')));
+}
+/** Pagamento APROVADO de um pedido, procurado pelo código do pedido (sem precisar do id). */
+export async function findPaymentByRef(ref) {
+  const r = await mpFetch(`/v1/payments/search?external_reference=${encodeURIComponent(ref)}&sort=date_created&criteria=desc&limit=10`);
+  return (r?.results || []).find((p) => p.status === 'approved' && p.external_reference === ref) || null;
+}
+
 // Cartão transparente: cria o pagamento a partir do token gerado no navegador pelo
 // Card Brick (os dados do cartão NUNCA passam pelo nosso servidor — só o token).
 // `amountCents` é o valor AUTORITATIVO do pedido (não confiamos no valor do navegador).
-export async function createCardPayment({ amountCents, description, ref }, card) {
+export async function createCardPayment({ amountCents, description, ref, baseUrl }, card) {
   const body = {
     transaction_amount: Math.max(0.5, Math.round(amountCents) / 100),
     token: card.token,
@@ -146,6 +157,7 @@ export async function createCardPayment({ amountCents, description, ref }, card)
     installments: Math.max(1, Number(card.installments) || 1),
     payment_method_id: card.payment_method_id,
     external_reference: ref,
+    ...(baseUrl ? { notification_url: `${baseUrl}/api/portal/mp/webhook` } : {}),
     ...(card.issuer_id ? { issuer_id: card.issuer_id } : {}),
     payer: {
       email: card.payer?.email || 'cliente@wapptv.app',

@@ -745,7 +745,7 @@ function stageCoupon(stage) {
   if (!c || !c.active || (c.expires_at && Date.parse(`${c.expires_at}T23:59:59-03:00`) < Date.now())) return null;
   return c;
 }
-function trialHtml(stage, name, c, expiresAt) {
+function trialHtml(stage, name, c, expiresAt, trialId) {
   const v = {
     name, cupom: c ? c.code : '',
     desconto: !c ? '' : c.type === 'percent' ? `${c.value}%` : `R$ ${(c.value / 100).toFixed(2).replace('.', ',')}`,
@@ -753,6 +753,7 @@ function trialHtml(stage, name, c, expiresAt) {
   };
   const subject = fillTrial(stage.subject, v);
   const url = new URL(emailLinks().checkout);
+  if (trialId) url.searchParams.set('em', `${stage.key}.${trialId}`); // para saber qual e-mail trouxe o pagamento
   if (c) {
     url.searchParams.set('cupom', c.code);
     const plan = c.scope === 'days:30' ? one('SELECT id FROM sale_plans WHERE active=1 AND is_test=0 AND days BETWEEN 28 AND 31 ORDER BY sort, id LIMIT 1')
@@ -793,7 +794,7 @@ async function sendTrialStage(stage, ft, cfg, emCfg) {
   const c = stageCoupon(stage);
   // Prazo por cliente: começa a contar no envio deste e-mail.
   const expiresAt = c && c.valid_days > 0 ? grantCoupon(c, ft.email) : null;
-  const { subject, html } = trialHtml(stage, name, c, expiresAt);
+  const { subject, html } = trialHtml(stage, name, c, expiresAt, ft.id);
   return sendEmail(ft.email, subject, html, emCfg.senderRenewal, { promo: true });
 }
 

@@ -14,8 +14,8 @@ import { fail, situation, daysLeft, str, wa, nowIso, log, phoneOrFail } from './
 import { checkCoupon, isFirstOnly, deviceOf, ensureDevice, usedOnce, cpfKey, couponByCode } from './coupons.js';
 import { offerBy, planOptions, contact, payMethod } from './offers.js';
 import { emailLinks, setOptout } from './email.js';
-import { mpConfig, createPreference, createPixPayment, createCardPayment, getPayment } from './mercadopago.js';
-import { createOrder, fulfillOrder, orderByRef, orderPublic, fulfillFreeTrial, existingTrialCredentials, reserveFreeTrial, releaseFreeTrial } from './checkout.js';
+import { mpConfig, createPreference, createPixPayment, createCardPayment, getPayment, findPaymentByRef } from './mercadopago.js';
+import { FINAL, createOrder, fulfillOrder, orderByRef, orderPublic, fulfillFreeTrial, existingTrialCredentials, reserveFreeTrial, releaseFreeTrial } from './checkout.js';
 import { trialKey } from './client-ip.js';
 import { refConfig, balance, clientHistory, clientPayouts, getPixKeyMasked, setPixKey, requestPixPayout, requestDaysPayout, daySwapOptions } from './referrals.js';
 import { activateCardSubscription, cancelCardSubscription, subByLine, handleSubscriptionWebhook } from './subscriptions.js';
@@ -27,6 +27,13 @@ import { createPixForOrder, fetchOrderPayment, pixGateway, pixReady } from './pi
 // a cada 2-3s e precisa de resposta INSTANTÂNEA. As chamadas ao Mercado Pago e ao
 // fornecedor são lentas (podem levar segundos), então rodamos fora da resposta.
 // O Set evita disparar várias confirmações ao mesmo tempo para o mesmo pedido.
+// Aviso do banco que não deu para processar: responde erro, e o banco avisa de novo.
+// (Antes respondia "ok" e o pagamento ficava parado para sempre.) Id inexistente: ignora.
+function webhookFailed(bank, e) {
+  log(`Webhook ${bank} falhou:`, e.message);
+  if ([400, 404].includes(e.status)) return { ok: true };
+  return fail(503, 'Tente de novo.');
+}
 const confirming = new Set();
 function confirmOrderBg(ref, pid) {
   if (!pid || confirming.has(ref)) return;
@@ -35,10 +42,10 @@ function confirmOrderBg(ref, pid) {
     const t0 = Date.now();
     try {
       let order = orderByRef(ref);
-      if (!order || ['fulfilled', 'test_fulfilled', 'manual'].includes(order.status)) return;
+      if (!order || FINAL.includes(order.status) || (order.status === 'error' && !(order.retry_at && order.retry_at <= nowIso()))) return;
       const payment = await fetchOrderPayment(order, pid); // busca no gateway certo (MP ou Asaas)
       const t1 = Date.now();
-      const refOk = payment.external_reference === order.ref || payment.external_reference === `order:${order.ref}` || !payment.external_reference;
+      const refOk = payment.external_reference === order.ref || payment.external_reference === `order:${order.ref}`; // sem o código deste pedido não vale
       if (refOk && payment.status === 'approved') {
         await fulfillOrder(order, payment);
         log('Confirmação 2º plano', ref, 'getPayment=', (t1 - t0) + 'ms', 'fulfill=', (Date.now() - t1) + 'ms');
@@ -377,7 +384,7 @@ export const portalRoutes = {
     const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(b.planId));
     if (!plan) fail(400, 'Plano indisponível.');
     b.whatsapp = phoneOrFail(b.whatsapp);
-    const order = createOrder({ type: 'new', plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx) }, coupon: b.coupon, ref: b.ref });
+    const order = createOrder({ type: 'new', plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), emailSrc: b.em }, coupon: b.coupon, ref: b.ref });
     const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
     try {
       const pref = await createPreference({ ref: order.ref, planId: plan.id, planName: plan.name, amountCents: order.amount_cents, payerName: order.payer_name, payerEmail: order.payer_email, type: 'new' }, baseUrl);
@@ -397,7 +404,7 @@ export const portalRoutes = {
     if (!plan) fail(400, 'Plano indisponível.');
     const lineId = ctx.session ? (cachedLine(ctx.session.subject)?.id ?? null) : null;
     if (!lineId || b.whatsapp) b.whatsapp = phoneOrFail(b.whatsapp);
-    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx) }, coupon: b.coupon, ref: b.ref });
+    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), emailSrc: b.em }, coupon: b.coupon, ref: b.ref });
     const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
     try {
       const pref = await createPreference({ ref: order.ref, planId: plan.id, planName: plan.name, amountCents: order.amount_cents, payerName: order.payer_name, payerEmail: order.payer_email, type: order.type }, baseUrl, { restrictTo: 'ticket' });
@@ -415,7 +422,7 @@ export const portalRoutes = {
     if (!plan) fail(400, 'Plano indisponível.');
     const lineId = ctx.session ? (cachedLine(ctx.session.subject)?.id ?? null) : null;
     if (!lineId || b.whatsapp) b.whatsapp = phoneOrFail(b.whatsapp);
-    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx) }, coupon: b.coupon, ref: b.ref });
+    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), emailSrc: b.em }, coupon: b.coupon, ref: b.ref });
     return { ref: order.ref, amountCents: order.amount_cents, publicKey: mpConfig().publicKey };
   },
 
@@ -424,7 +431,8 @@ export const portalRoutes = {
   'POST /checkout/card': async (ctx) => {
     const b = ctx.body || {};
     const order = orderByRef(b.ref) || fail(404, 'Pedido não encontrado.');
-    if (['fulfilled', 'test_fulfilled'].includes(order.status)) return { id: order.mp_payment_id, status: 'approved', status_detail: 'already' };
+    // Já pago (mesmo que o acesso ainda não tenha saído): nunca cobra de novo.
+    if (order.paid_at || FINAL.includes(order.status) || ['error', 'processing', 'mismatch'].includes(order.status)) return { id: order.mp_payment_id, status: 'approved', status_detail: 'already' };
     const plan = one('SELECT * FROM sale_plans WHERE id=?', order.plan_id);
     // O CPF só aparece aqui, no cartão: confere o cupom de uso único antes de cobrar.
     const cardCpf = b.payer?.identification?.number;
@@ -443,16 +451,26 @@ export const portalRoutes = {
         return { id: r.preapprovalId, status: r.status || 'pending', status_detail: 'subscription_pending' };
       } catch (e) { fail(502, e.message || 'Não foi possível processar o cartão.'); }
     }
-    // Demais casos (ex.: renovação avulsa): pagamento único, como antes.
+    // Demais casos (ex.: renovação avulsa): pagamento único.
+    // A tentativa anterior ficou sem resposta do banco? Confere antes de cobrar de novo.
+    const settle = async (raw) => { await fulfillOrder(orderByRef(order.ref), raw); return { id: raw.id, status: 'approved', status_detail: 'accredited' }; };
+    if (order.mp_status === 'timeout') {
+      const p = await findPaymentByRef(order.ref).catch(() => fail(503, 'O banco ainda está processando a tentativa anterior. Aguarde 1 minuto antes de tentar de novo.'));
+      if (p) return settle(p);
+    }
+    let pay;
     try {
-      const pay = await createCardPayment(
-        { amountCents: order.amount_cents, description: order.plan_name, ref: order.ref },
+      pay = await createCardPayment(
+        { amountCents: order.amount_cents, description: order.plan_name, ref: order.ref, baseUrl: `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}` },
         { token: b.token, installments: b.installments, payment_method_id: b.payment_method_id, issuer_id: b.issuer_id, payer: b.payer },
       );
-      run('UPDATE checkout_orders SET mp_payment_id = ?, mp_status = ?, updated_at = ? WHERE id = ?', String(pay.id), pay.status, nowIso(), order.id);
-      if (pay.status === 'approved') await fulfillOrder(orderByRef(order.ref), pay.raw);
-      return { id: pay.id, status: pay.status, status_detail: pay.statusDetail };
-    } catch (e) { fail(502, e.message || 'Não foi possível processar o cartão.'); }
+    } catch (e) {
+      if (e.status === 503 || e.status >= 500) run("UPDATE checkout_orders SET mp_status='timeout', updated_at=? WHERE id=?", nowIso(), order.id);
+      fail(502, e.message || 'Não foi possível processar o cartão.');
+    }
+    run('UPDATE checkout_orders SET mp_payment_id = ?, mp_status = ?, updated_at = ? WHERE id = ?', String(pay.id), pay.status, nowIso(), order.id);
+    if (pay.status === 'approved') await settle(pay.raw);
+    return { id: pay.id, status: pay.status, status_detail: pay.statusDetail };
   },
 
   // PIX NA PRÓPRIA TELA (sem redirecionar): gera o QR Code e o copia-e-cola.
@@ -463,7 +481,7 @@ export const portalRoutes = {
     if (!plan) fail(400, 'Plano indisponível.');
     const lineId = ctx.session ? (cachedLine(ctx.session.subject)?.id ?? null) : null;
     if (!lineId || b.whatsapp) b.whatsapp = phoneOrFail(b.whatsapp);
-    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx) }, coupon: b.coupon, ref: b.ref });
+    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), emailSrc: b.em }, coupon: b.coupon, ref: b.ref });
     const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
     try {
       // Segue o seletor do painel NA HORA: Asaas gera QR Asaas, Mercado Pago gera QR MP.
@@ -547,9 +565,11 @@ export const portalRoutes = {
       const order = ref ? orderByRef(ref) : null;
       if (!order) return { ok: true };
       if (payment.status === 'approved') await fulfillOrder(order, payment);
-      else run('UPDATE checkout_orders SET mp_payment_id = ?, mp_status = ?, updated_at = ? WHERE id = ?', String(payment.id), payment.status, nowIso(), order.id);
+      // Recusado/estornado: anota, mas uma tentativa recusada não apaga o pagamento que valeu.
+      else if (order.status === 'pending') run('UPDATE checkout_orders SET mp_payment_id = ?, mp_status = ?, updated_at = ? WHERE id = ?', String(payment.id), payment.status, nowIso(), order.id);
+      else if (order.mp_payment_id === String(payment.id)) run('UPDATE checkout_orders SET mp_status = ? WHERE id = ?', payment.status, order.id);
       return { ok: true };
-    } catch (e) { log('Webhook Mercado Pago falhou:', e.message); return { ok: true }; }
+    } catch (e) { return webhookFailed('Mercado Pago', e); }
   },
 
   // Situação do pedido (a tela de retorno consulta aqui). Se vier o payment_id do
@@ -559,7 +579,7 @@ export const portalRoutes = {
     // Responde NA HORA com o status atual (leitura do banco, instantânea) e dispara
     // a confirmação do pagamento em SEGUNDO PLANO. A tela consulta de novo em 2-3s e
     // já vê 'fulfilled' quando a confirmação terminar — sem travar esperando as APIs.
-    if (!['fulfilled', 'test_fulfilled', 'manual'].includes(order.status)) {
+    if (![...FINAL, 'error'].includes(order.status)) {
       const pid = ctx.query.payment_id || ctx.query.collection_id || order.mp_payment_id;
       confirmOrderBg(order.ref, pid);
     }
@@ -717,7 +737,7 @@ export const portalRoutes = {
         return { ok: true };
       }
       return await applyPixAutoPayment(pay); // Pix Automático (line:ID)
-    } catch (e) { log('Webhook Asaas falhou:', e.message); return { ok: true }; }
+    } catch (e) { return webhookFailed('Asaas', e); }
   },
 
   // Usuário e senha do próprio cliente (para apps que só pedem login, como o Max Player).

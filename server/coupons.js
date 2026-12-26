@@ -102,7 +102,7 @@ export function paidOrders(email) {
   if (!key) return [];
   const domain = key.split('@')[1];
   return all(`SELECT payer_email, coupon_code, created_at FROM checkout_orders
-    WHERE status IN ('fulfilled','manual') AND amount_cents > 0 AND LOWER(payer_email) LIKE ?`, `%@${domain === 'gmail.com' ? 'g%mail.com' : domain}`)
+    WHERE status IN ('fulfilled','manual','resolved') AND amount_cents > 0 AND LOWER(payer_email) LIKE ?`, `%@${domain === 'gmail.com' ? 'g%mail.com' : domain}`)
     .filter((o) => emailKey(o.payer_email) === key);
 }
 

@@ -14,9 +14,12 @@ import {
 import { fail, period, money, wa, str, situation, daysLeft, page, DAY, nowIso, log } from './util.js';
 import { financeStats, dayStartIso, dayEndIso } from './finance.js';
 import { seal, open } from './crypto-box.js';
-import { testConnection as mpTestConnection, getPayment } from './mercadopago.js';
+import { testConnection as mpTestConnection } from './mercadopago.js';
 import { testConnection as asaasTestConnection } from './asaas.js';
 import { fulfillOrder, orderByRef } from './checkout.js';
+import { approvedPayment, problemCount } from './reconcile.js';
+import { runJob, jobByKey } from './extend.js';
+import { conversionReport, attributor } from './conversions.js';
 import { resolveClientIp, trialKey } from './client-ip.js';
 import { autoConfig, emailLinks, emailMap, sampleEmail, sendSample, inviteConfig, catchupList, sendCatchup, sendTestEmail, welcomeConfig, trialWelcomeConfig, TRIAL_WELCOME_DEFAULT_MSG, TRIAL_WELCOME_DEFAULT_SUBJECT, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
 import { refConfig, balance as refBalance, verifyCommission, verifyClientCommissions, verifyOwnerCommissions, adminSetCommission, adminAdjustByCode, markPayoutPaid, rejectPayout } from './referrals.js';
@@ -292,6 +295,7 @@ export const adminRoutes = {
       generatedAt: nowIso(), lastSyncAt: lastSyncAt(), syncError,
       counts: { total: c('all'), active: c('active'), blocked: c('blocked'), trials: c('trial'), expired: c('expired'), expiring7: c('expiring7'), expiring48: c('expiring48') },
       revenue: { thisMonthCents: tm.s, thisMonthCount: tm.n, lastMonthCents: lm.s, lastMonthCount: lm.n },
+      paidProblems: problemCount(),
       openTickets: one("SELECT COUNT(*) AS n FROM tickets WHERE status = 'open'").n,
       upcoming: lines.filter(VIEWS.expiring7).sort((a, b) => a.expDate.localeCompare(b.expDate)).slice(0, 8).map(adminView),
       recentActivity: all('SELECT * FROM audit ORDER BY id DESC LIMIT 8'),
@@ -355,8 +359,15 @@ export const adminRoutes = {
     const resultOf = (o) => { try { return JSON.parse(open(o.result) || '{}') || {}; } catch { return {}; } };
     const lines = cachedLines();
     const byId = new Map(lines.map((l) => [l.id, l])); const byUser = new Map(lines.map((l) => [l.username, l]));
-    const rows = all('SELECT * FROM checkout_orders ORDER BY id DESC LIMIT 40');
-    return { items: rows.map((o) => {
+    // Os que precisam de atenção vêm primeiro, mesmo que sejam antigos.
+    const bad = "status IN ('error','manual','mismatch')";
+    const rows = [...all(`SELECT * FROM checkout_orders WHERE ${bad} ORDER BY id DESC LIMIT 40`), ...all(`SELECT * FROM checkout_orders WHERE NOT (${bad}) ORDER BY id DESC LIMIT 40`)];
+    const from = attributor();
+    const jobs = all("SELECT * FROM extend_jobs WHERE status IN ('error','review') ORDER BY created_at DESC LIMIT 40").map((j) => {
+      const l = byId.get(j.line_id);
+      return { key: j.key, source: j.source, status: j.status, days: j.days, note: j.note, nextAt: j.next_at, amountCents: j.amount_cents, createdAt: j.created_at, customerId: l?.id || null, name: l ? adminView(l).profile.name || l.username : j.email || 'Cliente' };
+    });
+    return { jobs, items: rows.map((o) => {
       const res = o.result ? resultOf(o) : {};
       // Ficha do cliente: pelo usuário criado ou, na renovação, pela conta do pedido.
       const l = byUser.get(res.username) || byId.get(o.line_id) || null;
@@ -364,6 +375,7 @@ export const adminRoutes = {
       return {
       customerId: l?.id ?? null, isTrial: l ? !!l.isTrial : null, username: l?.username || res.username || null,
       email: o.payer_email || p.email || null, phone: o.payer_whatsapp || p.phone || l?.whatsapp || null,
+      fromEmail: from(o), retryAt: o.status === 'error' ? o.retry_at : null,
       ref: o.ref, type: o.type, planName: o.plan_name, amountCents: o.amount_cents,
       status: o.status, mpStatus: o.mp_status, hasPayment: !!o.mp_payment_id, mode: o.mode,
       payer: o.payer_name || p.name || null, note: res.note || null, createdAt: o.created_at, updatedAt: o.updated_at,
@@ -372,15 +384,36 @@ export const adminRoutes = {
   // Reprocessa um pedido pago que ficou preso (consulta o MP e tenta liberar de novo).
   'POST /checkout-orders/:ref/reprocess': async (ctx) => {
     const order = orderByRef(ctx.params.ref) || fail(404, 'Pedido não encontrado.');
-    if (!order.mp_payment_id) return { ok: false, message: 'Pedido sem pagamento no Mercado Pago (nada para reprocessar).', status: order.status };
     let payment;
-    try { payment = await getPayment(order.mp_payment_id); }
-    catch (e) { return { ok: false, message: `Erro ao consultar o pagamento no Mercado Pago: ${e.message}`, status: order.status }; }
-    if (payment.status !== 'approved') return { ok: false, message: `O Mercado Pago mostra este pagamento como "${payment.status}" (ainda não aprovado).`, status: order.status };
-    const after = await fulfillOrder(order, payment);
+    try { payment = await approvedPayment(order); }
+    catch (e) { return { ok: false, message: `Erro ao consultar o pagamento no banco: ${e.message}`, status: order.status }; }
+    if (!payment) return { ok: false, message: 'O banco não mostra este pedido como pago.', status: order.status };
+    const after = await fulfillOrder(order, payment, { force: true });
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'order.reprocess', ok: after.status !== 'error', detail: order.ref, ip: ctx.ip });
     let note = null; try { if (after.result) { const r = JSON.parse(open(after.result) || '{}'); note = r.note || (r.username ? `Conta: ${r.username}` : null); } } catch { /* ignora */ }
     return { ok: ['fulfilled', 'test_fulfilled'].includes(after.status), status: after.status, note, message: `Status agora: ${after.status}` };
   },
+  // Resolvido à mão: para as tentativas automáticas e tira o aviso.
+  'POST /checkout-orders/:ref/resolved': (ctx) => {
+    const o = orderByRef(ctx.params.ref) || fail(404, 'Pedido não encontrado.');
+    if (!['error', 'manual', 'mismatch'].includes(o.status)) fail(400, 'Este pedido não está com problema.');
+    run("UPDATE checkout_orders SET status='resolved', retry_at=NULL, updated_at=? WHERE id=?", nowIso(), o.id);
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'order.resolved', ok: true, detail: o.ref, ip: ctx.ip });
+    return { ok: true };
+  },
+  'POST /extend-jobs/:key/retry': async (ctx) => {
+    const j = jobByKey(ctx.params.key) || fail(404, 'Não encontrado.');
+    if (!['error', 'review'].includes(j.status) || !(j.days > 0)) fail(400, 'Não há renovação para aplicar aqui.');
+    const r = await runJob(j.key, { force: true });
+    return { ok: r.status === 'done', message: r.status === 'done' ? 'Renovado.' : r.note || 'Não foi possível agora.' };
+  },
+  'POST /extend-jobs/:key/resolved': (ctx) => {
+    const j = jobByKey(ctx.params.key) || fail(404, 'Não encontrado.');
+    run("UPDATE extend_jobs SET status='resolved', next_at=NULL, updated_at=? WHERE key=? AND status IN ('error','review')", nowIso(), j.key);
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'order.resolved', ok: true, detail: j.key, ip: ctx.ip });
+    return { ok: true };
+  },
+  'GET /email-conversions': async (ctx) => { await syncLines().catch(() => {}); return conversionReport(Math.max(0, Math.min(3650, Number(ctx.query.days ?? 30) || 0))); },
   'GET /plans': () => ({
     items: all('SELECT * FROM sale_plans ORDER BY sort, id').map(planView),
     packages: CAT.COMBINED_PACKAGES.map((c) => ({ key: c.key, name: c.name, group: c.group })),

@@ -1,16 +1,17 @@
 // Pedidos do checkout: diagnóstico. Mostra os últimos pedidos com status e motivo,
 // e permite reprocessar um pedido pago que ficou preso — sem precisar comprar de novo.
-import { h, icon, fmtMoney, fmtDateTime, toast, spinner, errorBox, empty, waHref } from '../ui.js';
+import { h, icon, fmtMoney, fmtDateTime, toast, spinner, errorBox, empty, waHref, confirmModal } from '../ui.js';
 import { get, post } from '../api.js';
 
 const LABEL = {
-  fulfilled: { t: 'Liberado', c: 'ok' },
-  test_fulfilled: { t: 'Teste liberado', c: 'ok' },
-  manual: { t: 'Liberar na mão', c: 'warn' },
+  fulfilled: { t: 'Liberado', c: 'active' },
+  test_fulfilled: { t: 'Teste liberado', c: 'active' },
+  manual: { t: 'Liberar na mão', c: 'expiring' },
+  resolved: { t: 'Resolvido à mão', c: 'active' },
   processing: { t: 'Processando…', c: 'info' },
   pending: { t: 'Aguardando pagamento', c: 'muted' },
-  error: { t: 'Erro ao criar conta', c: 'danger' },
-  mismatch: { t: 'Valor divergente', c: 'danger' },
+  error: { t: 'Erro ao criar conta', c: 'expired' },
+  mismatch: { t: 'Valor divergente', c: 'expired' },
 };
 
 export async function renderCheckoutOrders({ navigate }) {
@@ -29,19 +30,36 @@ export async function renderCheckoutOrders({ navigate }) {
     const intro = h('p', { class: 'muted' },
       'Cada pagamento feito no checkout aparece aqui com o status e o motivo. Se um pedido pago ficou preso, use "Reprocessar" para liberar — sem precisar comprar de novo.');
 
-    if (!d.items.length) {
+    // Renovações automáticas pagas que não entraram.
+    const JOB = { card: 'Renovação no cartão', pixauto: 'Renovação no Pix Automático', bonus: 'Dias de bônus', unpaid: 'Acesso sem pagamento', dup: 'Assinatura em dobro' };
+    const jobCard = (j) => h('div', { class: 'panel panel-pad plan-item' },
+      h('div', { class: 'plan-item-top' },
+        h('div', { class: 'plan-head' }, h('div', { class: 'plan-title' }, JOB[j.source] || 'Renovação'),
+          h('div', { class: 'plan-price' }, h('span', { class: 'muted' }, [j.name, j.amountCents ? fmtMoney(j.amountCents) : null, j.days ? `${j.days} dias` : null, fmtDateTime(j.createdAt)].filter(Boolean).join(' · ')))),
+        h('div', { class: 'plan-tags' }, h('span', { class: 'pill expired' }, 'Precisa de atenção'))),
+      j.note ? h('p', { class: 'muted', style: 'margin:4px 0' }, j.note) : null,
+      j.nextAt ? h('p', { class: 'hint' }, `Próxima tentativa automática: ${fmtDateTime(j.nextAt)}`) : null,
+      h('div', { class: 'btn-row' },
+        j.customerId ? h('a', { class: 'btn btn-sm btn-primary', href: `#/clientes/${j.customerId}` }, icon('eye', 16), 'Abrir ficha') : null,
+        j.days ? h('button', { class: 'btn btn-sm', type: 'button', onclick: async () => { if (await confirmModal('Renovar agora', `Adicionar ${j.days} dias a ${j.name}? Confira antes na ficha se isso já não foi feito.`, { confirmLabel: 'Renovar' })) act(`/extend-jobs/${encodeURIComponent(j.key)}/retry`); } }, icon('refresh', 16), 'Renovar agora') : null,
+        h('button', { class: 'btn btn-sm', type: 'button', onclick: () => act(`/extend-jobs/${encodeURIComponent(j.key)}/resolved`) }, 'Já resolvi')));
+    const act = async (path) => { try { const r = await post(path, {}); toast(r.message || 'Pronto.', r.ok === false ? 'err' : 'ok'); } catch (e) { toast(e.message, 'err'); } load(); };
+    const jobs = d.jobs.length ? h('div', { class: 'plan-cards' }, d.jobs.map(jobCard)) : null;
+
+    if (!d.items.length && !jobs) {
       wrap.replaceChildren(h('div', { class: 'form-grid' }, head, intro, empty('Nenhum pedido ainda.')));
       return;
     }
 
     const list = h('div', { class: 'plan-cards' }, d.items.map(cardOf));
-    wrap.replaceChildren(h('div', { class: 'form-grid' }, head, intro, list));
+    wrap.replaceChildren(h('div', { class: 'form-grid' }, head, intro, jobs, list));
 
     function cardOf(o) {
       const lab = LABEL[o.status] || { t: o.status, c: 'muted' };
-      const canReprocess = !['fulfilled', 'test_fulfilled', 'manual'].includes(o.status) && o.hasPayment;
+      const bad = ['error', 'manual', 'mismatch'].includes(o.status);
+      const canReprocess = o.status === 'pending' || o.status === 'processing' ? o.hasPayment : ['error', 'manual'].includes(o.status);
       const btn = canReprocess
-        ? h('button', { class: 'btn btn-sm btn-primary', onclick: (ev) => reprocess(o.ref, ev.currentTarget) }, icon('refresh', 16), 'Reprocessar')
+        ? h('button', { class: 'btn btn-sm btn-primary', onclick: (ev) => reprocess(o, ev.currentTarget) }, icon('refresh', 16), 'Reprocessar')
         : null;
       return h('div', { class: 'panel panel-pad plan-item' },
         h('div', { class: 'plan-item-top' },
@@ -59,11 +77,16 @@ export async function renderCheckoutOrders({ navigate }) {
         h('div', { class: 'btn-row' },
           o.customerId ? h('a', { class: 'btn btn-sm btn-primary', href: `#/clientes/${o.customerId}` }, icon('eye', 16), o.isTrial ? 'Abrir ficha do teste' : 'Abrir ficha do cliente') : null,
           waHref(o.phone) ? h('a', { class: 'btn btn-sm', href: waHref(o.phone), target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', 16), 'WhatsApp') : null,
-          btn),
+          btn,
+          bad ? h('button', { class: 'btn btn-sm', type: 'button', onclick: () => act(`/checkout-orders/${encodeURIComponent(o.ref)}/resolved`) }, 'Já resolvi') : null),
+        o.retryAt ? h('p', { class: 'hint' }, `Próxima tentativa automática: ${fmtDateTime(o.retryAt)}`) : null,
+        o.fromEmail ? h('p', { class: 'hint' }, `${o.fromEmail.how === 'depois' ? 'Pagou depois de receber o e-mail' : 'Veio do e-mail'}: ${o.fromEmail.label}`) : null,
         !o.customerId && o.username ? h('p', { class: 'hint' }, 'Esta conta não está mais na lista do fornecedor, por isso não há ficha para abrir.') : null);
     }
 
-    async function reprocess(ref, button) {
+    async function reprocess(o, button) {
+      const ref = o.ref;
+      if (['error', 'manual'].includes(o.status) && !(await confirmModal('Reprocessar pedido', 'O sistema confere o pagamento no banco e libera o acesso. Se você já criou ou renovou esta conta à mão, não continue: toque em "Já resolvi".', { confirmLabel: 'Reprocessar' }))) return;
       button.disabled = true; button.textContent = 'Reprocessando…';
       try {
         const r = await post(`/checkout-orders/${encodeURIComponent(ref)}/reprocess`, {});

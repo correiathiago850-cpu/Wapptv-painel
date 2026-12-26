@@ -6,32 +6,26 @@
 //   no MP é PAUSADO para aquele ciclo e RETOMADO antes do próximo vencimento, para o MP
 //   não cobrar duas vezes. (Os gateways não se falam: nosso sistema é o cérebro.)
 import { one, run, all } from './db.js';
-import { ensureCustomer, createPixAutoAuthorization, cancelAuthorization } from './asaas.js';
-import { cancelSubscription, pauseSubscription, resumeSubscription } from './mercadopago.js';
-import { api } from './supplier.js';
+import { ensureCustomer, createPixAutoAuthorization, cancelAuthorization, cycleOf } from './asaas.js';
+import { pauseSubscription, resumeSubscription } from './mercadopago.js';
+import { addJob, runJob } from './extend.js';
+import { stopCardSubscription } from './subscriptions.js';
 import { cachedLines } from './lines.js';
-import { sendActionEmail } from './email.js';
 import { log, nowIso, DAY } from './util.js';
 
-function durationBody(days) {
-  const d = Math.max(1, Number(days) || 0);
-  if (d === 15) return { days: 15 };
-  return { months: Math.max(1, Math.round(d / 30)) };
-}
 const lineById = (id) => cachedLines().find((x) => x.id === Number(id)) || null;
-async function extendLine(lineId, days) { await api('PATCH', `/lines/v2/extend/${lineId}`, { body: durationBody(days) }); }
 
 export const pixAutoByLine = (lineId) =>
-  one("SELECT * FROM subscriptions WHERE line_id=? AND gateway='asaas' AND method='pix_auto' AND status!='cancelled' ORDER BY id DESC LIMIT 1", lineId);
+  one("SELECT * FROM subscriptions WHERE line_id=? AND gateway='asaas' AND method='pix_auto' AND status NOT IN ('cancelled','cancel_pending') ORDER BY id DESC LIMIT 1", lineId);
 const cardSubByLine = (lineId) =>
-  one("SELECT * FROM subscriptions WHERE line_id=? AND gateway='mercadopago' AND method='card' AND status!='cancelled' ORDER BY id DESC LIMIT 1", lineId);
-const subByExternalPayment = (pid) => one('SELECT * FROM subscriptions WHERE last_payment_ref=?', String(pid));
+  one("SELECT * FROM subscriptions WHERE line_id=? AND gateway='mercadopago' AND method='card' AND status NOT IN ('cancelled','cancel_pending') ORDER BY id DESC LIMIT 1", lineId);
 
 // ---------- ATIVAÇÃO do Pix Automático ----------
 // Pede CPF (exigência do Pix Automático). Devolve o 1º QR (pagamento + mandato).
 export async function activatePixAuto({ line, cpf, name, email, phone }) {
   const plan = one('SELECT * FROM sale_plans WHERE id=(SELECT plan_id FROM profiles WHERE line_id=?)', line.id);
   if (!plan || !plan.price_cents) { const e = new Error('Não encontrei o plano atual deste cliente para gerar o Pix Automático.'); e.status = 400; throw e; }
+  if (!cycleOf(plan.days)) { const e = new Error('O Pix Automático funciona só nos planos de 1 mês e de 1 ano. Para o seu plano, renove com o Pix comum.'); e.status = 400; throw e; }
   const customer = await ensureCustomer({ ext: `line:${line.id}`, name, email, cpf, phone });
   const auth = await createPixAutoAuthorization({
     lineId: line.id, planName: plan.name, amountCents: plan.price_cents, frequencyDays: plan.days,
@@ -39,8 +33,7 @@ export async function activatePixAuto({ line, cpf, name, email, phone }) {
   });
   // Ao escolher Pix Automático, desliga o cartão no MP (evita cobrança dupla).
   const card = cardSubByLine(line.id);
-  if (card) { try { await cancelSubscription(card.preapproval_id); } catch (e) { log('Falha ao desligar cartão ao ativar Pix auto:', e.message); }
-    run("UPDATE subscriptions SET status='cancelled', updated_at=? WHERE id=?", nowIso(), card.id); }
+  if (card) await stopCardSubscription(card);
 
   run(`INSERT INTO subscriptions(line_id, plan_id, preapproval_id, status, method, gateway, amount_cents, frequency_days,
         payer_email, periods_granted, created_at, updated_at)
@@ -71,9 +64,7 @@ export function pauseCardForPixCycle(lineId, newExp, planId) {
     const line = lineById(lineId);
     // Mudou de plano (ex.: mensal no cartão -> 3 meses): a assinatura antiga é desligada.
     if (planId && card.plan_id && Number(planId) !== Number(card.plan_id)) {
-      cancelSubscription(card.preapproval_id)
-        .then(() => { run("UPDATE subscriptions SET status='cancelled', updated_at=? WHERE id=?", nowIso(), card.id); log('Assinatura antiga desligada (mudou de plano)', 'linha=', lineId); })
-        .catch((e) => log('Falha ao desligar a assinatura antiga:', e.message));
+      stopCardSubscription(card).then((ok) => log('Assinatura antiga', ok ? 'desligada' : 'ainda não desligada (vai repetir)', '(mudou de plano)', 'linha=', lineId)).catch(() => {});
       return;
     }
     // Usa o vencimento NOVO: a lista de clientes ainda pode estar com o antigo, e aí o
@@ -110,21 +101,16 @@ export async function applyPixAutoPayment(pay) {
   const lineId = Number(m[1]);
   const sub = pixAutoByLine(lineId);
 
-  // Evita processar o mesmo pagamento duas vezes.
-  if (subByExternalPayment(pid)) return { ok: true };
-
-  // Renova a linha e confirma por e-mail.
-  const plan = sub ? one('SELECT name, days, price_cents FROM sale_plans WHERE id=?', sub.plan_id)
-    : one('SELECT name, days, price_cents FROM sale_plans WHERE id=(SELECT plan_id FROM profiles WHERE line_id=?)', lineId);
-  const days = plan?.days || (sub?.frequency_days) || 30;
-  try { await extendLine(lineId, days); } catch (e) { log('Extensão por Pix auto falhou:', e.message); }
-  if (sub) {
-    const seen = (sub.charges_seen || 0) + 1;
-    run("UPDATE subscriptions SET status='authorized', charges_seen=?, periods_granted=?, last_charge_at=?, last_payment_ref=?, fail_count=0, updated_at=? WHERE id=?",
-      seen, seen, nowIso(), String(pid), nowIso(), sub.id);
-  }
-  const line = lineById(lineId);
-  if (line) sendActionEmail('renewed', line, { email: sub?.payer_email, planDays: days, planName: plan?.name, expDate: new Date(Math.max(Date.now(), Date.parse(line.expDate) || 0) + days * DAY).toISOString() }).catch(() => {});
-  log('Renovação por Pix Automático OK', 'linha=', lineId, 'pagamento=', pid);
+  const plan = sub ? one('SELECT id, days, price_cents FROM sale_plans WHERE id=?', sub.plan_id)
+    : one('SELECT id, days, price_cents FROM sale_plans WHERE id=(SELECT plan_id FROM profiles WHERE line_id=?)', lineId);
+  // Uma tarefa por pagamento: aviso repetido não renova duas vezes; se falhar, tenta de novo.
+  const added = addJob({
+    key: `asaas:${pid}`, lineId, days: plan?.days || sub?.frequency_days || 30, source: 'pixauto', subId: sub?.id || null, planId: plan?.id || null,
+    amountCents: Math.round((Number(pay.value) || 0) * 100), email: sub?.payer_email, paymentRef: pid,
+    ...(sub?.last_payment_ref === String(pid) ? { status: 'counted' } : {}),
+  });
+  if (!added) return { ok: true };
+  if (sub) run("UPDATE subscriptions SET status='authorized', charges_seen=charges_seen+1, last_charge_at=?, last_payment_ref=?, fail_count=0, updated_at=? WHERE id=?", nowIso(), String(pid), nowIso(), sub.id);
+  await runJob(`asaas:${pid}`);
   return { ok: true };
 }

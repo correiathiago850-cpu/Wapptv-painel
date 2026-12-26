@@ -6,7 +6,9 @@
 // verdade, não gasta crédito). Só no modo PRODUÇÃO a conta é criada na API.
 import { one, run, db, appSettings, audit } from './db.js';
 import { api } from './supplier.js';
-import { normalizeLine, syncLines, cachedLines, absorbLine } from './lines.js';
+import { normalizeLine, syncLines, cachedLines, cachedLine, absorbLine, fetchLineWithPassword } from './lines.js';
+import { durationBody, extendVerified, isUnsure, nextTry, addJob, runJob } from './extend.js';
+import { asaasConfig } from './asaas.js';
 import { sendActionEmail, emailLinks } from './email.js';
 import { combinedByKey } from './catalog.js';
 import { seal, open } from './crypto-box.js';
@@ -15,6 +17,7 @@ import { pauseCardForPixCycle } from './subscriptions-pix.js';
 import { createPixForOrder, pixReady } from './pix.js';
 import { checkCoupon, isRestricted, emailKey, phoneKey, cpfKey, markCouponUsed } from './coupons.js';
 import { recordReferralCommission } from './referrals.js';
+import { cleanSrc } from './conversions.js';
 import { log, nowIso, fail, parsePhone } from './util.js';
 import { randomBytes } from 'node:crypto';
 
@@ -32,16 +35,6 @@ export function rememberCheckoutProfile(username, order) {
 }
 
 const newRef = () => 'WT' + Date.now().toString(36).toUpperCase() + randomBytes(3).toString('hex').toUpperCase();
-
-// O fornecedor, no endpoint de plano PAGO (/lines/v2), só aceita `days: 15` ou
-// `months` (1, 3, 6, 12...). Qualquer outra quantidade de dias é recusada. Então:
-// 15 -> {days:15}; todo o resto vira MESES arredondados (30->1, 90->3, 3->1...),
-// garantindo que o valor enviado é SEMPRE aceito pelo fornecedor.
-function durationBody(days) {
-  const d = Math.max(1, Number(days) || 0);
-  if (d === 15) return { days: 15 };
-  return { months: Math.max(1, Math.round(d / 30)) };
-}
 
 // Preço final de um plano com cupom e/ou indicação aplicados (validação central).
 export function priceFor(plan, { coupon, ref, ...who } = {}) {
@@ -69,11 +62,11 @@ export function createOrder({ type = 'new', lineId = null, plan, payer = {}, cou
   const refToken = newRef();
   const r = run(
     `INSERT INTO checkout_orders(ref, type, line_id, plan_id, plan_name, amount_cents, days, screens,
-      payer_name, payer_email, payer_whatsapp, coupon_code, ref_code, status, mode, device, bonus_days, offer_token, device_id, cpf_key, created_at, updated_at)
-     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?)`,
+      payer_name, payer_email, payer_whatsapp, coupon_code, ref_code, status, mode, device, bonus_days, offer_token, device_id, cpf_key, email_src, created_at, updated_at)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     refToken, type, lineId, plan.id, plan.name, amountCents, plan.days, plan.screens || 1,
     (payer.name || '').slice(0, 120) || null, (payer.email || '').slice(0, 160) || null, (payer.whatsapp || '').slice(0, 40) || null,
-    couponCode, refCode, mpConfig().mode || 'test', payer.device || '', bonusDays, offer?.token || null, payer.deviceId || '', cpfKey(payer.cpf), nowIso(), nowIso());
+    couponCode, refCode, mpConfig().mode || 'test', payer.device || '', bonusDays, offer?.token || null, payer.deviceId || '', cpfKey(payer.cpf), cleanSrc(payer.emailSrc), nowIso(), nowIso());
   return one('SELECT * FROM checkout_orders WHERE id=?', Number(r.lastInsertRowid));
 }
 
@@ -127,21 +120,49 @@ function setOrder(id, fields) {
   run(`UPDATE checkout_orders SET ${keys.map((k) => `${k}=?`).join(', ')}, updated_at=? WHERE id=?`, ...keys.map((k) => fields[k]), nowIso(), id);
 }
 
-// Renova no fornecedor, que só aceita "15 dias" ou MESES inteiros. Bônus de meses vai junto
-// (3 + 1 = 4 meses); o de 15 dias é um segundo pedido, repetido se falhar.
+// Bônus de meses vai junto na renovação (3 + 1 = 4 meses); o de 15 dias é uma segunda tarefa.
 async function extendWithBonus(order, days, bonus) {
-  const path = `/lines/v2/extend/${order.line_id}`;
   const whole = bonus % 30 === 0;
-  await api('PATCH', path, { body: durationBody(days + (whole ? bonus : 0)) });
-  if (whole) return;
-  const give = async (attempt) => {
-    try { await api('PATCH', path, { body: durationBody(bonus) }); syncLines({ force: true }).catch(() => {}); } catch (e) {
-      log('Bônus de dias falhou', order.ref, 'tentativa=', attempt, e.message);
-      if (attempt < 4) setTimeout(() => give(attempt + 1), attempt * 60_000).unref();
-      else audit({ actorType: 'system', actorName: 'Sistema', action: 'renew.bonus_failed', line: { id: order.line_id }, ok: false, detail: `Adicione ${bonus} dias à mão (pedido ${order.ref})` });
-    }
+  const newExp = await extendVerified(order.line_id, days + (whole ? bonus : 0), { expBefore: order.exp_before, retry: order.attempts > 0, force: Boolean(order.forced) });
+  if (whole) return newExp;
+  addJob({ key: `bonus:${order.ref}`, lineId: order.line_id, days: bonus, source: 'bonus', expBefore: newExp });
+  const j = await runJob(`bonus:${order.ref}`);
+  return j?.status === 'done' ? cachedLine(order.line_id)?.expDate || newExp : newExp;
+}
+
+// Cria a conta paga. Se o fornecedor não respondeu (ou se é nova tentativa), procura antes a
+// conta que pode ter sido criada, pelo WhatsApp: assim não cria duas nem gasta crédito à toa.
+async function createPaidLine(order, path, body) {
+  const find = async () => {
+    const k = phoneKey(order.payer_whatsapp);
+    if (!k) return null;
+    await syncLines({ force: true });
+    const l = cachedLines().filter((x) => x.id > (order.lines_mark ?? Infinity) && !x.isTrial && phoneKey(x.whatsapp) === k && !one('SELECT 1 AS x FROM checkout_profiles WHERE username=?', String(x.username))).sort((a, b) => a.id - b.id)[0];
+    return l ? (await fetchLineWithPassword(l.username)) || l : null;
   };
-  await give(1);
+  if (order.attempts > 0) { const l = await find(); if (l) return l; }
+  try {
+    const r = await api('POST', path, { body });
+    const line = normalizeLine(r.data?.line || r.data?.data || r.data || {});
+    try { absorbLine(r.data); } catch { /* cache best-effort */ }
+    return line;
+  } catch (e) {
+    if (!isUnsure(e)) throw e;
+    await new Promise((ok) => setTimeout(ok, 1500));
+    let checked = false;
+    try { const l = await find(); if (l) return l; checked = Boolean(phoneKey(order.payer_whatsapp)); } catch { /* sem como conferir */ }
+    if (!checked) e.mayExist = true;
+    throw e;
+  }
+}
+// Pago, mas o fornecedor falhou: guarda o motivo e marca a próxima tentativa automática.
+function failOrder(order, what, e) {
+  const n = (order.attempts || 0) + 1; const at = e.mayExist ? null : nextTry(n);
+  const tail = e.mayExist ? 'O fornecedor não respondeu: confira na lista de clientes se a conta foi criada ANTES de reprocessar.'
+    : at ? 'O sistema tenta de novo sozinho. Se resolver à mão, toque em "Já resolvi".' : 'As tentativas automáticas acabaram: toque em Reprocessar ou resolva à mão.';
+  setOrder(order.id, { status: 'error', attempts: n, retry_at: at, result: seal(JSON.stringify({ note: `Pagamento aprovado, mas ${what}: ${e.message}. ${tail}` })) });
+  if (n === 1) audit({ actorType: 'system', actorName: 'Sistema', action: 'order.paid_failed', line: { id: order.line_id || null }, ok: false, detail: `${order.ref}: ${e.message}` });
+  log('Checkout: pago e não liberado', order.ref, 'tentativa=', n, e.message);
 }
 
 // Registra a indicação quando o indicado compra. A RECOMPENSA agora é em DINHEIRO
@@ -164,15 +185,26 @@ async function applyReferral(order, newLabel) {
 
 // Libera o acesso para um pagamento aprovado. Idempotente: se já liberou, não repete.
 // `payment` é o objeto do pagamento vindo da API do Mercado Pago (fonte da verdade).
-export async function fulfillOrder(order, payment) {
-  if (['fulfilled', 'test_fulfilled', 'manual'].includes(order.status)) return order; // já tratado
+// { force } = o dono tocou em "Reprocessar". Sem isso, um pedido com erro só é repetido no
+// horário marcado (a tela do cliente consulta a cada 2 s e não pode disparar tentativas).
+export const FINAL = ['fulfilled', 'test_fulfilled', 'manual', 'resolved'];
+export async function fulfillOrder(order, payment, { force = false } = {}) {
+  if (FINAL.includes(order.status) && !(force && order.status === 'manual')) return order; // já tratado
   // Trava de concorrência: a tela de pagamento consulta a cada 3s, então várias
   // verificações podem chegar ao mesmo tempo. Marca 'processing' de forma ATÔMICA
   // (node:sqlite é síncrono) para que só UMA criação de conta aconteça por pedido.
   const stale = new Date(Date.now() - 90_000).toISOString(); // retoma um 'processing' preso há mais de 90s
-  const claim = run("UPDATE checkout_orders SET status='processing', updated_at=? WHERE id=? AND (status IN ('pending','error') OR (status='processing' AND updated_at < ?))", nowIso(), order.id, stale);
+  const claim = run(`UPDATE checkout_orders SET status='processing', mp_payment_id=?, mp_status=?, paid_at=COALESCE(paid_at, ?), updated_at=? WHERE id=?
+    AND (status='pending' OR (status='error' AND (?=1 OR (retry_at IS NOT NULL AND retry_at<=?))) OR (status='manual' AND ?=1) OR (status='processing' AND updated_at < ?))`,
+  String(payment.id), payment.status, nowIso(), nowIso(), order.id, force ? 1 : 0, nowIso(), force ? 1 : 0, stale);
   if (!claim.changes) return orderByRef(order.ref); // outra verificação já está cuidando agora
+  if (order.status === 'processing' && !order.attempts) run('UPDATE checkout_orders SET attempts=1 WHERE id=?', order.id); // parou no meio: confere antes de repetir
   order = orderByRef(order.ref);
+  if (!order.attempts) { // retrato de antes, para conferir se uma tentativa sem resposta funcionou
+    setOrder(order.id, { exp_before: order.line_id ? cachedLine(order.line_id)?.expDate || null : null, lines_mark: one('SELECT MAX(id) AS m FROM lines_cache')?.m || 0 });
+    order = orderByRef(order.ref);
+  }
+  order.forced = force;
   const paidCents = Math.round((Number(payment.transaction_amount) || 0) * 100);
   log('Checkout fulfill INÍCIO', order.ref, 'tipo=', order.type, 'modo=', order.mode, 'pago=', paidCents, 'pedido=', order.amount_cents, 'mp_status=', payment.status);
   // Só rejeita se pagou MENOS que o devido. Pagar igual ou a MAIS é aceito
@@ -183,30 +215,25 @@ export async function fulfillOrder(order, payment) {
     return orderByRef(order.ref);
   }
   const plan = one('SELECT * FROM sale_plans WHERE id=?', order.plan_id);
-  const testMode = (order.mode || mpConfig().mode) === 'test';
+  // O modo é o do banco que RECEBEU: Pix do Asaas em produção não pode virar conta simulada.
+  const testMode = order.gateway === 'asaas' ? asaasConfig().mode !== 'prod' : (order.mode || mpConfig().mode) === 'test';
   try { markCouponUsed(order); } catch (e) { log('Uso do cupom não registrado:', order.ref, e.message); }
 
   // Renovação de cliente existente.
   if (order.type === 'renew' && order.line_id) {
+    const days = plan?.days || order.days || 30;
+    let newExp = null;
     if (!testMode) {
-      try { await extendWithBonus(order, plan.days, order.bonus_days || 0); }
-      catch (e) { setOrder(order.id, { status: 'error', result: seal(JSON.stringify({ note: `Pagamento aprovado, mas a renovação falhou: ${e.message}` })) }); return orderByRef(order.ref); }
-      syncLines({ force: true }).catch(() => {}); // em 2º plano: nao bloqueia a liberacao
+      try { newExp = await extendWithBonus(order, days, order.bonus_days || 0); }
+      catch (e) { failOrder(order, 'a renovação falhou', e); return orderByRef(order.ref); }
     }
     recordPayment(order, order.line_id, payment, testMode);
     // Mantém o plano atual do cliente salvo (para o Pix de renovação e a confirmação).
     if (plan) { try { run('UPDATE profiles SET plan_id=?, updated_at=? WHERE line_id=?', plan.id, nowIso(), order.line_id); } catch { /* best-effort */ } }
     setOrder(order.id, { status: testMode ? 'test_fulfilled' : 'fulfilled', mp_payment_id: String(payment.id), mp_status: payment.status });
     const rline = cachedLines().find((x) => x.id === Number(order.line_id));
-    // Novo vencimento = (maior entre hoje e o vencimento atual) + dias do plano.
-    // Calculado aqui porque o cache da linha só atualiza em 2º plano (syncLines).
-    let newExp = null;
-    if (plan?.days) {
-      const cur = rline?.expDate && Date.parse(rline.expDate) > Date.now() ? Date.parse(rline.expDate) : Date.now();
-      newExp = new Date(cur + (plan.days + (order.bonus_days || 0)) * 86400000).toISOString();
-    }
     // e-mail de renovação confirmada — mostra o plano e o NOVO vencimento.
-    if (rline) sendActionEmail('renewed', rline, { email: order.payer_email, planDays: plan?.days, planName: plan?.name, expDate: newExp, bonusDays: order.bonus_days || 0 }).catch(() => {});
+    if (rline) sendActionEmail('renewed', rline, { email: order.payer_email, planDays: days, planName: plan?.name || order.plan_name, expDate: newExp, bonusDays: order.bonus_days || 0 }).catch(() => {});
     // Coordenação: se o cliente tem cartão ativo no MP e pagou este ciclo por Pix,
     // pausa o cartão para o MP não cobrar de novo (retoma antes do próximo vencimento).
     // Vale também para cartão avulso: senão a assinatura antiga cobraria o mesmo período.
@@ -234,9 +261,7 @@ export async function fulfillOrder(order, payment) {
       // O teste do fornecedor é em HORAS, com limite de 4h. Enviar o nº de "dias"
       // do plano ficava acima do limite e o fornecedor liberava só 1h. Fixamos em 4h.
       const body = { testDuration: 4, package_iptv: combo.iptv, package_p2p: combo.p2p };
-      const r = await api('POST', '/lines/test', { body });
-      const line = normalizeLine(r.data?.line || r.data?.data || r.data || {});
-      try { absorbLine(r.data); } catch { /* cache best-effort */ }
+      const line = await createPaidLine(order, '/lines/test', body);
       const cred = { username: line.username || '(ver no painel)', password: line.password || '(ver no painel)' };
     rememberCheckoutProfile(line.username, order);
       syncLines({ force: true }).catch(() => {}); // em 2º plano: nao bloqueia a liberacao
@@ -252,8 +277,7 @@ export async function fulfillOrder(order, payment) {
       await applyReferral(order, cred.username).catch(() => {});
       return orderByRef(order.ref);
     } catch (e) {
-      setOrder(order.id, { status: 'error', mp_payment_id: String(payment.id), mp_status: payment.status, result: seal(JSON.stringify({ note: `Pagamento aprovado, mas a criação do teste falhou: ${e.message}. Crie manualmente.` })) });
-      log('Checkout: falha ao criar teste após pagamento', order.ref, e.message);
+      failOrder(order, 'a criação do teste falhou', e);
       return orderByRef(order.ref);
     }
   }
@@ -270,9 +294,7 @@ export async function fulfillOrder(order, payment) {
       // Já pagou: número ruim nunca pode impedir a criação da conta (vai sem ele).
       ...(parsePhone(order.payer_whatsapp).phone ? { whatsapp: parsePhone(order.payer_whatsapp).phone } : {}),
     };
-    const r = await api('POST', '/lines/v2', { body });
-    const line = normalizeLine(r.data?.line || r.data?.data || r.data || {});
-    try { absorbLine(r.data); } catch { /* cache best-effort */ }
+    const line = await createPaidLine(order, '/lines/v2', body);
     const cred = { username: line.username || '(ver no painel)', password: line.password || '(ver no painel)' };
     rememberCheckoutProfile(line.username, order);
     syncLines({ force: true }).catch(() => {}); // em 2º plano: nao bloqueia a liberacao
@@ -283,13 +305,13 @@ export async function fulfillOrder(order, payment) {
       recordPayment(order, line.id, payment, false);
     }
     setOrder(order.id, { status: 'fulfilled', line_id: line.id || null, mp_payment_id: String(payment.id), mp_status: payment.status, result: seal(JSON.stringify(cred)) });
+    if (line.id) run('UPDATE subscriptions SET line_id=?, next_charge_at=?, updated_at=? WHERE preapproval_id=? AND line_id=0', line.id, line.expDate || null, nowIso(), String(payment.id));
     log('Checkout fulfill OK (pago)', order.ref, 'linha=', line.id, 'user=', line.username);
     if (line.id) sendActionEmail('welcome', line, { email: order.payer_email, password: cred.password, planDays: plan.days, planName: plan.name, welcomeMsg: plan.welcome_msg, welcomeSubject: plan.welcome_subject }).catch(() => {}); // boas-vindas (2º plano)
     await applyReferral(order, cred.username).catch(() => {});
     return orderByRef(order.ref);
   } catch (e) {
-    setOrder(order.id, { status: 'error', mp_payment_id: String(payment.id), mp_status: payment.status, result: seal(JSON.stringify({ note: `Pagamento aprovado, mas a criação da conta falhou: ${e.message}. Crie manualmente.` })) });
-    log('Checkout: falha ao criar linha após pagamento', order.ref, e.message);
+    failOrder(order, 'a criação da conta falhou', e);
     return orderByRef(order.ref);
   }
 }
@@ -424,7 +446,7 @@ export function existingTrialCredentials(device) {
 export function orderPublic(order) {
   const paid = ['fulfilled', 'test_fulfilled'].includes(order.status);
   // Pagou, mas não gerou o acesso (ex.: fornecedor sem créditos, ou pacote não configurado).
-  const needsSupport = ['error', 'manual'].includes(order.status);
+  const needsSupport = ['error', 'manual', 'resolved'].includes(order.status);
   let credentials = null;
   if (order.result) {
     try { const r = JSON.parse(open(order.result) || '{}'); if (r.username) credentials = { username: r.username, password: r.password }; }

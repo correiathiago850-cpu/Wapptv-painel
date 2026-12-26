@@ -2,28 +2,35 @@
 // Regra do negócio: pagou no cartão no checkout => vira assinatura; o cartão fica
 // salvo NO MERCADO PAGO (nunca aqui) e o MP cobra sozinho a cada período.
 // O acesso é liberado NA HORA (quando a assinatura é autorizada); as cobranças
-// seguintes renovam a linha automaticamente pelo webhook.
-import { one, run } from './db.js';
-import { createSubscription, getSubscription, cancelSubscription, getAuthorizedPayment } from './mercadopago.js';
+// seguintes renovam a linha pelo webhook e, se ele falhar, pela conferência periódica.
+import { one, run, all, audit } from './db.js';
+import { createSubscription, getSubscription, cancelSubscription, getAuthorizedPayment, searchAuthorizedPayments } from './mercadopago.js';
 import { fulfillOrder, orderByRef } from './checkout.js';
-import { api } from './supplier.js';
-import { cachedLines } from './lines.js';
+import { addJob, runJob, guardSince } from './extend.js';
+import { cachedLine } from './lines.js';
 import { sendActionEmail, sendCardFallbackPix } from './email.js';
-import { log, nowIso } from './util.js';
+import { log, nowIso, DAY } from './util.js';
 
-function durationBody(days) {
-  const d = Math.max(1, Number(days) || 0);
-  if (d === 15) return { days: 15 };
-  return { months: Math.max(1, Math.round(d / 30)) };
-}
-
-export const subByLine = (lineId) => one("SELECT * FROM subscriptions WHERE line_id=? AND status!='cancelled' ORDER BY id DESC LIMIT 1", lineId);
+export const subByLine = (lineId) => one("SELECT * FROM subscriptions WHERE line_id=? AND status NOT IN ('cancelled','cancel_pending') ORDER BY id DESC LIMIT 1", lineId);
 export const subByPreapproval = (pid) => one('SELECT * FROM subscriptions WHERE preapproval_id=?', String(pid));
 
 // Cartão mascarado a partir da resposta do MP (quando vem).
 function maskedCard(raw) {
   const last4 = raw?.card?.last_four_digits || raw?.summarized?.last_four_digits || '';
   return last4 ? `•••• ${last4}` : '';
+}
+
+// Assinatura AUTORIZADA no MP: registra PRIMEIRO (nunca fica cobrança sem registro aqui) e
+// libera o acesso. Chamado pela tela do cartão e pelo aviso do MP; repetir não duplica.
+async function adoptSubscription({ order, plan, pre, payerEmail }) {
+  run(`INSERT OR IGNORE INTO subscriptions(line_id, plan_id, preapproval_id, status, method, amount_cents, frequency_days,
+        payer_email, card_masked, periods_granted, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+  order.line_id || 0, order.plan_id, String(pre.id), 'authorized', 'card', order.amount_cents, plan?.days || order.days || 30,
+  payerEmail || order.payer_email || null, maskedCard(pre.raw || pre), 1, nowIso(), nowIso());
+  await fulfillOrder(orderByRef(order.ref), { id: pre.id, status: 'approved', transaction_amount: order.amount_cents / 100, payment_type_id: 'credit_card' });
+  const lineId = orderByRef(order.ref)?.line_id || 0;
+  if (lineId) run('UPDATE subscriptions SET line_id=?, next_charge_at=?, updated_at=? WHERE preapproval_id=? AND line_id=0', lineId, cachedLine(lineId)?.expDate || null, nowIso(), String(pre.id));
+  return lineId;
 }
 
 // Cria/ativa a assinatura no cartão para um pedido do checkout (token do Card Brick).
@@ -37,40 +44,89 @@ export async function activateCardSubscription({ order, plan, cardToken, payerEm
     externalRef: order.ref,
     cardToken,
   });
-  const authorized = sub.status === 'authorized';
-  if (!authorized) return { status: sub.status, approved: false, preapprovalId: sub.id };
-
-  // Autorizada: libera o acesso AGORA (período 1) reusando a liberação do checkout.
-  await fulfillOrder(orderByRef(order.ref), { id: sub.id, status: 'approved', transaction_amount: order.amount_cents / 100 });
-  const fulfilled = orderByRef(order.ref);
-  const lineId = fulfilled.line_id || null;
-  run(`INSERT INTO subscriptions(line_id, plan_id, preapproval_id, status, method, amount_cents, frequency_days,
-        payer_email, card_masked, periods_granted, next_charge_at, created_at, updated_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
-       ON CONFLICT(preapproval_id) DO UPDATE SET line_id=excluded.line_id, status=excluded.status, updated_at=excluded.updated_at`,
-    lineId, plan.id, String(sub.id), 'authorized', 'card', order.amount_cents, plan.days,
-    payerEmail || order.payer_email || null, maskedCard(sub.raw), 1, nextChargeFromLine(lineId), nowIso(), nowIso());
+  if (sub.status !== 'authorized') return { status: sub.status, approved: false, preapprovalId: sub.id };
+  const lineId = await adoptSubscription({ order, plan, pre: sub, payerEmail });
   log('Assinatura de cartão ativada', order.ref, 'preapproval=', sub.id, 'linha=', lineId);
   return { status: 'authorized', approved: true, preapprovalId: sub.id };
 }
 
-function nextChargeFromLine(lineId) {
-  const l = cachedLines().find((x) => x.id === Number(lineId));
-  return l?.expDate ? String(l.expDate) : null;
+/** Desliga no MP e só dá como desligada quando ele confirma. Falhou? Fica pendente e tenta de novo. */
+export async function stopCardSubscription(sub) {
+  let ok = false;
+  try { await cancelSubscription(sub.preapproval_id); ok = true; } catch (e) {
+    try { ok = (await getSubscription(sub.preapproval_id))?.status === 'cancelled'; } catch { /* tenta depois */ }
+    if (!ok) log('Falha ao cancelar assinatura no MP (vai tentar de novo):', e.message);
+  }
+  run('UPDATE subscriptions SET status=?, updated_at=? WHERE id=?', ok ? 'cancelled' : 'cancel_pending', nowIso(), sub.id);
+  return ok;
 }
-
+export async function retryPendingCancels() {
+  for (const s of all("SELECT * FROM subscriptions WHERE status='cancel_pending' AND gateway='mercadopago' LIMIT 20")) await stopCardSubscription(s);
+}
 // Cancela a assinatura do cliente (ele "remove o cartão" no portal).
 export async function cancelCardSubscription(lineId) {
   const sub = subByLine(lineId);
   if (!sub) return { ok: true, nothing: true };
-  try { await cancelSubscription(sub.preapproval_id); } catch (e) { log('Falha ao cancelar assinatura no MP:', e.message); }
-  run("UPDATE subscriptions SET status='cancelled', updated_at=? WHERE id=?", nowIso(), sub.id);
+  await stopCardSubscription(sub);
   return { ok: true };
 }
 
-// Estende a linha no fornecedor (renovação por cobrança do cartão).
-async function extendLine(lineId, days) {
-  await api('PATCH', `/lines/v2/extend/${lineId}`, { body: durationBody(days) });
+// Renovação de cartão/Pix Automático que entrou de verdade: registra e avisa o cliente.
+export function onJobDone(job, newExp) {
+  if (job.source === 'bonus') return;
+  const line = cachedLine(job.line_id);
+  const plan = job.plan_id ? one('SELECT name, days FROM sale_plans WHERE id=?', job.plan_id) : null;
+  run(`INSERT INTO payments(line_id, username, amount_cents, method, paid_at, period_days, reference, notes, status, created_by, created_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?)`, job.line_id, line?.username || '', job.amount_cents || 0, job.source === 'pixauto' ? 'pix' : 'cartao', job.created_at, job.days,
+  `${job.source === 'pixauto' ? 'Asaas' : 'MP'} ${job.payment_ref}`, 'Renovação automática', 'valid', 'checkout', nowIso());
+  if (job.sub_id) run('UPDATE subscriptions SET periods_granted=periods_granted+1, next_charge_at=?, updated_at=? WHERE id=?', newExp, nowIso(), job.sub_id);
+  if (line) sendActionEmail('renewed', line, { email: job.email, planDays: job.days, planName: plan?.name, expDate: newExp }).catch(() => {});
+  log('Renovação automática OK', job.key, 'linha=', job.line_id);
+}
+
+// Uma cobrança recorrente do MP. O pagamento está em `payment.status`; o `status` da
+// cobrança é outra coisa (scheduled | processed | recycling | cancelled).
+export async function processCharge(ap) {
+  const sub = ap?.preapproval_id ? subByPreapproval(ap.preapproval_id) : null;
+  if (!sub || !ap.id) return;
+  const pay = String(ap.payment?.status || '');
+  const at = Date.parse(ap.debit_date || ap.date_created || '') || Date.now();
+  // A cobrança do período já liberado no checkout cai logo depois da assinatura.
+  const first = at < Date.parse(sub.created_at) + sub.frequency_days * DAY * 0.5;
+
+  if (pay === 'approved' || pay === 'accredited' || (!pay && ['approved', 'accredited'].includes(ap.status))) {
+    const old = at < Date.parse(guardSince());
+    const added = addJob({
+      key: `mp:${ap.id}`, lineId: sub.line_id, days: sub.frequency_days, source: 'card', subId: sub.id, planId: sub.plan_id,
+      amountCents: Math.round((Number(ap.transaction_amount) || 0) * 100) || sub.amount_cents, email: sub.payer_email, paymentRef: ap.payment?.id || ap.id,
+      status: first ? 'counted' : old ? 'review' : 'queued',
+      note: !first && old ? 'Cobrança no cartão aprovada antes desta atualização. Confira na ficha se este mês foi renovado.' : '',
+    });
+    if (!added) return; // aviso repetido
+    run('UPDATE subscriptions SET charges_seen=charges_seen+1, last_charge_at=?, fail_count=0, fallback_sent_at=NULL, updated_at=? WHERE id=?', nowIso(), nowIso(), sub.id);
+    if (!first && !old) await runJob(`mp:${ap.id}`);
+    return;
+  }
+
+  if (pay === 'rejected' || pay === 'cancelled' || (!pay && ap.status === 'rejected')) {
+    if (!addJob({ key: `mp:${ap.id}:x:${ap.payment?.id || ap.retry_attempt || 0}`, lineId: sub.line_id, source: 'refused', status: 'refused', subId: sub.id })) return;
+    const over = ['processed', 'cancelled'].includes(ap.status); // o MP desistiu de tentar
+    const fails = Math.max((sub.fail_count || 0) + 1, over ? 3 : 0);
+    run('UPDATE subscriptions SET fail_count=?, updated_at=? WHERE id=?', fails, nowIso(), sub.id);
+    log('Cobrança de assinatura recusada', 'linha=', sub.line_id, 'tentativa=', fails);
+    if (first && over) {
+      addJob({ key: `mp:${ap.id}:unpaid`, lineId: sub.line_id, source: 'unpaid', status: 'review', subId: sub.id, note: 'O cartão foi aceito na assinatura, mas a 1ª cobrança foi recusada: o cliente está com acesso sem ter pago.' });
+      audit({ actorType: 'system', actorName: 'Sistema', action: 'sub.first_refused', line: { id: sub.line_id }, ok: false, detail: `Assinatura ${sub.preapproval_id}` });
+    }
+    // Depois de 3 tentativas (ou quando o MP desiste), manda o Pix, uma vez por ciclo.
+    if (fails >= 3 && !sub.fallback_sent_at) {
+      const line = cachedLine(sub.line_id);
+      if (line) {
+        run('UPDATE subscriptions SET fallback_sent_at=? WHERE id=?', nowIso(), sub.id);
+        sendCardFallbackPix(line, { email: sub.payer_email }).catch((e) => log('fallback Pix falhou:', e.message));
+      }
+    }
+  }
 }
 
 // Processa um webhook de assinatura. topic: 'subscription_preapproval' (status da
@@ -79,47 +135,24 @@ export async function handleSubscriptionWebhook(topic, id) {
   if (topic === 'subscription_preapproval') {
     const pre = await getSubscription(id);
     const sub = subByPreapproval(id);
-    if (sub && pre?.status) run('UPDATE subscriptions SET status=?, updated_at=? WHERE id=?', String(pre.status), nowIso(), sub.id);
+    if (sub) { if (pre?.status && sub.status !== 'cancel_pending') run('UPDATE subscriptions SET status=?, updated_at=? WHERE id=?', String(pre.status), nowIso(), sub.id); return; }
+    // Assinatura autorizada que não ficou registrada (a tela caiu no meio): adota aqui.
+    const order = pre?.external_reference ? orderByRef(pre.external_reference) : null;
+    if (!order || pre.status !== 'authorized') return;
+    if (['pending', 'error'].includes(order.status)) await adoptSubscription({ order, plan: one('SELECT * FROM sale_plans WHERE id=?', order.plan_id), pre });
+    else if (order.mp_payment_id && order.mp_payment_id !== String(pre.id)) {
+      if (addJob({ key: `mp:dup:${pre.id}`, lineId: order.line_id, source: 'dup', status: 'review', note: `O cliente tem duas assinaturas no cartão para o mesmo pedido. Cancele uma no Mercado Pago (${pre.id}).` })) log('Assinatura duplicada', order.ref, pre.id);
+    }
     return;
   }
-  if (topic !== 'subscription_authorized_payment') return;
+  if (topic === 'subscription_authorized_payment') await processCharge(await getAuthorizedPayment(id));
+}
 
-  const ap = await getAuthorizedPayment(id);
-  const pid = ap?.preapproval_id;
-  const sub = pid ? subByPreapproval(pid) : null;
-  if (!sub) return;
-  const status = ap?.status || ap?.payment?.status;
-
-  if (status === 'approved' || status === 'accredited') {
-    const seen = (sub.charges_seen || 0) + 1;
-    // A 1ª cobrança corresponde ao período já liberado no checkout: não estende.
-    if (seen <= (sub.periods_granted || 0)) {
-      run('UPDATE subscriptions SET charges_seen=?, last_charge_at=?, fail_count=0, updated_at=? WHERE id=?', seen, nowIso(), nowIso(), sub.id);
-      return;
-    }
-    // Cobrança de uma NOVA renovação: estende a linha e confirma por e-mail.
-    try { await extendLine(sub.line_id, sub.frequency_days); } catch (e) { log('Extensão por assinatura falhou:', e.message); }
-    run('UPDATE subscriptions SET charges_seen=?, periods_granted=?, last_charge_at=?, fail_count=0, fallback_sent_at=NULL, updated_at=? WHERE id=?',
-      seen, seen, nowIso(), nowIso(), sub.id);
-    const line = cachedLines().find((x) => x.id === Number(sub.line_id));
-    const plan = one('SELECT name, days FROM sale_plans WHERE id=?', sub.plan_id);
-    if (line) sendActionEmail('renewed', line, { email: sub.payer_email, planDays: plan?.days, planName: plan?.name, expDate: new Date(Math.max(Date.now(), Date.parse(line.expDate) || 0) + sub.frequency_days * 86_400_000).toISOString() }).catch(() => {});
-    log('Renovação automática (cartão) OK', 'linha=', sub.line_id, 'preapproval=', pid);
-    return;
-  }
-
-  if (status === 'rejected' || status === 'cancelled') {
-    const fails = (sub.fail_count || 0) + 1;
-    run('UPDATE subscriptions SET fail_count=?, updated_at=? WHERE id=?', fails, nowIso(), sub.id);
-    log('Cobrança de assinatura recusada', 'linha=', sub.line_id, 'tentativa=', fails);
-    // Depois de 3 tentativas falhas, manda o Pix (uma vez por ciclo). O Mercado Pago
-    // segue tentando o cartão em paralelo, no calendário dele.
-    if (fails >= 3 && !sub.fallback_sent_at) {
-      const line = cachedLines().find((x) => x.id === Number(sub.line_id));
-      if (line) {
-        run('UPDATE subscriptions SET fallback_sent_at=? WHERE id=?', nowIso(), sub.id);
-        sendCardFallbackPix(line, { email: sub.payer_email }).catch((e) => log('fallback Pix falhou:', e.message));
-      }
-    }
+/** Confere as cobranças direto no MP (o aviso automático pode não chegar). */
+export async function checkSubscriptions() {
+  const due = all(`SELECT * FROM subscriptions WHERE method='card' AND gateway='mercadopago' AND status!='cancelled' AND (checked_at IS NULL OR checked_at<?) ORDER BY checked_at LIMIT 25`, new Date(Date.now() - 6 * 3600_000).toISOString());
+  for (const s of due) {
+    run('UPDATE subscriptions SET checked_at=? WHERE id=?', nowIso(), s.id);
+    try { for (const ap of (await searchAuthorizedPayments(s.preapproval_id)).reverse()) await processCharge({ preapproval_id: s.preapproval_id, ...ap }); } catch (e) { log('Conferência da assinatura falhou:', s.preapproval_id, e.message); }
   }
 }

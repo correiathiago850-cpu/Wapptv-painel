@@ -493,7 +493,7 @@ function renderCheckout(plan) {
   const apiPost = (path, body) => fetch(path, {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-requested-with': 'fetch' }, body: JSON.stringify(body),
   }).then((x) => x.json());
-  const commonBody = () => ({ planId: plan.id, name: name.value.trim(), email: email.value.trim(), whatsapp: phone.value.trim() || undefined, coupon: couponInput.value.trim() || undefined, ref: refInput.value.trim() || undefined });
+  const commonBody = () => ({ em: new URLSearchParams(location.search).get('em') || undefined, planId: plan.id, name: name.value.trim(), email: email.value.trim(), whatsapp: phone.value.trim() || undefined, coupon: couponInput.value.trim() || undefined, ref: refInput.value.trim() || undefined });
 
   // Linha de erro VISÍVEL (em vez de alerta que some): mostra exatamente o que deu.
   const payErr = el('div', { class: 'coupon-msg err', style: 'display:none' });

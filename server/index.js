@@ -118,7 +118,7 @@ async function handleApi(req, res, area, path, query) {
     // Exceção: o webhook do Mercado Pago é chamado pelos servidores do MP (sem esse
     // cabeçalho). Ele é seguro porque não confia no corpo — busca o pagamento na API.
     // Idem o "cancelar inscrição" do Gmail/Outlook: o link leva um código cifrado do e-mail.
-    const isWebhook = area === 'portal' && (path === '/mp/webhook' || path === '/email-unsubscribe');
+    const isWebhook = area === 'portal' && (path === '/mp/webhook' || path === '/asaas/webhook' || path === '/email-unsubscribe');
     if (!isWebhook && req.method !== 'GET' && req.headers['x-requested-with'] !== 'fetch') throw new HttpError(403, 'Requisição recusada.');
     const route = ROUTES[area].find((r) => r.method === req.method && r.re.test(path));
     if (!route) throw new HttpError(404, 'Rota não encontrada.');
@@ -319,6 +319,12 @@ import('./subscriptions-pix.js').then(({ runSubReactivations }) => {
   setTimeout(() => runSubReactivations().catch(() => {}), 150_000);
   setInterval(() => runSubReactivations().catch(() => {}), 60 * 60 * 1000);
 }).catch(() => {});
+// Conferência dos pagamentos no banco: pega o que o aviso automático perdeu e repete falhas.
+import('./reconcile.js').then(({ runReconcile }) => {
+  import('./extend.js').then(({ guardSince }) => guardSince()).catch(() => {});
+  setTimeout(() => runReconcile().catch(() => {}), 45_000);
+  setInterval(() => runReconcile().catch(() => {}), 5 * 60 * 1000);
+}).catch((e) => log('Conferência de pagamentos não iniciou:', e.message));
 server.listen(config.port, config.host, () => {
   log(`Servidor no ar em http://${config.host === '0.0.0.0' ? 'localhost' : config.host}:${config.port}`);
   log(`Área do cliente: /   ·   Painel: /admin/   ·   API configurada: ${apiConfigured() ? 'sim' : 'NÃO (veja o .env)'}`);

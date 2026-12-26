@@ -239,6 +239,20 @@ try { db.exec('ALTER TABLE subscriptions ADD COLUMN paused_reason TEXT'); } catc
 try { db.exec('ALTER TABLE subscriptions ADD COLUMN reactivate_at TEXT'); } catch { /* já existe */ }       // quando retomar o cartão (antes do próximo ciclo)
 try { db.exec('ALTER TABLE subscriptions ADD COLUMN last_payment_ref TEXT'); } catch { /* já existe */ }    // id do último pagamento externo (evita processar 2x)
 
+// Pagamento conferido no banco, novas tentativas e origem (e-mail automático) do pedido.
+for (const c of ['attempts INTEGER NOT NULL DEFAULT 0', 'retry_at TEXT', 'checked_at TEXT', 'paid_at TEXT', 'exp_before TEXT', 'lines_mark INTEGER', 'email_src TEXT']) {
+  try { db.exec(`ALTER TABLE checkout_orders ADD COLUMN ${c}`); } catch { /* já existe */ }
+}
+try { db.exec('ALTER TABLE subscriptions ADD COLUMN checked_at TEXT'); } catch { /* já existe */ }
+// Uma linha por cobrança automática/bônus. status: queued|processing|done|counted|error|review|refused|resolved
+db.exec(`CREATE TABLE IF NOT EXISTS extend_jobs (
+  key TEXT PRIMARY KEY, line_id INTEGER NOT NULL DEFAULT 0, days INTEGER NOT NULL DEFAULT 0, source TEXT NOT NULL,
+  status TEXT NOT NULL, note TEXT, attempts INTEGER NOT NULL DEFAULT 0, next_at TEXT, exp_before TEXT,
+  amount_cents INTEGER NOT NULL DEFAULT 0, email TEXT, plan_id INTEGER, payment_ref TEXT, sub_id INTEGER, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS idx_jobs_status ON extend_jobs(status);
+CREATE INDEX IF NOT EXISTS idx_orders_status ON checkout_orders(status);
+CREATE INDEX IF NOT EXISTS idx_email_stage ON email_log(stage, sent_at)`);
+
 export const one = (sql, ...a) => db.prepare(sql).get(...a) ?? null;
 export const all = (sql, ...a) => db.prepare(sql).all(...a);
 export const run = (sql, ...a) => db.prepare(sql).run(...a);

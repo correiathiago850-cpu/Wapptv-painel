@@ -67,12 +67,11 @@ export async function ensureCustomer({ ext, name, email, cpf, phone }) {
 }
 
 // Converte os dias do plano no ciclo que o Asaas entende.
-function cycleOf(days) {
+export function cycleOf(days) {
   const d = Math.max(1, Number(days) || 30);
   if (d % 365 === 0) return 'YEARLY';
   if (d % 30 === 0 && d / 30 === 1) return 'MONTHLY';
-  if (d === 15) return 'BIWEEKLY';
-  return 'MONTHLY';
+  return null; // 3 e 6 meses: cobrar todo mês o valor cheio seria cobrança errada
 }
 
 const reais = (cents) => Math.max(0.5, Math.round(Number(cents) || 0) / 100);
