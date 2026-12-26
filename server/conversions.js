@@ -62,6 +62,6 @@ export function conversionReport(days) {
       key, title, ...sum(items.filter((x) => x.group === key)),
       stages: Object.entries(STAGES).filter(([, v]) => v[0] === key).map(([k, v]) => ({ key: k, label: v[1], sent: sentOf(k), ...sum(items.filter((x) => x.stage === k)) })),
     })),
-    items: items.slice(0, 200),
+    items: items.slice(0, 2000),
   };
 }

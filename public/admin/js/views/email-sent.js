@@ -3,7 +3,7 @@ import { h, icon, fmtInt, fmtDateTime, empty, debounce, errorBox, toast, mailPil
 import { get, post, put } from '../api.js';
 
 export async function renderEmailsSent({ query }) {
-  let q = query.q || ''; let stage = ''; let status = ''; let page = 1; let seq = 0;
+  let q = query.q || ''; let stage = query.etapa || ''; let status = ''; let page = 1; let seq = 0;
   const load = () => get(`/emails-sent?${new URLSearchParams({ q, stage, status, page: String(page) })}`);
   const first = await load();
   const total = h('span', { class: 'muted num' }); const box = h('section', { class: 'panel panel-plain', 'aria-live': 'polite' });
@@ -51,6 +51,7 @@ export async function renderEmailsSent({ query }) {
   const search = h('input', { class: 'input', type: 'search', placeholder: 'Buscar cliente', 'aria-label': 'Buscar por nome, usuário, WhatsApp ou e-mail', value: q });
   search.addEventListener('input', debounce(() => { q = search.value.trim(); page = 1; refresh(); }, 350));
   const pick = h('select', { class: 'input', 'aria-label': 'Filtrar por e-mail' }, h('option', { value: '' }, 'Todos os e-mails'), first.stages.map((s) => h('option', { value: s.key }, s.label)));
+  pick.value = stage;
   pick.onchange = () => { stage = pick.value; page = 1; refresh(); };
   show(first);
   return h('div', {},
