@@ -153,6 +153,7 @@ function storeBtn(sub, label, iconHtml, url, msgEl) {
 
 // Tela de ACESSO LIBERADO (nível superior, para também restaurar ao recarregar).
 async function renderSuccess(d) {
+  if (!d.freeTrial && d.type !== 'trial') changeRef(''); // assinou: o código de indicação já foi usado
   saveAccess(d);
   clearPixPending();
   setDemoBanner(false);
@@ -310,7 +311,7 @@ function renderPlans(plans) {
   const sample = paid.find((p) => p.days >= 30);
   if (getRef() && sample) checkRef(getRef(), sample).then((r) => {
     if (!r.valid) return;
-    invited.replaceChildren(el('b', {}, 'Você foi indicado!'), el('div', { class: 'trust', style: 'display:block' }, `${r.percent ? `${r.percent}% de desconto já garantido` : 'Código já aplicado'} com o código ${r.code}.`)); invited.style.display = '';
+    invited.replaceChildren(el('b', {}, 'Você foi indicado!'), el('div', { class: 'trust', style: 'display:block' }, `${r.percent ? `${r.percent}% de desconto na primeira assinatura` : 'Código já aplicado'} com o código ${r.code}.`)); invited.style.display = '';
   });
   highlightPlanFromUrl();
   // Link do e-mail com cupom e plano: abre direto esse plano (uma vez; "Trocar plano" continua valendo).
@@ -507,7 +508,11 @@ function renderCheckout(plan) {
 
   // Linha de erro VISÍVEL (em vez de alerta que some): mostra exatamente o que deu.
   const payErr = el('div', { class: 'coupon-msg err', style: 'display:none' });
-  const payMsg = (m) => (/cupom|WhatsApp|DDD|número/i.test(m) ? m : `Mercado Pago: ${m}`);
+  const payMsg = (m) => {
+    // Já é cliente: tira o código, mostra o preço normal e deixa a pessoa decidir se continua.
+    if (/código de indicação/i.test(m)) { changeRef(''); refInput.value = ''; refPercent = 0; refMsg.textContent = ''; paintPrice(); return `${m.replace(/ Volte.*/, '')} Tiramos o código: o valor agora é ${money(couponCents)}. Toque de novo para continuar.`; }
+    return /cupom|WhatsApp|DDD|número/i.test(m) ? m : `Mercado Pago: ${m}`;
+  };
   const showErr = (m) => { payErr.style.display = 'block'; payErr.textContent = m; };
   const clearErr = () => { payErr.style.display = 'none'; payErr.textContent = ''; };
 
@@ -547,6 +552,7 @@ function renderCheckout(plan) {
       el('div', { class: 'panel' },
         el('h4', {}, 'Pagar com cartão'),
         el('div', { style: 'font-size:1.5rem;font-weight:800;margin:4px 0 14px' }, money(init.amountCents)),
+        init.nextCents ? el('p', { class: 'trust', style: 'display:block;margin:-8px 0 14px' }, `Hoje você paga ${money(init.amountCents)}, com o desconto da indicação. As próximas renovações, a cada ${init.days} dias, são de ${money(init.nextCents)} no mesmo cartão. Dá para cancelar quando quiser no portal.`) : null,
         el('div', { id: 'cardBrick_container' }),
         msg)));
     msg.className = 'coupon-msg'; msg.textContent = 'Carregando o formulário seguro…';
@@ -567,7 +573,8 @@ function renderCheckout(plan) {
               const r = await apiPost('/api/portal/checkout/card', { ref: init.ref, ...formData });
               if (r.status === 'approved') { location.href = `/checkout/retorno.html?ref=${encodeURIComponent(init.ref)}&st=ok`; return; }
               if (r.status === 'in_process' || r.status === 'pending') { location.href = `/checkout/retorno.html?ref=${encodeURIComponent(init.ref)}&st=pendente`; return; }
-              msg.className = 'coupon-msg err'; msg.textContent = 'Pagamento não aprovado. Confira os dados ou tente outro cartão.';
+              if (/código de indicação/i.test(r.error || '')) changeRef('');
+              msg.className = 'coupon-msg err'; msg.textContent = /código de indicação|cupom/i.test(r.error || '') ? r.error : 'Pagamento não aprovado. Confira os dados ou tente outro cartão.';
             } catch { msg.className = 'coupon-msg err'; msg.textContent = 'Não foi possível concluir. Tente de novo.'; }
           },
           onError: (e) => { msg.className = 'coupon-msg err'; msg.textContent = 'Confira os dados do cartão e tente de novo.'; console.error(e); },

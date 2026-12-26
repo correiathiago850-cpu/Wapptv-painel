@@ -11,7 +11,7 @@ import { one, all, run, audit, appSettings } from './db.js';
 import { createSession, destroySession, destroySessionsOf, sessionCookie, loginAllowed, loginFailed, loginOk, safeEqual } from './auth.js';
 import { seal, open } from './crypto-box.js';
 import { fail, situation, daysLeft, str, wa, nowIso, log, phoneOrFail } from './util.js';
-import { checkCoupon, isFirstOnly, deviceOf, ensureDevice, usedOnce, cpfKey, couponByCode } from './coupons.js';
+import { checkCoupon, isFirstOnly, deviceOf, ensureDevice, usedOnce, cpfKey, couponByCode, alreadyCustomer } from './coupons.js';
 import { offerBy, planOptions, contact, payMethod } from './offers.js';
 import { emailLinks, setOptout } from './email.js';
 import { mpConfig, createPreference, createPixPayment, createCardPayment, getPayment, findPaymentByRef } from './mercadopago.js';
@@ -423,7 +423,7 @@ export const portalRoutes = {
     const lineId = ctx.session ? (cachedLine(ctx.session.subject)?.id ?? null) : null;
     if (!lineId || b.whatsapp) b.whatsapp = phoneOrFail(b.whatsapp);
     const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), emailSrc: b.em }, coupon: b.coupon, ref: b.ref });
-    return { ref: order.ref, amountCents: order.amount_cents, publicKey: mpConfig().publicKey };
+    return { ref: order.ref, amountCents: order.amount_cents, nextCents: order.type === 'new' && !isFirstOnly(order.coupon_code) && order.next_cents > order.amount_cents ? order.next_cents : null, days: order.days, publicKey: mpConfig().publicKey };
   },
 
   // Cartão transparente: recebe o TOKEN do cartão (gerado no navegador pelo Card Brick)
@@ -438,6 +438,7 @@ export const portalRoutes = {
     const cardCpf = b.payer?.identification?.number;
     if (cpfKey(cardCpf)) {
       if (couponByCode(order.coupon_code)?.once && usedOnce({ cpf: cardCpf })) fail(400, 'Este CPF já usou um cupom de 50%. Ele vale uma única vez por pessoa.');
+      if (order.ref_code && alreadyCustomer({ cpf: cardCpf })) fail(400, 'O código de indicação vale só na primeira assinatura, e este CPF já é de cliente. Volte e continue sem o código.');
       run('UPDATE checkout_orders SET cpf_key=? WHERE id=?', cpfKey(cardCpf), order.id);
     }
     // Compra nova no cartão => vira ASSINATURA: o cartão fica salvo no Mercado Pago e
@@ -811,7 +812,7 @@ export const portalRoutes = {
     if (days && days < 30) return { valid: false, reason: 'O desconto por indicação vale só para planos de 1 mês ou mais.' };
     const percent = Math.max(0, Math.min(100, Number(appSettings().referral_discount_percent) || 0));
     const discountCents = Math.round(priceCents * percent / 100);
-    return { valid: true, code, percent, discountCents, finalCents: Math.max(0, priceCents - discountCents), label: percent ? `${percent}% de desconto por indicação` : 'Código de indicação' };
+    return { valid: true, code, percent, discountCents, finalCents: Math.max(0, priceCents - discountCents), label: percent ? `${percent}% de desconto na primeira assinatura` : 'Código de indicação' };
   },
 
   // ---------- Indicação (indique e ganhe) ----------

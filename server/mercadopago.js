@@ -129,6 +129,11 @@ export async function resumeSubscription(id) {
   return mpFetch(`/preapproval/${encodeURIComponent(id)}`, { method: 'PUT', body: { status: 'authorized' } });
 }
 
+/** Muda o valor das PRÓXIMAS cobranças (a já gerada não muda; assinatura pausada o MP recusa). */
+export async function setSubscriptionAmount(id, cents) {
+  return mpFetch(`/preapproval/${encodeURIComponent(id)}`, { method: 'PUT', body: { auto_recurring: { transaction_amount: Math.round(cents) / 100, currency_id: 'BRL' } } });
+}
+
 // Consulta uma cobrança recorrente (authorized_payment) — diz se a tentativa foi
 // aprovada/recusada e a qual assinatura (preapproval_id) pertence.
 export async function getAuthorizedPayment(id) {

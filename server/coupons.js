@@ -11,6 +11,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { one, run, all } from './db.js';
 import { nowIso } from './util.js';
+import { cachedLines } from './lines.js';
 
 export function emailKey(email) {
   let [user = '', domain = ''] = String(email || '').trim().toLowerCase().split('@');
@@ -146,6 +147,20 @@ export function checkCoupon(code, { plan, email, priceCents, phone, cpf, device,
   const base = plan || { price_cents: Math.max(0, Number(priceCents) || 0), days: 30 };
   const a = applyCoupon(c, base);
   return { ok: true, coupon: c, discount: base.price_cents - a.cents, bonusDays: a.bonusDays };
+}
+/** Já assinou alguma vez? Compara acesso, e-mail, WhatsApp e CPF (não o aparelho: quem indica pode ajudar no próprio celular). */
+export function alreadyCustomer({ lineId, email, phone, cpf } = {}) {
+  const lines = cachedLines(); const byId = new Map(lines.map((l) => [l.id, l]));
+  if (lineId && byId.get(Number(lineId)) && !byId.get(Number(lineId)).isTrial) return true;
+  const e = emailKey(email); const p = phoneKey(phone); const c = cpfKey(cpf);
+  if (!e && !p && !c) return false;
+  const same = (em, ph) => Boolean((e && emailKey(em) === e) || (p && phoneKey(ph) === p));
+  if (all(`SELECT payer_email, payer_whatsapp, cpf_key FROM checkout_orders WHERE amount_cents>0 AND mode!='test' AND days>=28
+    AND (status IN ('fulfilled','manual','resolved') OR (status IN ('error','processing') AND paid_at IS NOT NULL))`).some((o) => same(o.payer_email, o.payer_whatsapp) || (c && o.cpf_key === c))) return true;
+  const paid = lines.filter((l) => !l.isTrial);
+  if (p && paid.some((l) => phoneKey(l.whatsapp) === p)) return true;
+  const ids = new Set(paid.map((l) => l.id));
+  return all('SELECT line_id, email, phone FROM profiles').some((x) => ids.has(x.line_id) && same(x.email, x.phone));
 }
 export const isFirstOnly = (code) => Boolean(code && couponByCode(code)?.first_only);
 

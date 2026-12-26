@@ -116,7 +116,7 @@ function renderDashboard(me) {
   // Link de indicação sempre leva ao checkout do SITE (com o código aplicado).
   const base = location.origin + '/checkout/';
   const link = base + '?ref=' + encodeURIComponent(me.code);
-  const shareMsg = `Vem pra Wapp TV! 📺 Assine com o meu código ${me.code} e ganhe ${me.discountPercent}% de desconto. ${link}`;
+  const shareMsg = `Vem pra Wapp TV! 📺 Assine com o meu código ${me.code} e ganhe ${me.discountPercent}% de desconto na primeira assinatura. ${link}`;
   const waShare = `https://wa.me/?text=${encodeURIComponent(shareMsg)}`;
   const reload = async () => { try { renderDashboard((await get('/me')).me); } catch (e) { toast(e.message, 'err'); } };
 
@@ -143,7 +143,7 @@ function renderDashboard(me) {
     h('h2', {}, 'Quanto você ganha por plano'),
     h('p', { class: 'muted', style: 'font-size:.85rem' }, 'Comissão para cada compra válida feita com o seu código, conforme a duração do plano:'),
     h('div', { class: 'rows' }, tierRow('Plano de 1 mês', t.base), tierRow('Plano de 3 meses', t.m3), tierRow('Plano de 6 meses', t.m6), tierRow('Plano de 1 ano', t.m12)),
-    h('p', { class: 'muted', style: 'font-size:.82rem' }, `Quem usa seu código ganha ${me.discountPercent}% de desconto. Saque mínimo em dinheiro: ${brl(me.minPayoutCents)}.`));
+    h('p', { class: 'muted', style: 'font-size:.82rem' }, `Quem usa seu código ganha ${me.discountPercent}% de desconto na primeira assinatura. Saque mínimo em dinheiro: ${brl(me.minPayoutCents)}.`));
 
   const codigo = h('section', { class: 'panel panel-pad form-grid' },
     h('h2', {}, 'Seu código de indicação'),
@@ -190,7 +190,7 @@ function renderDashboard(me) {
     h('h2', {}, 'Como funciona?'),
     h('ol', { style: 'margin:0;padding-left:18px;line-height:1.7' },
       h('li', {}, 'Compartilhe seu código com amigos e familiares.'),
-      h('li', {}, `Quando alguém assinar com seu código, essa pessoa ganha ${me.discountPercent}% de desconto.`),
+      h('li', {}, `Quando alguém assinar com seu código, essa pessoa ganha ${me.discountPercent}% de desconto na primeira assinatura.`),
       h('li', {}, `Após a compra confirmada, você ganha a comissão (${brl(me.commissionTiers.base)} a ${brl(me.commissionTiers.m12)}, conforme o plano).`),
       h('li', {}, me.accessSwapEnabled ? `Junte ${brl(me.minPayoutCents)} e receba via Pix — ou troque seu saldo por um acesso do streaming.` : `Junte ${brl(me.minPayoutCents)} e receba via Pix.`)));
 
@@ -198,9 +198,9 @@ function renderDashboard(me) {
   const copyBtn = (text, label) => h('button', { class: 'btn btn-sm', onclick: () => copyText(text) }, icon('copy', 15), label || 'Copiar');
   const waBtn = (text, label) => !SHOW_WA_SHARE ? null : h('a', { class: 'btn btn-primary btn-sm', href: `https://wa.me/?text=${encodeURIComponent(text)}`, target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', 16), label || 'Enviar');
   const templates = [
-    `📺 Assine a Wapp TV com o meu código ${me.code} e ganhe ${me.discountPercent}% de desconto! Filmes, séries, canais ao vivo e esportes num app só. ${link}`,
-    `Cansou de pagar vários streamings? 😱 Na Wapp TV tem tudo num lugar só. Use meu código ${me.code} e ganhe ${me.discountPercent}% OFF: ${link}`,
-    `Netflix, Prime Vídeo, HBO, Globoplay, canais ao vivo e futebol — tudo junto na Wapp TV! 🔥 Código ${me.code} = ${me.discountPercent}% de desconto. ${link}`,
+    `📺 Assine a Wapp TV com o meu código ${me.code} e ganhe ${me.discountPercent}% de desconto na primeira assinatura! Filmes, séries, canais ao vivo e esportes num app só. ${link}`,
+    `Cansou de pagar vários streamings? 😱 Na Wapp TV tem tudo num lugar só. Use meu código ${me.code} e ganhe ${me.discountPercent}% OFF na primeira assinatura: ${link}`,
+    `Netflix, Prime Vídeo, HBO, Globoplay, canais ao vivo e futebol — tudo junto na Wapp TV! 🔥 Código ${me.code} = ${me.discountPercent}% de desconto na primeira assinatura. ${link}`,
   ];
   const linkSec = h('section', { class: 'panel panel-pad form-grid' },
     h('h2', {}, 'Seu link e código'),

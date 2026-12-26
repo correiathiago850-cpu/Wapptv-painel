@@ -11,6 +11,7 @@
   const CHECK = '<path d="M20 6 9 17l-5-5"/>', CLOCK = '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>', X = '<path d="M18 6 6 18M6 6l12 12"/>';
 
   function showPaid(d){
+    try { localStorage.removeItem('wtv_ref'); } catch { /* código de indicação já usado */ }
     const isNew = d.type === 'new';
     let creds = '';
     if (d.credentials && d.credentials.username){

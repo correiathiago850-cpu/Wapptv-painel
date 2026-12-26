@@ -617,7 +617,7 @@ async function pageIndique() {
   // nunca ao portal do cliente — é onde um visitante novo assina.
   const base = location.origin + '/checkout/';
   const link = base + '?ref=' + encodeURIComponent(d.code);
-  const shareMsg = `Vem pra Wapp TV! 📺 Assine com o meu código ${d.code} e ganhe ${d.discountPercent}% de desconto. ${link}`;
+  const shareMsg = `Vem pra Wapp TV! 📺 Assine com o meu código ${d.code} e ganhe ${d.discountPercent}% de desconto na primeira assinatura. ${link}`;
   const waShare = `https://wa.me/?text=${encodeURIComponent(shareMsg)}`;
   const reload = () => route();
 
@@ -648,7 +648,7 @@ async function pageIndique() {
     h('div', { class: 'btn-row' },
       h('a', { class: 'btn btn-primary', href: waShare, target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', 18), 'Compartilhar no WhatsApp'),
       h('button', { class: 'btn', onclick: () => copyText(link) }, icon('copy', 18), 'Copiar link')),
-    h('p', { class: 'muted', style: 'font-size:.82rem' }, 'Quem abrir seu link já entra no checkout com seu código aplicado e ganha o desconto.'));
+    h('p', { class: 'muted', style: 'font-size:.82rem' }, 'Quem abrir seu link já entra no checkout com seu código aplicado e ganha o desconto na primeira assinatura.'));
 
   // ----- Resgate: Pix ou dias -----
   const resgate = h('section', { class: 'panel panel-pad form-grid' },
@@ -689,7 +689,7 @@ async function pageIndique() {
     h('h2', {}, 'Como funciona o Indique e Ganhe?'),
     h('ol', { style: 'margin:0;padding-left:18px;line-height:1.7' },
       h('li', {}, 'Compartilhe seu código exclusivo com amigos e familiares.'),
-      h('li', {}, `Quando alguém assinar usando seu código, essa pessoa ganha ${d.discountPercent}% de desconto.`),
+      h('li', {}, `Quando alguém assinar usando seu código, essa pessoa ganha ${d.discountPercent}% de desconto na primeira assinatura.`),
       h('li', {}, `Depois da compra confirmada e da assinatura ativada, você ganha a comissão (de ${brl((d.commissionTiers && d.commissionTiers.base) || d.commissionCents)} a ${brl((d.commissionTiers && d.commissionTiers.m12) || d.commissionCents)}, conforme o tempo do plano que a pessoa assinar).`),
       h('li', {}, 'Continue indicando e acumulando recompensas.'),
       h('li', {}, `Ao atingir ${brl(d.minPayoutCents)} de saldo, você pode solicitar o pagamento via Pix.`),

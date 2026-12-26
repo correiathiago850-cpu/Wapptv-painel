@@ -244,6 +244,9 @@ try { db.exec('ALTER TABLE subscriptions ADD COLUMN last_payment_ref TEXT'); } c
 for (const c of ['attempts INTEGER NOT NULL DEFAULT 0', 'retry_at TEXT', 'checked_at TEXT', 'paid_at TEXT', 'exp_before TEXT', 'lines_mark INTEGER', 'email_src TEXT']) {
   try { db.exec(`ALTER TABLE checkout_orders ADD COLUMN ${c}`); } catch { /* já existe */ }
 }
+// Indicação: desconto só na 1ª cobrança. next_cents/full_cents = preço das renovações.
+try { db.exec('ALTER TABLE checkout_orders ADD COLUMN next_cents INTEGER'); } catch { /* já existe */ }
+try { db.exec('ALTER TABLE subscriptions ADD COLUMN full_cents INTEGER'); } catch { /* já existe */ }
 try { db.exec('ALTER TABLE subscriptions ADD COLUMN checked_at TEXT'); } catch { /* já existe */ }
 // Uma linha por cobrança automática/bônus. status: queued|processing|done|counted|error|review|refused|resolved
 db.exec(`CREATE TABLE IF NOT EXISTS extend_jobs (

@@ -4,7 +4,7 @@
 // O acesso é liberado NA HORA (quando a assinatura é autorizada); as cobranças
 // seguintes renovam a linha pelo webhook e, se ele falhar, pela conferência periódica.
 import { one, run, all, audit } from './db.js';
-import { createSubscription, getSubscription, cancelSubscription, getAuthorizedPayment, searchAuthorizedPayments } from './mercadopago.js';
+import { createSubscription, getSubscription, cancelSubscription, getAuthorizedPayment, searchAuthorizedPayments, setSubscriptionAmount } from './mercadopago.js';
 import { fulfillOrder, orderByRef } from './checkout.js';
 import { addJob, runJob, guardSince } from './extend.js';
 import { cachedLine } from './lines.js';
@@ -24,9 +24,9 @@ function maskedCard(raw) {
 // libera o acesso. Chamado pela tela do cartão e pelo aviso do MP; repetir não duplica.
 async function adoptSubscription({ order, plan, pre, payerEmail }) {
   run(`INSERT OR IGNORE INTO subscriptions(line_id, plan_id, preapproval_id, status, method, amount_cents, frequency_days,
-        payer_email, card_masked, periods_granted, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+        payer_email, card_masked, periods_granted, full_cents, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
   order.line_id || 0, order.plan_id, String(pre.id), 'authorized', 'card', order.amount_cents, plan?.days || order.days || 30,
-  payerEmail || order.payer_email || null, maskedCard(pre.raw || pre), 1, nowIso(), nowIso());
+  payerEmail || order.payer_email || null, maskedCard(pre.raw || pre), 1, order.next_cents > order.amount_cents ? order.next_cents : null, nowIso(), nowIso());
   await fulfillOrder(orderByRef(order.ref), { id: pre.id, status: 'approved', transaction_amount: order.amount_cents / 100, payment_type_id: 'credit_card' });
   const lineId = orderByRef(order.ref)?.line_id || 0;
   if (lineId) run('UPDATE subscriptions SET line_id=?, next_charge_at=?, updated_at=? WHERE preapproval_id=? AND line_id=0', lineId, cachedLine(lineId)?.expDate || null, nowIso(), String(pre.id));
@@ -146,6 +146,21 @@ export async function handleSubscriptionWebhook(topic, id) {
     return;
   }
   if (topic === 'subscription_authorized_payment') await processCharge(await getAuthorizedPayment(id));
+}
+
+/** Assinou com código de indicação: depois da 1ª cobrança, a assinatura volta ao preço normal. */
+export async function restoreFullPrices() {
+  for (const s of all("SELECT * FROM subscriptions WHERE full_cents IS NOT NULL AND status='authorized' AND gateway='mercadopago' LIMIT 25")) {
+    const first = one("SELECT 1 AS x FROM extend_jobs WHERE sub_id=? AND status='counted'", s.id);
+    if (!first && Date.parse(s.created_at) > Date.now() - s.frequency_days * DAY * 0.5) continue; // a 1ª ainda não caiu
+    try {
+      await setSubscriptionAmount(s.preapproval_id, s.full_cents);
+      const now = Math.round((Number((await getSubscription(s.preapproval_id))?.auto_recurring?.transaction_amount) || 0) * 100);
+      if (now !== s.full_cents) throw new Error(`o MP ainda mostra ${now} centavos`);
+      run('UPDATE subscriptions SET amount_cents=full_cents, full_cents=NULL, updated_at=? WHERE id=?', nowIso(), s.id);
+      log('Assinatura voltou ao preço normal', s.preapproval_id, s.full_cents);
+    } catch (e) { log('Preço da assinatura não atualizado (vai repetir):', s.preapproval_id, e.message); }
+  }
 }
 
 /** Confere as cobranças direto no MP (o aviso automático pode não chegar). */

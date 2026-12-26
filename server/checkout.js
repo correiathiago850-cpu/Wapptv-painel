@@ -15,7 +15,7 @@ import { seal, open } from './crypto-box.js';
 import { mpConfig, createPixPayment } from './mercadopago.js';
 import { pauseCardForPixCycle } from './subscriptions-pix.js';
 import { createPixForOrder, pixReady } from './pix.js';
-import { checkCoupon, isRestricted, emailKey, phoneKey, cpfKey, markCouponUsed } from './coupons.js';
+import { checkCoupon, isRestricted, emailKey, phoneKey, cpfKey, markCouponUsed, alreadyCustomer } from './coupons.js';
 import { recordReferralCommission, refOwner } from './referrals.js';
 import { cleanSrc } from './conversions.js';
 import { log, nowIso, fail, parsePhone } from './util.js';
@@ -39,7 +39,7 @@ const newRef = () => 'WT' + Date.now().toString(36).toUpperCase() + randomBytes(
 // Preço final de um plano com cupom e/ou indicação aplicados (validação central).
 export function priceFor(plan, { coupon, ref, ...who } = {}) {
   let price = plan.price_cents; let bonusDays = 0;
-  let couponCode = null; let refCode = null;
+  let couponCode = null; let refCode = null; let nextCents = null;
   if (coupon) {
     const r = checkCoupon(coupon, { plan, ...who });
     if (r.ok) { bonusDays = r.bonusDays; price = Math.max(0, price - r.discount); couponCode = r.coupon.code; }
@@ -49,24 +49,27 @@ export function priceFor(plan, { coupon, ref, ...who } = {}) {
   if (ref && plan.days >= 30) {
     const own = refOwner(ref); // código de cliente OU de colaborador
     if (own) {
+      // Só na primeira assinatura da pessoa. Avisa em vez de cobrar o preço cheio calado.
+      if (alreadyCustomer(who)) fail(400, 'O código de indicação vale só na primeira assinatura, e você já é cliente.');
       const pct = Math.max(0, Math.min(100, Number(appSettings().referral_discount_percent) || 0));
+      nextCents = price; // as renovações no cartão voltam para este valor
       price = Math.max(0, price - Math.round((price * pct) / 100)); refCode = own.code;
     }
   }
-  return { amountCents: price, couponCode, refCode, bonusDays };
+  return { amountCents: price, couponCode, refCode, bonusDays, nextCents };
 }
 
 // Cria o pedido (fica "pending" até o pagamento confirmar).
 export function createOrder({ type = 'new', lineId = null, plan, payer = {}, coupon, ref, offer }) {
-  const { amountCents, couponCode, refCode, bonusDays } = priceFor(plan, { coupon, ref, lineId, offer, email: payer.email, phone: payer.whatsapp, cpf: payer.cpf, device: payer.deviceId });
+  const { amountCents, couponCode, refCode, bonusDays, nextCents } = priceFor(plan, { coupon, ref, lineId, offer, email: payer.email, phone: payer.whatsapp, cpf: payer.cpf, device: payer.deviceId });
   const refToken = newRef();
   const r = run(
     `INSERT INTO checkout_orders(ref, type, line_id, plan_id, plan_name, amount_cents, days, screens,
-      payer_name, payer_email, payer_whatsapp, coupon_code, ref_code, status, mode, device, bonus_days, offer_token, device_id, cpf_key, email_src, created_at, updated_at)
-     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      payer_name, payer_email, payer_whatsapp, coupon_code, ref_code, status, mode, device, bonus_days, offer_token, device_id, cpf_key, email_src, next_cents, created_at, updated_at)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     refToken, type, lineId, plan.id, plan.name, amountCents, plan.days, plan.screens || 1,
     (payer.name || '').slice(0, 120) || null, (payer.email || '').slice(0, 160) || null, (payer.whatsapp || '').slice(0, 40) || null,
-    couponCode, refCode, mpConfig().mode || 'test', payer.device || '', bonusDays, offer?.token || null, payer.deviceId || '', cpfKey(payer.cpf), cleanSrc(payer.emailSrc), nowIso(), nowIso());
+    couponCode, refCode, mpConfig().mode || 'test', payer.device || '', bonusDays, offer?.token || null, payer.deviceId || '', cpfKey(payer.cpf), cleanSrc(payer.emailSrc), nextCents, nowIso(), nowIso());
   return one('SELECT * FROM checkout_orders WHERE id=?', Number(r.lastInsertRowid));
 }
 
@@ -234,6 +237,7 @@ export async function fulfillOrder(order, payment, { force = false } = {}) {
     const rline = cachedLines().find((x) => x.id === Number(order.line_id));
     // e-mail de renovação confirmada — mostra o plano e o NOVO vencimento.
     if (rline) sendActionEmail('renewed', rline, { email: order.payer_email, planDays: days, planName: plan?.name || order.plan_name, expDate: newExp, bonusDays: order.bonus_days || 0 }).catch(() => {});
+    if (order.ref_code) await applyReferral(order, rline?.username).catch(() => {}); // quem testou e assinou já logado
     // Coordenação: se o cliente tem cartão ativo no MP e pagou este ciclo por Pix,
     // pausa o cartão para o MP não cobrar de novo (retoma antes do próximo vencimento).
     // Vale também para cartão avulso: senão a assinatura antiga cobraria o mesmo período.

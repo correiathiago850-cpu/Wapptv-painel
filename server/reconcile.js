@@ -5,7 +5,7 @@ import { fulfillOrder, orderByRef, FINAL } from './checkout.js';
 import { fetchOrderPayment } from './pix.js';
 import { findPaymentByRef, getSubscription, mpConfig } from './mercadopago.js';
 import { dueJobs, runJob, guardSince } from './extend.js';
-import { checkSubscriptions, retryPendingCancels } from './subscriptions.js';
+import { checkSubscriptions, retryPendingCancels, restoreFullPrices } from './subscriptions.js';
 import { seal } from './crypto-box.js';
 import { nowIso, log } from './util.js';
 
@@ -63,6 +63,7 @@ export async function runReconcile() {
     await checkSubscriptions();
     for (const j of dueJobs()) await runJob(j.key);
     await retryPendingCancels();
+    await restoreFullPrices();
   } catch (e) { log('runReconcile erro:', e.message); }
   finally { running = false; }
 }
