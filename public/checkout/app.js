@@ -1,4 +1,5 @@
 // Checkout público (esboço). Passo 1: escolher plano. Passo 2: dados + pagamento.
+import { parsePhone, maskPhone } from '/assets/phone.js';
 const view = document.getElementById('view');
 const subtitle = document.getElementById('subtitle');
 
@@ -356,13 +357,16 @@ function renderFreeTrial(plan) {
   subtitle.textContent = 'Teste grátis';
   const name = el('input', { class: 'input', placeholder: 'Seu nome completo' });
   const email = el('input', { class: 'input', type: 'email', placeholder: 'voce@email.com' });
-  const phone = el('input', { class: 'input', inputmode: 'tel', placeholder: '(85) 9 9999-9999 (opcional)' });
+  const phone = el('input', { class: 'input', type: 'tel', inputmode: 'tel', autocomplete: 'tel', placeholder: '(85) 99999-1234' });
+  maskPhone(phone);
   const err = el('div', { class: 'coupon-msg err', style: 'display:none' });
   const show = (m) => { err.style.display = 'block'; err.textContent = m; };
   const btn = el('button', { class: 'btn btn-green btn-block' }, 'Liberar meu teste grátis');
   btn.addEventListener('click', async () => {
     err.style.display = 'none';
     if (!name.value.trim() || !email.value.trim()) { show('Preencha seu nome e e-mail.'); return; }
+    const tel = parsePhone(phone.value);
+    if (tel.error) { show(tel.error); phone.focus(); return; }
     btn.disabled = true; const old = btn.textContent; btn.textContent = 'Liberando…';
     try {
       const ref = new URLSearchParams(location.search).get('ref') || undefined;
@@ -387,7 +391,7 @@ function renderFreeTrial(plan) {
       el('p', { class: 'trust', style: 'text-align:center;line-height:1.5;margin-top:-4px' }, 'Assim que você confirmar, seu usuário e senha aparecem aqui na hora. Sem cartão e sem pagar nada pelo teste.'),
       el('div', { class: 'field' }, el('label', {}, 'Nome'), name),
       el('div', { class: 'field' }, el('label', {}, 'E-mail'), email),
-      el('div', { class: 'field' }, el('label', {}, 'WhatsApp (opcional)'), phone),
+      el('div', { class: 'field' }, el('label', {}, 'WhatsApp com DDD'), phone),
       err, btn,
       el('p', { class: 'trust', style: 'font-size:.78rem;color:#9fb0cc;margin-top:10px;justify-content:center' }, 'Limite de 1 teste grátis por dispositivo.'))));
 }
@@ -401,7 +405,8 @@ function renderCheckout(plan) {
 
   const name = el('input', { class: 'input', placeholder: 'Seu nome completo' });
   const email = el('input', { class: 'input', type: 'email', placeholder: 'voce@email.com' });
-  const phone = el('input', { class: 'input', inputmode: 'tel', placeholder: '(85) 9 9999-9999' });
+  const phone = el('input', { class: 'input', type: 'tel', inputmode: 'tel', autocomplete: 'tel', placeholder: '(85) 99999-1234' });
+  maskPhone(phone);
   const cpf = el('input', { class: 'input', inputmode: 'numeric', placeholder: '000.000.000-00 (para o PIX)' });
 
   const methodBox = el('div', { class: 'method-box' });
@@ -492,7 +497,7 @@ function renderCheckout(plan) {
 
   // Linha de erro VISÍVEL (em vez de alerta que some): mostra exatamente o que deu.
   const payErr = el('div', { class: 'coupon-msg err', style: 'display:none' });
-  const payMsg = (m) => (/cupom/i.test(m) ? m : `Mercado Pago: ${m}`);
+  const payMsg = (m) => (/cupom|WhatsApp|DDD|número/i.test(m) ? m : `Mercado Pago: ${m}`);
   const showErr = (m) => { payErr.style.display = 'block'; payErr.textContent = m; };
   const clearErr = () => { payErr.style.display = 'none'; payErr.textContent = ''; };
 
@@ -500,6 +505,8 @@ function renderCheckout(plan) {
   finalize.addEventListener('click', async () => {
     clearErr();
     if (!name.value.trim() || !email.value.trim()) { showErr('Preencha seu nome e e-mail para continuar.'); return; }
+    const tel = parsePhone(phone.value);
+    if (tel.error) { showErr(tel.error); phone.focus(); return; }
     finalize.disabled = true;
     const old = finalize.textContent;
     finalize.textContent = method === 'pix' ? 'Gerando PIX…' : method === 'boleto' ? 'Gerando boleto…' : 'Abrindo o pagamento…';
@@ -572,7 +579,7 @@ function renderCheckout(plan) {
       el('h4', {}, 'Seus dados'),
       el('div', { class: 'field' }, el('label', {}, 'Nome'), name),
       el('div', { class: 'field' }, el('label', {}, 'E-mail'), email),
-      el('div', { class: 'field' }, el('label', {}, 'WhatsApp'), phone),
+      el('div', { class: 'field' }, el('label', {}, 'WhatsApp com DDD'), phone),
       el('div', { class: 'field' }, el('label', {}, 'CPF'), cpf)),
     couponPanel,
     refPanel,

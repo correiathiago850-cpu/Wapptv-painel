@@ -58,7 +58,7 @@ export async function ensureCustomer({ ext, name, email, cpf, phone }) {
     name: String(name || 'Cliente Wapp TV').slice(0, 100),
     cpfCnpj: String(cpf || '').replace(/\D/g, ''),
     email: email || undefined,
-    mobilePhone: phone ? String(phone).replace(/\D/g, '') : undefined,
+    mobilePhone: phone ? String(phone).replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '') : undefined,
     externalReference: ext,
     notificationDisabled: true, // quem avisa o cliente somos nós (e-mail da Wapp TV)
   };

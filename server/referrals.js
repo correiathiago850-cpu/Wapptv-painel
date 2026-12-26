@@ -14,7 +14,8 @@ import { cachedLine, cachedLineByUsername, fetchLineWithPassword, syncLines, nor
 import { combinedByKey } from './catalog.js';
 import { getPayment } from './mercadopago.js';
 import { seal } from './crypto-box.js';
-import { nowIso, log, fail, wa } from './util.js';
+import { nowIso, log, fail, parsePhone } from './util.js';
+import { phoneKey } from './coupons.js';
 import { sendReferralReversedEmail, sendActionEmail } from './email.js';
 
 // ---------- Dono (cliente-linha ou colaborador) ----------
@@ -118,7 +119,6 @@ export function recordReferralCommission(order, buyerUsername, buyerLineId) {
     const rc = one('SELECT line_id FROM referral_codes WHERE code=?', order.ref_code);
     const aff = rc ? null : one('SELECT id, line_id, username, email, whatsapp FROM affiliates WHERE code=?', order.ref_code);
     if (!rc && !aff) return;
-    const digits = (x) => String(x || '').replace(/\D/g, '');
     const emailEq = (a, b) => a && b && a.trim().toLowerCase() === b.trim().toLowerCase();
     // Antifraude: sem autoindicação.
     if (rc) {
@@ -128,12 +128,12 @@ export function recordReferralCommission(order, buyerUsername, buyerLineId) {
       if (refLine && buyerUsername && String(refLine.username) === String(buyerUsername)) return;
       const prof = one('SELECT email, phone FROM profiles WHERE line_id=?', referrer) || {};
       if (emailEq(order.payer_email, prof.email)) return;
-      if (order.payer_whatsapp && prof.phone && digits(order.payer_whatsapp).length >= 8 && digits(order.payer_whatsapp) === digits(prof.phone)) return;
+      if (phoneKey(order.payer_whatsapp) && phoneKey(order.payer_whatsapp) === phoneKey(prof.phone)) return;
     } else {
       if (aff.line_id && buyerLineId && Number(buyerLineId) === Number(aff.line_id)) return;
       if (buyerUsername && aff.username && String(buyerUsername) === String(aff.username)) return;
       if (emailEq(order.payer_email, aff.email)) return;
-      if (order.payer_whatsapp && aff.whatsapp && digits(order.payer_whatsapp).length >= 8 && digits(order.payer_whatsapp) === digits(aff.whatsapp)) return;
+      if (phoneKey(order.payer_whatsapp) && phoneKey(order.payer_whatsapp) === phoneKey(aff.whatsapp)) return;
     }
     run(`INSERT INTO referral_commissions(referrer_line_id, affiliate_id, code, order_ref, buyer_username, buyer_label, buyer_email, buyer_whatsapp,
           amount_cents, order_amount_cents, discount_cents, status, created_at)
@@ -319,7 +319,7 @@ async function createLineForPlan(plan, payer, overrideDays) {
   const body = {
     isTrial: 0, planId: Number(plan.supplier_plan_id), package_iptv: combo.iptv, package_p2p: combo.p2p,
     access_iptv: Math.max(1, Number(plan.screens) || 1), access_nexus: 0, country: 'Brasil', ...durationBody(overrideDays || plan.days),
-    ...(payer.whatsapp ? { whatsapp: wa(payer.whatsapp) } : {}),
+    ...(parsePhone(payer.whatsapp).phone ? { whatsapp: parsePhone(payer.whatsapp).phone } : {}),
   };
   const r = await api('POST', '/lines/v2', { body });
   const line = normalizeLine(r.data?.line || r.data?.data || r.data || {});

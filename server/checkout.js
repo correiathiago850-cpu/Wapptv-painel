@@ -15,7 +15,7 @@ import { pauseCardForPixCycle } from './subscriptions-pix.js';
 import { createPixForOrder, pixReady } from './pix.js';
 import { checkCoupon, isRestricted, emailKey, phoneKey, cpfKey, markCouponUsed } from './coupons.js';
 import { recordReferralCommission } from './referrals.js';
-import { wa, log, nowIso, fail } from './util.js';
+import { log, nowIso, fail, parsePhone } from './util.js';
 import { randomBytes } from 'node:crypto';
 
 // Guarda nome/e-mail/WhatsApp do checkout pelo USUÁRIO criado. É a garantia de que o
@@ -267,7 +267,8 @@ export async function fulfillOrder(order, payment) {
     const body = {
       isTrial: 0, planId: Number(plan.supplier_plan_id), package_iptv: combo.iptv, package_p2p: combo.p2p,
       access_iptv: Math.max(1, Number(plan.screens) || 1), access_nexus: 0, country: 'Brasil', ...durationBody(plan.days),
-      ...(order.payer_whatsapp ? { whatsapp: wa(order.payer_whatsapp) } : {}),
+      // Já pagou: número ruim nunca pode impedir a criação da conta (vai sem ele).
+      ...(parsePhone(order.payer_whatsapp).phone ? { whatsapp: parsePhone(order.payer_whatsapp).phone } : {}),
     };
     const r = await api('POST', '/lines/v2', { body });
     const line = normalizeLine(r.data?.line || r.data?.data || r.data || {});

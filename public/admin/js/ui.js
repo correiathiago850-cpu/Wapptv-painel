@@ -34,6 +34,17 @@ export function displayName(c) {
   return c.profile?.name || c.username || `#${c.id}`;
 }
 
+/** Link do WhatsApp da conta: número do fornecedor ou o digitado no checkout/ficha. */
+export function waHref(...phones) {
+  for (const p of phones) {
+    let d = String(p || '').replace(/\D/g, '').replace(/^0+/, '');
+    if (d.length < 10 || /^(\d)\1+$/.test(d)) continue;
+    if (d.length === 10 || (d.length === 11 && d[2] === '9')) d = `55${d}`; // sem o código do Brasil
+    return `https://wa.me/${d}`;
+  }
+  return null;
+}
+
 // ---------- Componentes ----------
 export function pill(situation) {
   return h('span', { class: `pill ${situation?.code || ''}` }, situation?.label || '—');

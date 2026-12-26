@@ -10,7 +10,7 @@ import { syncLines, cachedLineByUsername, cachedLine, fetchLineWithPassword } fr
 import { one, all, run, audit, appSettings } from './db.js';
 import { createSession, destroySession, destroySessionsOf, sessionCookie, loginAllowed, loginFailed, loginOk, safeEqual } from './auth.js';
 import { seal, open } from './crypto-box.js';
-import { fail, situation, daysLeft, str, wa, nowIso, log } from './util.js';
+import { fail, situation, daysLeft, str, wa, nowIso, log, phoneOrFail } from './util.js';
 import { checkCoupon, isFirstOnly, deviceOf, ensureDevice, usedOnce, cpfKey, couponByCode } from './coupons.js';
 import { offerBy, planOptions, contact, payMethod } from './offers.js';
 import { emailLinks, setOptout } from './email.js';
@@ -376,6 +376,7 @@ export const portalRoutes = {
     if (!mpConfig().configured) fail(503, 'O pagamento ainda não está disponível. Fale com o suporte.');
     const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(b.planId));
     if (!plan) fail(400, 'Plano indisponível.');
+    b.whatsapp = phoneOrFail(b.whatsapp);
     const order = createOrder({ type: 'new', plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx) }, coupon: b.coupon, ref: b.ref });
     const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
     try {
@@ -395,6 +396,7 @@ export const portalRoutes = {
     const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(b.planId));
     if (!plan) fail(400, 'Plano indisponível.');
     const lineId = ctx.session ? (cachedLine(ctx.session.subject)?.id ?? null) : null;
+    if (!lineId || b.whatsapp) b.whatsapp = phoneOrFail(b.whatsapp);
     const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx) }, coupon: b.coupon, ref: b.ref });
     const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
     try {
@@ -412,6 +414,7 @@ export const portalRoutes = {
     const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(b.planId));
     if (!plan) fail(400, 'Plano indisponível.');
     const lineId = ctx.session ? (cachedLine(ctx.session.subject)?.id ?? null) : null;
+    if (!lineId || b.whatsapp) b.whatsapp = phoneOrFail(b.whatsapp);
     const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx) }, coupon: b.coupon, ref: b.ref });
     return { ref: order.ref, amountCents: order.amount_cents, publicKey: mpConfig().publicKey };
   },
@@ -459,6 +462,7 @@ export const portalRoutes = {
     const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(b.planId));
     if (!plan) fail(400, 'Plano indisponível.');
     const lineId = ctx.session ? (cachedLine(ctx.session.subject)?.id ?? null) : null;
+    if (!lineId || b.whatsapp) b.whatsapp = phoneOrFail(b.whatsapp);
     const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx) }, coupon: b.coupon, ref: b.ref });
     const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
     try {
@@ -480,6 +484,7 @@ export const portalRoutes = {
     if (!plan) fail(400, 'Plano indisponível.');
     if (!plan.is_test || (plan.price_cents || 0) > 0) fail(400, 'Este plano não é um teste grátis.');
     if (!str(b.name, 120) || !str(b.email, 160)) fail(400, 'Preencha seu nome e e-mail para liberar o teste.');
+    b.whatsapp = phoneOrFail(b.whatsapp);
     const ipKey = trialKey(ctx.ip);
     if (!ipKey) fail(400, 'Não foi possível identificar sua conexão. Tente de novo.');
     // Limite REAL de teste: por IP (rede /64 no IPv6), por e-mail e por WhatsApp.

@@ -1,6 +1,6 @@
 // Pedidos do checkout: diagnóstico. Mostra os últimos pedidos com status e motivo,
 // e permite reprocessar um pedido pago que ficou preso — sem precisar comprar de novo.
-import { h, icon, fmtMoney, fmtDateTime, toast, spinner, errorBox, empty } from '../ui.js';
+import { h, icon, fmtMoney, fmtDateTime, toast, spinner, errorBox, empty, waHref } from '../ui.js';
 import { get, post } from '../api.js';
 
 const LABEL = {
@@ -54,7 +54,13 @@ export async function renderCheckoutOrders({ navigate }) {
           h('div', { class: 'plan-tags' }, h('span', { class: `pill ${lab.c}` }, lab.t))),
         o.note ? h('p', { class: 'muted', style: 'margin:4px 0' }, o.note) : null,
         h('p', { class: 'muted', style: 'font-size:.8rem' }, `Ref: ${o.ref}${o.mpStatus ? ` · MP: ${o.mpStatus}` : ''}`),
-        btn ? h('div', { class: 'btn-row' }, btn) : null);
+        h('p', { class: 'num', style: 'margin:4px 0;overflow-wrap:anywhere' },
+          [o.username ? `Conta: ${o.username}` : null, o.phone || 'Sem WhatsApp', o.email].filter(Boolean).join(' · ')),
+        h('div', { class: 'btn-row' },
+          o.customerId ? h('a', { class: 'btn btn-sm btn-primary', href: `#/clientes/${o.customerId}` }, icon('eye', 16), o.isTrial ? 'Abrir ficha do teste' : 'Abrir ficha do cliente') : null,
+          waHref(o.phone) ? h('a', { class: 'btn btn-sm', href: waHref(o.phone), target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', 16), 'WhatsApp') : null,
+          btn),
+        !o.customerId && o.username ? h('p', { class: 'hint' }, 'Esta conta não está mais na lista do fornecedor, por isso não há ficha para abrir.') : null);
     }
 
     async function reprocess(ref, button) {

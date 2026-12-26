@@ -1,8 +1,7 @@
 // Ficha do cliente: dados da API + ficha local, ações e históricos.
 import {
   h, icon, meter, pill, displayName, fmtDate, fmtDateTime, fmtMoney, METHODS, toast,
-  formModal, confirmModal, copyText, empty,
-} from '../ui.js';
+  formModal, confirmModal, copyText, empty, waHref } from '../ui.js';
 import { get, post, patch, del, catalog } from '../api.js';
 import {
   planOptions, iptvOptions, p2pOptions, periodFields, periodFrom, paymentFields, paymentFrom, methodOptions, DEFAULT_IPTV, DEFAULT_P2P,
@@ -240,11 +239,11 @@ export async function renderCustomer({ params, navigate }) {
   };
 
   const isTrial = c.isTrial === 1;
-  const waLink = c.whatsapp ? `https://wa.me/${c.whatsapp.replace(/\D/g, '')}` : null;
+  const waLink = waHref(c.whatsapp, c.profile?.phone);
 
   return h('div', {},
     h('div', { class: 'page-head' },
-      h('a', { class: 'btn btn-ghost btn-sm', href: '#/clientes' }, icon('back', 18), 'Clientes'),
+      h('a', { class: 'btn btn-ghost btn-sm', href: isTrial ? '#/testes' : '#/clientes' }, icon('back', 18), isTrial ? 'Contas de teste' : 'Clientes'),
       h('div', { class: 'spacer' }),
       h('button', { class: 'btn btn-sm', onclick: () => navigate(`#/clientes/${id}`) }, icon('refresh', 16), 'Atualizar')),
 

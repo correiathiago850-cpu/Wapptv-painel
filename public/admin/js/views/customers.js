@@ -1,4 +1,4 @@
-import { h, icon, meter, pill, displayName, fmtInt, fmtDate, empty, debounce, actionMenu, formModal, confirmModal, copyText, toast } from '../ui.js';
+import { h, icon, meter, pill, displayName, fmtInt, fmtDate, empty, debounce, actionMenu, formModal, confirmModal, copyText, toast, waHref } from '../ui.js';
 import { get, post, catalog } from '../api.js';
 import { periodFields, periodFrom, paymentFields, paymentFrom } from './forms.js';
 
@@ -67,7 +67,7 @@ export async function renderCustomers({ query, navigate }) {
       onSubmit: async (_v, m) => { await copyText(c.password); m.close(); },
     });
   };
-  const waOpen = (c) => { const n = (c.whatsapp || '').replace(/\D/g, ''); if (!n) return toast('Cliente sem WhatsApp cadastrado.', 'err'); window.open(`https://wa.me/${n}`, '_blank', 'noopener'); };
+  const waOpen = (c) => window.open(waHref(c.whatsapp, c.profile?.phone), '_blank', 'noopener');
 
   const menuFor = (c) => actionMenu([
     { label: 'Abrir ficha', icon: 'eye', onClick: () => navigate(`#/clientes/${c.id}`) },
@@ -79,7 +79,7 @@ export async function renderCustomers({ query, navigate }) {
     { label: 'Ver / copiar senha', icon: 'key', onClick: () => showPass(c) },
     { label: 'Definir nova senha', icon: 'key', onClick: () => newPass(c) },
     { label: 'Copiar usuário', icon: 'copy', onClick: () => copyText(c.username) },
-    c.whatsapp ? { label: 'Abrir WhatsApp', icon: 'whatsapp', onClick: () => waOpen(c) } : null,
+    waHref(c.whatsapp, c.profile?.phone) ? { label: 'Abrir WhatsApp', icon: 'whatsapp', onClick: () => waOpen(c) } : null,
   ], { label: `Ações de ${displayName(c)}` });
 
   // ---------- Seleção e ações em massa ----------
@@ -145,7 +145,7 @@ export async function renderCustomers({ query, navigate }) {
           h('a', { class: 'row-main', href: `#/clientes/${c.id}` },
             h('div', { class: 'who' },
               h('strong', {}, displayName(c)),
-              h('span', {}, [c.profile?.name ? c.username : null, c.whatsapp, `ID ${c.id}`].filter(Boolean).join(' · '))),
+              h('span', {}, [c.profile?.name ? c.username : null, c.whatsapp || c.profile?.phone, `ID ${c.id}`].filter(Boolean).join(' · '))),
             h('span', { class: 'plan' }, c.planName || '—'),
             meter(c),
             h('span', { class: 'sit' }, pill(c.situation))),

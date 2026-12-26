@@ -27,7 +27,9 @@ const lastPaid = (id) => one("SELECT MAX(paid_at) AS t FROM payments WHERE line_
 const addonObjs = (l) => (l.addons || []).map((id) => ({ id, name: CAT.ADDONS.find((a) => a.id === id)?.name ?? null }));
 
 export function adminView(l) {
-  const p = profileOf(l.id);
+  let p = profileOf(l.id);
+  // Reserva: dados digitados no checkout, guardados pelo usuário.
+  if (!p.name && !p.email && !p.phone) p = { ...p, ...(one('SELECT name, email, phone FROM checkout_profiles WHERE username = ?', String(l.username || '')) || {}) };
   return {
     ...l, addons: addonObjs(l), planName: CAT.planName(l.planId), packageIptvName: CAT.iptvName(l.packageIptv), packageP2pName: CAT.p2pName(l.packageP2p),
     situation: situation(l), daysLeft: daysLeft(l),
@@ -348,17 +350,24 @@ export const adminRoutes = {
   },
   // Diagnóstico do checkout: últimos pedidos com status e motivo. Permite ver o que
   // aconteceu após cada pagamento SEM precisar comprar de novo.
-  'GET /checkout-orders': () => {
-    const noteOf = (o) => {
-      if (!o.result) return null;
-      try { const r = JSON.parse(open(o.result) || '{}'); return r.note || (r.username ? `Conta: ${r.username}` : null); } catch { return null; }
-    };
+  'GET /checkout-orders': async () => {
+    await syncLines().catch(() => {});
+    const resultOf = (o) => { try { return JSON.parse(open(o.result) || '{}') || {}; } catch { return {}; } };
+    const lines = cachedLines();
+    const byId = new Map(lines.map((l) => [l.id, l])); const byUser = new Map(lines.map((l) => [l.username, l]));
     const rows = all('SELECT * FROM checkout_orders ORDER BY id DESC LIMIT 40');
-    return { items: rows.map((o) => ({
+    return { items: rows.map((o) => {
+      const res = o.result ? resultOf(o) : {};
+      // Ficha do cliente: pelo usuário criado ou, na renovação, pela conta do pedido.
+      const l = byUser.get(res.username) || byId.get(o.line_id) || null;
+      const p = l ? adminView(l).profile : {};
+      return {
+      customerId: l?.id ?? null, isTrial: l ? !!l.isTrial : null, username: l?.username || res.username || null,
+      email: o.payer_email || p.email || null, phone: o.payer_whatsapp || p.phone || l?.whatsapp || null,
       ref: o.ref, type: o.type, planName: o.plan_name, amountCents: o.amount_cents,
       status: o.status, mpStatus: o.mp_status, hasPayment: !!o.mp_payment_id, mode: o.mode,
-      payer: o.payer_name || null, note: noteOf(o), createdAt: o.created_at, updatedAt: o.updated_at,
-    })) };
+      payer: o.payer_name || p.name || null, note: res.note || null, createdAt: o.created_at, updatedAt: o.updated_at,
+    }; }) };
   },
   // Reprocessa um pedido pago que ficou preso (consulta o MP e tenta liberar de novo).
   'POST /checkout-orders/:ref/reprocess': async (ctx) => {
@@ -684,8 +693,14 @@ export const adminRoutes = {
     let list = cachedLines().filter(VIEWS[q.view] || VIEWS.all);
     if (q.q) {
       const s = String(q.q).toLowerCase();
-      const profs = new Map(all('SELECT line_id, name, email FROM profiles').map((p) => [p.line_id, p]));
-      list = list.filter((l) => [l.username, l.whatsapp, l.notes, profs.get(l.id)?.name, profs.get(l.id)?.email, String(l.id)].some((f) => String(f || '').toLowerCase().includes(s)));
+      const profs = new Map(all('SELECT line_id, name, email, phone FROM profiles').map((p) => [p.line_id, p]));
+      const byUser = new Map(all('SELECT username, name, email, phone FROM checkout_profiles').map((p) => [p.username, p]));
+      const num = /[a-z@]/.test(s) ? '' : s.replace(/\D/g, ''); // telefone digitado de qualquer jeito
+      list = list.filter((l) => {
+        const p = profs.get(l.id); const c = byUser.get(l.username);
+        return [l.username, l.whatsapp, l.notes, p?.name, p?.email, c?.name, c?.email, String(l.id)].some((f) => String(f || '').toLowerCase().includes(s))
+          || (num.length >= 4 && [l.whatsapp, p?.phone, c?.phone].some((f) => String(f || '').replace(/\D/g, '').includes(num)));
+      });
     }
     if (q.plan) list = list.filter((l) => l.planId === Number(q.plan));
     const [f, dir] = String(q.orderBy || 'exp_date.ASC').split('.');

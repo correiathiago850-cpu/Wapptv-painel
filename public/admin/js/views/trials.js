@@ -1,5 +1,5 @@
 // Contas de teste: POST /lines/test, /lines/nexus/test e /lines/krator/test.
-import { h, icon, meter, pill, displayName, empty, fmtDateTime } from '../ui.js';
+import { h, icon, pill, displayName, empty, fmtDateTime, debounce, modal, errorBox } from '../ui.js';
 
 // Tempo que falta para o teste acabar, em horas/minutos (testes são curtos: ~4h).
 function remainingShort(expIso) {
@@ -17,9 +17,12 @@ import { get, post, put, catalog } from '../api.js';
 import { DEFAULT_IPTV, DEFAULT_P2P } from './forms.js';
 import { showCredentials } from './new-customer.js';
 
+const loadPage = (q, page) => get(`/customers?${new URLSearchParams({ view: 'trial', perPage: 20, page, orderBy: 'createdAt.DESC', ...(q ? { q } : {}) })}`);
+
 export async function renderTrials({ navigate }) {
-  const [cat, list, ft] = await Promise.all([catalog(), get('/customers?view=trial&perPage=15&orderBy=createdAt.DESC'), get('/free-trials').catch(() => ({ count: 0 }))]);
+  const [cat, first, ft] = await Promise.all([catalog(), loadPage('', 1), get('/free-trials').catch(() => ({ count: 0 }))]);
   const err = h('div', { class: 'hidden', role: 'alert' });
+  let genModal = null;
   let kind = 'common';
 
   const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Tipo de teste' });
@@ -57,7 +60,7 @@ export async function renderTrials({ navigate }) {
   const submit = h('button', { class: 'btn btn-primary', type: 'submit' }, icon('flask', 18), 'Gerar teste');
   const f = (id, label, el, hint) => h('div', { class: 'field' }, h('label', { for: id }, label), el, hint ? h('span', { class: 'hint' }, hint) : null);
 
-  const form = h('form', { class: 'panel' },
+  const form = h('form', {},
     h('div', { class: 'form-section' }, h('div', { class: 'form-grid' }, seg, kratorBox)),
     h('div', { class: 'form-section' }, h('div', { class: 'form-grid two' },
       f('t-dur', 'Duração (dias)', duration),
@@ -79,6 +82,7 @@ export async function renderTrials({ navigate }) {
         notes: notes.value.trim() || undefined, name: name.value.trim() || undefined, phone: phone.value.trim() || undefined,
         ...(kind === 'krator' ? { serviceId: serviceId.value.trim(), krator_package: '1' } : {}),
       });
+      genModal?.close();
       navigate('#/testes');
       showCredentials('Teste gerado', r.credentials,
         r.customer?.id ? h('a', { class: 'btn', href: `#/clientes/${r.customer.id}` }, 'Abrir ficha do teste') : null);
@@ -107,8 +111,7 @@ export async function renderTrials({ navigate }) {
     try { await post('/free-trials/reset', {}); ftCount.textContent = '0'; ftBtn.textContent = 'Liberado! ✓'; setTimeout(() => { ftBtn.textContent = 'Zerar (liberar IPs)'; ftBtn.disabled = false; }, 1600); }
     catch (ex) { window.alert(ex.message); ftBtn.disabled = false; }
   });
-  const ftPanel = h('section', { class: 'panel' },
-    h('div', { class: 'panel-head' }, h('h2', {}, 'Teste grátis (site/checkout)')),
+  const ftPanel = h('div', {},
     h('p', { class: 'muted', style: 'margin:0 0 12px' }, 'Testes grátis já liberados: ', ftCount, '. Limite: por conexão (IP), por e-mail e por WhatsApp — também em aba anônima ou outro navegador.'),
     h('p', { class: 'muted', style: 'margin:0 0 12px' }, 'Seu IP visto pelo sistema agora: ', h('b', {}, ft.yourIp || '—'), ft.ipSource ? ` (via ${ft.ipSource})` : '', '. Abra o site no celular pelo 4G e compare: os IPs devem ser diferentes.'),
     h('div', { class: 'two-col', style: 'gap:12px' },
@@ -117,22 +120,46 @@ export async function renderTrials({ navigate }) {
     h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap;margin-top:6px' }, ftSave, ftBtn),
     h('p', { class: 'hint', style: 'margin-top:8px' }, 'Ex.: 1 teste a cada 30 dias. Para testar o sistema à vontade, aumente o número ou use "Zerar".'));
 
+  // ---------- Busca e lista ----------
+  let q = ''; let page = 1; let seq = 0;
+  const box = h('section', { class: 'panel panel-plain', 'aria-live': 'polite' });
+  const total = h('span', { class: 'muted num' });
+  const rowOf = (c) => {
+    const phone = c.whatsapp || c.profile?.phone;
+    return h('a', { class: 'row', href: `#/clientes/${c.id}` },
+      h('div', { class: 'who' },
+        h('strong', {}, displayName(c)),
+        h('span', {}, [c.profile?.name ? c.username : null, phone || 'Sem WhatsApp', c.profile?.email].filter(Boolean).join(' · ')),
+        h('span', { class: 'muted', style: 'font-size:.78rem' }, `Criado: ${c.createdAt ? fmtDateTime(c.createdAt) : '—'} · Acaba: ${c.expDate ? fmtDateTime(c.expDate) : '—'}`)),
+      h('div', { style: 'text-align:right' },
+        pill(c.situation),
+        h('div', { class: 'muted', style: 'font-size:.82rem;margin-top:4px;font-weight:600' }, remainingShort(c.expDate))));
+  };
+  function show(d) {
+    total.textContent = `${d.total} encontrado(s)`;
+    box.replaceChildren(...[
+      d.items.length ? h('div', { class: 'rows' }, d.items.map(rowOf)) : empty(q ? `Nenhum teste encontrado para "${q}".` : 'Nenhum teste ainda.'),
+      d.pages > 1 ? h('div', { class: 'pager' },
+        h('button', { class: 'btn btn-sm', type: 'button', disabled: page <= 1, onclick: () => refresh(page - 1) }, 'Anterior'),
+        h('span', { class: 'num' }, `Página ${page} de ${d.pages}`),
+        h('button', { class: 'btn btn-sm', type: 'button', disabled: page >= d.pages, onclick: () => refresh(page + 1) }, 'Próxima')) : null,
+    ].filter(Boolean));
+  }
+  async function refresh(p = 1) {
+    const mine = ++seq; page = p;
+    try { const d = await loadPage(q, p); if (mine === seq) show(d); }
+    catch (ex) { if (mine === seq) box.replaceChildren(errorBox(ex.message)); }
+  }
+  const search = h('input', { class: 'input', type: 'search', placeholder: 'Buscar teste', 'aria-label': 'Buscar teste por nome, usuário, WhatsApp ou e-mail' });
+  search.addEventListener('input', debounce(() => { q = search.value.trim(); refresh(1); }, 350));
+  show(first);
+
   return h('div', {},
-    h('div', { class: 'page-head' }, h('h1', {}, 'Contas de teste')),
-    h('div', { class: 'grid grid-main' },
-      form,
-      ftPanel,
-      h('section', { class: 'panel' },
-        h('div', { class: 'panel-head' }, h('h2', {}, 'Testes recentes'), h('span', { class: 'spacer' }),
-          h('a', { class: 'btn btn-sm', href: '#/clientes?view=trial' }, 'Ver todos')),
-        list.items.length
-          ? h('div', { class: 'rows' }, list.items.map((c) => h('a', { class: 'row', href: `#/clientes/${c.id}` },
-            h('div', { class: 'who' },
-              h('strong', {}, displayName(c)),
-              h('span', {}, c.username),
-              h('span', { class: 'muted', style: 'font-size:.78rem' }, `Criado: ${c.createdAt ? fmtDateTime(c.createdAt) : '—'} · Acaba: ${c.expDate ? fmtDateTime(c.expDate) : '—'}`)),
-            h('div', { style: 'text-align:right' },
-              pill(c.situation),
-              h('div', { class: 'muted', style: 'font-size:.82rem;margin-top:4px;font-weight:600' }, remainingShort(c.expDate))))))
-          : empty('Nenhum teste ativo.'))));
+    h('div', { class: 'page-head' }, h('h1', {}, 'Contas de teste'), total,
+      h('div', { class: 'spacer' }),
+      h('button', { class: 'btn btn-sm', type: 'button', onclick: () => modal('Limite do teste grátis', ftPanel) }, icon('settings', 16), 'Limite do teste grátis')),
+    h('div', { class: 'toolbar trial-bar' },
+      h('div', { class: 'search' }, icon('search', 18), search),
+      h('button', { class: 'btn btn-primary', type: 'button', onclick: () => { genModal = modal('Gerar teste', form); } }, icon('flask', 18), 'Gerar teste')),
+    box);
 }
