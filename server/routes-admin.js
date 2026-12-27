@@ -988,7 +988,11 @@ export const adminRoutes = {
   // Últimas ativações pedidas pelos clientes e pelo painel, com o resultado de cada uma.
   'GET /app-activations': async () => {
     await refreshPending();
-    return { items: all('SELECT * FROM app_activations ORDER BY id DESC LIMIT 60').map((a) => ({ id: a.id, lineId: a.line_id, username: cachedLine(a.line_id)?.username || `#${a.line_id}`, app: a.app_name, mac: a.mac, status: a.status, error: a.error_message, at: a.created_at })) };
+    // Resumo por aplicativo: mostra quais ativam e quais falham, com o último motivo.
+    const summary = all(`SELECT app_name app, SUM(status IN ('success','done','completed','active','activated')) ok, SUM(status IN ('failed','error','rejected','cancelled','canceled')) bad, COUNT(*) total,
+      (SELECT error_message FROM app_activations e WHERE e.app_name=a.app_name AND e.error_message IS NOT NULL ORDER BY e.id DESC LIMIT 1) reason FROM app_activations a GROUP BY app_name`)
+      .map((r) => ({ ...r, pending: r.total - r.ok - r.bad }));
+    return { summary, items: all('SELECT * FROM app_activations ORDER BY id DESC LIMIT 60').map((a) => ({ id: a.id, lineId: a.line_id, username: cachedLine(a.line_id)?.username || `#${a.line_id}`, app: a.app_name, mac: a.mac, status: a.status, error: a.error_message, at: a.created_at })) };
   },
 
   // ---------- Testes ----------

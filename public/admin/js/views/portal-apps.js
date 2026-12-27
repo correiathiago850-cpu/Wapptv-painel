@@ -105,16 +105,29 @@ export async function renderPortalApps() {
 
   // ----- Ativações pedidas (mostra o motivo quando não funciona) -----
   const recent = h('div', { class: 'rows' }, h('p', { class: 'muted' }, 'Carregando…'));
+  const byApp = h('div', { class: 'rows' }, h('p', { class: 'muted' }, 'Carregando…'));
   const loadRecent = () => get('/app-activations').then((r) => {
+    // Todos os aplicativos do fornecedor, mesmo os que ninguém pediu ainda.
+    const of = (x) => r.summary.find((s) => s.app === x) || { ok: 0, bad: 0, pending: 0 };
+    const known = supplierApps.map((a) => ({ code: String(a.code ?? a.nameApp ?? a.id ?? ''), name: a.name ?? a.title ?? a.code }));
+    const apps = [...known, ...r.summary.filter((s) => !known.some((k) => k.code === s.app)).map((s) => ({ code: s.app, name: s.app }))];
+    byApp.replaceChildren(...(apps.length ? apps.map(({ code, name }) => { const s = of(code);
+      const st = s.ok ? ['Funciona', 'active'] : s.bad ? ['Não ativou', 'expired'] : s.pending ? ['Processando', 'expiring'] : ['Sem teste', 'expiring'];
+      return h('div', { class: 'row' }, h('div', { class: 'who', style: 'min-width:0' }, h('strong', {}, name),
+        h('span', { style: 'white-space:normal;overflow-wrap:anywhere' }, s.ok || s.bad || s.pending ? [`${s.ok} ativou`, `${s.bad} falhou`, s.pending ? `${s.pending} processando` : '', s.reason ? `Último erro: ${s.reason}` : ''].filter(Boolean).join(' · ') : 'Ninguém pediu ainda')),
+      h('span', { class: `pill ${st[1]}` }, st[0])); }) : [empty('Nenhum aplicativo ainda.')]));
     const ST = { success: ['Ativado', 'active'], failed: ['Não ativou', 'expired'] };
     recent.replaceChildren(...(r.items.length ? r.items.map((a) => { const st = ST[a.status] || ['Processando', 'expiring']; return h('a', { class: 'row', href: `#/clientes/${a.lineId}` },
       h('div', { class: 'who', style: 'min-width:0' }, h('strong', {}, `${a.app} · ${a.username}`), h('span', { class: 'num', style: 'white-space:normal;overflow-wrap:anywhere' }, [a.mac, fmtDateTime(a.at), a.error].filter(Boolean).join(' · '))),
       h('span', { class: `pill ${st[1]}` }, st[0])); }) : [empty('Nenhuma ativação pedida ainda.')]));
-  }).catch((e) => recent.replaceChildren(h('p', { class: 'muted' }, e.message)));
+  }).catch((e) => { recent.replaceChildren(h('p', { class: 'muted' }, e.message)); byApp.replaceChildren(h('p', { class: 'muted' }, e.message)); });
   loadRecent();
 
   return h('div', {},
     h('div', { class: 'page-head' }, h('h1', {}, 'Apps do portal')),
+    h('section', { class: 'panel panel-pad form-grid', style: 'margin-bottom:16px' },
+      h('h2', {}, 'Situação de cada aplicativo'),
+      h('p', { class: 'muted' }, 'Quais já ativaram de verdade e quais deram erro.'), byApp),
     h('section', { class: 'panel panel-pad form-grid', style: 'margin-bottom:16px' },
       h('h2', {}, 'Ativações recentes'),
       h('p', { class: 'muted' }, 'Pedidos dos clientes no portal e os feitos por você. Quando não funciona, o motivo dado pelo fornecedor aparece aqui.'),
