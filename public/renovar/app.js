@@ -84,7 +84,18 @@ async function showCard(d, back, plan, toPix) {
   } catch { failed(); }
 }
 
+// Valor por mês nos planos de 3 meses ou mais (conta os meses grátis da promoção).
+const perMonth = (o) => { const m = Math.round((o.days + (o.bonusDays || 0)) / 30.4); return m > 1 ? brl(Math.round(o.cents / m)) : ''; };
+// Cartão salvo renovando sozinho: avisa antes, para ninguém pagar nem digitar o cartão à toa.
+function cardAlready(d) {
+  const c = d.savedCard;
+  card.replaceChildren(el('div', { class: 'ok' }, el('div', { class: 'big' }, '💳'), el('h1', {}, 'Você não precisa pagar agora'),
+    el('p', { class: 'sub' }, `Seu cartão ${c.masked || 'salvo'} já renova sozinho${c.next ? ` em ${day(c.next)}` : ''}.`)),
+  el('button', { type: 'button', onclick: () => { location.href = '/area-cliente/'; } }, 'Abrir portal do cliente'),
+  el('button', { class: 'link', type: 'button', onclick: () => choose({ ...d, savedCard: null, showAll: true }) }, 'Trocar plano ou pagar de outra forma'));
+}
 function choose(d) {
+  if (d.savedCard && !d.promos.length) { cardAlready(d); return; }
   let method = ['card', 'pix'].includes(q.get('m')) ? q.get('m') : d.method;
   if (!d.card) method = 'pix'; if (!d.pix) method = 'card';
   const all = [...d.promos, ...d.plans];
@@ -92,14 +103,16 @@ function choose(d) {
   let sel = all.find((o) => String(o.planId) === want) || d.promos[0] || all.find((o) => o.planId === d.currentPlanId) || all[0];
   if (!sel) { error('Nenhum plano disponível agora.'); return; }
   // Quem usa plano de 3 meses ou mais vai direto com o plano dele; o mensal vê todos os planos.
-  let locked = !d.promos.length && !d.hadPromo && !want && sel.planId === d.currentPlanId && sel.days >= 85;
+  let locked = !d.showAll && !d.promos.length && !d.hadPromo && !want && sel.planId === d.currentPlanId && sel.days >= 85;
   const cpf = el('input', { class: 'cpf', inputmode: 'numeric', placeholder: 'CPF (para gerar o Pix)' });
   const err = el('p', { class: 'err hidden' });
   const go = el('button', { type: 'button' });
   const change = () => { stopPoll(); go.disabled = false; locked = false; view(); };
   const view = () => {
     const opt = (o) => el('button', { type: 'button', class: `opt${o.coupon ? ' promo' : ''}${o === sel ? ' on' : ''}`, onclick: () => { sel = o; view(); } },
-      o.benefit ? el('span', { class: 'tag' }, o.benefit.toUpperCase()) : null, el('b', {}, o.title), o.oldCents ? el('s', {}, brl(o.oldCents)) : null, el('span', { class: 'p' }, brl(o.cents)));
+      o.benefit ? el('span', { class: 'tag' }, o.benefit.toUpperCase()) : null, el('b', {}, o.title),
+      o.oldCents > o.cents ? el('span', { class: 'was' }, el('s', {}, brl(o.oldCents)), el('span', { class: 'off' }, `-${Math.round((1 - o.cents / o.oldCents) * 100)}%`)) : null,
+      el('span', { class: 'line' }, el('span', { class: 'p' }, brl(o.cents)), perMonth(o) ? el('span', { class: 'pm' }, `Você paga ${perMonth(o)} por mês`) : null));
     go.textContent = method === 'card' ? `Pagar ${brl(sel.cents)} no cartão` : `Pagar ${brl(sel.cents)} com Pix`;
     const pay = (k, t) => el('button', { type: 'button', class: `pay${method === k ? ' on' : ''}`, onclick: () => { method = k; view(); } }, t);
     card.replaceChildren(...[
@@ -121,7 +134,7 @@ function choose(d) {
   };
   view();
   // Botão "Pix" ou "Cartão" do e-mail com o plano já definido: abre direto o pagamento.
-  const known = want ? String(sel.planId) === want : d.promos.length ? d.promos.length === 1 : locked;
+  const known = d.showAll ? false : want ? String(sel.planId) === want : d.promos.length ? d.promos.length === 1 : locked;
   if (q.get('m') === method && known && !(d.hadPromo && !d.promos.length) && !(method === 'pix' && d.needCpf)) go.click();
 }
 

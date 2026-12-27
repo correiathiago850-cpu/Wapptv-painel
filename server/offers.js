@@ -43,7 +43,7 @@ export function planOptions(offer) {
     .filter((code) => { const p = usable(code); const pl = p && planFor(p); return pl && line && checkCoupon(code, { plan: pl, lineId: line.id, offer, ...contact(line.id) }).ok; })
     .map(promoOption).filter(Boolean);
   const normal = plans.filter((p) => !promos.some((o) => o.planId === p.id))
-    .map((p) => ({ coupon: '', planId: p.id, planName: p.name, days: p.days, bonusDays: 0, cents: p.price_cents, oldCents: 0, title: months(p.days), benefit: '' }));
+    .map((p) => ({ coupon: '', planId: p.id, planName: p.name, days: p.days, bonusDays: 0, cents: p.price_cents, oldCents: p.old_price_cents > p.price_cents ? p.old_price_cents : 0, title: months(p.days), benefit: '' }));
   return { promos, normal };
 }
 export const contact = (lineId) => { const p = one('SELECT name, email, phone, cpf, plan_id FROM profiles WHERE line_id=?', Number(lineId)) || {}; return p; };
@@ -56,4 +56,9 @@ export function payMethod(lineId) {
   return p?.method === 'cartao' ? 'card' : 'pix';
 }
 /** Tem cobrança automática funcionando? Então não precisa de lembrete para pagar. */
+/** Cartão salvo que já renova sozinho (para avisar que não precisa pagar de novo). */
+export function savedCard(lineId) {
+  const s = one("SELECT card_masked, next_charge_at FROM subscriptions WHERE line_id=? AND method='card' AND status='authorized' AND fail_count=0 ORDER BY id DESC LIMIT 1", Number(lineId));
+  return s ? { masked: s.card_masked || '', next: s.next_charge_at || null } : null;
+}
 export const autoRenewOk = (lineId) => Boolean(one("SELECT 1 AS x FROM subscriptions WHERE line_id=? AND status='authorized' AND fail_count=0", Number(lineId)));
