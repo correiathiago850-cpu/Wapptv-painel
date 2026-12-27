@@ -4,6 +4,7 @@
 import { repeatsToEmail } from './trial-repeats.js';
 import { getSetting, setSetting, run, one, all, appSettings, siteWhatsapp, DEFAULT_SETTINGS } from './db.js';
 import { open, seal } from './crypto-box.js';
+import { loginUrl } from './login-link.js';
 import { log, nowIso, daysLeft, DAY } from './util.js';
 import { cachedLines } from './lines.js';
 import { couponByCode, grantCoupon, emailKey, paidOrders, usedOnce } from './coupons.js';
@@ -26,6 +27,7 @@ Sua assinatura Wapp TV foi confirmada com sucesso!
 📲 Instale nosso aplicativo Wapp TV e entre com o usuário e a senha acima.
 {botao_app}
 📺 **Quer assistir na TV?** Acesse o Portal do Cliente para ativar na sua TV. Lá você também renova e vê os dados da sua assinatura.
+{botao_tv}
 {botao_portal}
 Agradecemos pela confiança e desejamos uma ótima experiência!
 Equipe Wapp TV 💙
@@ -41,8 +43,10 @@ Você já pode assistir à Wapp TV por 4 horas, com canais ao vivo, filmes e sé
 📲 Instale nosso aplicativo Wapp TV e entre com o usuário e a senha acima.
 {botao_app}
 📺 **Quer assistir na TV?** Acesse o Portal do Cliente para ativar na sua TV.
+{botao_tv}
 {botao_portal}
-Gostou? Antes do teste acabar, escolha um plano no Portal do Cliente e continue assistindo sem interrupção.
+**Gostou?** Assine e continue com o mesmo usuário e senha, sem interrupção.
+{botao_ativar}
 Equipe Wapp TV 💙
 {botao_whatsapp}`;
 export const TRIAL_WELCOME_DEFAULT_SUBJECT = 'Seu teste grátis da Wapp TV foi liberado! 🎉';
@@ -132,13 +136,14 @@ export function welcomeConfig() {
 
 // Configuração do e-mail do TESTE grátis (enviado na hora da criação do teste).
 // Texto do teste ou da compra salvo ANTES de existirem o aviso da TV e o botão do WhatsApp: ganha o
-// aviso logo acima do botão do portal e o WhatsApp no fim. Depois de salvar de novo no
+// aviso e os botões junto do botão do portal, e o WhatsApp no fim. Depois de salvar de novo no
 // painel, vale exatamente o que está escrito lá.
-function withWhatsapp(msg) {
+function withWhatsapp(msg, trial) {
   if (msg.includes('{botao_whatsapp}')) return msg;
   const lines = msg.split(/\r?\n/);
   const i = lines.findIndex((l) => l.trim() === '{botao_portal}');
-  if (i >= 0) lines.splice(i, 0, '📺 **Quer assistir na TV?** Acesse o Portal do Cliente para ativar na sua TV.');
+  if (i >= 0) lines.splice(i, 1, '📺 **Quer assistir na TV?** Acesse o Portal do Cliente para ativar na sua TV.', '{botao_tv}', '{botao_portal}',
+    ...(trial ? ['**Gostou?** Assine e continue com o mesmo usuário e senha, sem interrupção.', '{botao_ativar}'] : []));
   return [...lines, '{botao_whatsapp}'].join('\n');
 }
 export function trialWelcomeConfig() {
@@ -146,7 +151,7 @@ export function trialWelcomeConfig() {
   return {
     enabled: s.trial_welcome_enabled !== false,
     subject: typeof s.trial_welcome_subject === 'string' && s.trial_welcome_subject.trim() ? s.trial_welcome_subject : TRIAL_WELCOME_DEFAULT_SUBJECT,
-    message: typeof s.trial_welcome_msg === 'string' && s.trial_welcome_msg.trim() ? (s.trial_welcome_wa ? s.trial_welcome_msg : withWhatsapp(s.trial_welcome_msg)) : TRIAL_WELCOME_DEFAULT_MSG,
+    message: typeof s.trial_welcome_msg === 'string' && s.trial_welcome_msg.trim() ? (s.trial_welcome_wa ? s.trial_welcome_msg : withWhatsapp(s.trial_welcome_msg, true)) : TRIAL_WELCOME_DEFAULT_MSG,
   };
 }
 
@@ -307,7 +312,7 @@ function storeLinks() {
 }
 // Selos oficiais das lojas (imagem com a logo). Sem link no painel, o selo aparece sem
 // destino, com o aviso "em breve" e o caminho para instalar pelo Portal do Cliente.
-function storeButtons(device) {
+function storeButtons(device, helpUrl) {
   const s = storeLinks(); const site = new URL(emailLinks().portal).origin;
   const badge = (file, alt, w, url) => {
     const img = `<img src="${site}/assets/${file}" width="${w}" height="44" alt="${alt}" style="display:inline-block;border:0;width:${w}px;height:44px;margin:0 8px 8px 0">`;
@@ -317,7 +322,7 @@ function storeButtons(device) {
   const apple = badge('badge-app-store.png', 'App Store', 132, s.ios);
   // Aparelho do cliente primeiro; sem saber qual é, Google Play primeiro.
   const missing = [!s.android && 'Google Play', !s.ios && 'App Store'].filter(Boolean);
-  const soon = missing.length ? `<p style="margin:0 0 16px;font-size:14px;line-height:1.5;color:#9fb0c9">Em breve ${missing.length === 2 ? 'nas lojas' : `na ${missing[0]}`}. Enquanto isso, <a href="${site}/area-cliente/#/aplicativos" style="color:#4ade80">veja como instalar no Portal do Cliente</a>.</p>` : '';
+  const soon = missing.length ? `<p style="margin:0 0 16px;font-size:14px;line-height:1.5;color:#9fb0c9">Em breve ${missing.length === 2 ? 'nas lojas' : `na ${missing[0]}`}. Enquanto isso, <a href="${esc(helpUrl)}" style="color:#4ade80">veja como instalar no Portal do Cliente</a>.</p>` : '';
   return `<div style="margin:6px 0 4px;font-size:0;line-height:0">${device === 'ios' ? apple + play : play + apple}</div>${soon}`;
 }
 const storeText = (t, device) => { return device === 'android' ? t : t.replace(/Play Store/g, device === 'ios' ? 'App Store' : 'Play Store ou App Store'); };
@@ -377,10 +382,16 @@ function helpWhats(ctx) {
 // Renderiza o e-mail de compra a partir de um TEXTO-MODELO editável, com tokens e blocos.
 function renderWelcomeTemplate(tmpl, ctx) {
   const creds = { username: ctx.username, password: ctx.password };
+  // Botões que abrem já logados (teste e compra). Sem o acesso em mãos (amostra), link comum.
+  const site = new URL(emailLinks().portal).origin;
+  const plain = { tv: `${site}/area-cliente/#/aplicativos`, portal: ctx.portalUrl, ativar: `${site}/checkout/` };
+  const to = (v) => (ctx.lineId ? loginUrl(site, v, { lineId: ctx.lineId, username: ctx.username, password: ctx.password, days: ctx.isTrial ? 7 : 30 }) : plain[v]);
   const blocks = {
     '{acesso}': () => credsHtml(creds),
-    '{botao_portal}': () => btnHtml('Portal do Cliente', ctx.portalUrl),
-    '{botao_app}': () => storeButtons(ctx.device),
+    '{botao_portal}': () => btnOutline('Portal do Cliente', to('portal')),
+    '{botao_app}': () => storeButtons(ctx.device, to('tv')),
+    '{botao_tv}': () => btnHtml('📺 Ativar na TV', to('tv')),
+    '{botao_ativar}': () => btnHtml('Assinar com este acesso', to('ativar')),
     '{botao_whatsapp}': () => helpWhats(ctx),
   };
   const fillTokens = (s) => s
@@ -477,13 +488,13 @@ export async function sendStageEmail(stageKey, ctx) {
     // Teste grátis usa o texto próprio de TESTE; compra usa o texto de compra.
     const wc = ctx.isTrial ? trialWelcomeConfig() : welcomeConfig();
     if (!wc.enabled) return { ok: false, skipped: true, reason: ctx.isTrial ? 'Mensagem do teste desligada.' : 'Mensagem de compra desligada.' };
-    const tmpl = (ctx.welcomeMsg && ctx.welcomeMsg.trim()) ? withWhatsapp(ctx.welcomeMsg) : wc.message;
+    const tmpl = (ctx.welcomeMsg && ctx.welcomeMsg.trim()) ? withWhatsapp(ctx.welcomeMsg, ctx.isTrial) : wc.message;
     const subject = (ctx.welcomeSubject && ctx.welcomeSubject.trim()) ? ctx.welcomeSubject : wc.subject;
     const html = renderWelcomeTemplate(tmpl, {
       name: ctx.name, username: ctx.username, password: ctx.password,
       planPhrase: ctx.planPhrase || '', validade: ctx.validade || '',
       portalUrl: ctx.portalUrl || links.portal,
-      device: deviceFor(ctx.email), isTrial: ctx.isTrial,
+      device: deviceFor(ctx.email), isTrial: ctx.isTrial, lineId: ctx.line?.id,
     });
     return sendEmail(ctx.email, fillVars(subject, ctx) || (ctx.isTrial ? TRIAL_WELCOME_DEFAULT_SUBJECT : WELCOME_DEFAULT_SUBJECT), html, emCfg.senderPurchase);
   }

@@ -25,7 +25,7 @@ function maskedCard(raw) {
 async function adoptSubscription({ order, plan, pre, payerEmail }) {
   run(`INSERT OR IGNORE INTO subscriptions(line_id, plan_id, preapproval_id, status, method, amount_cents, frequency_days,
         payer_email, card_masked, periods_granted, full_cents, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-  order.line_id || 0, order.plan_id, String(pre.id), 'authorized', 'card', order.amount_cents, plan?.days || order.days || 30,
+  order.type === 'new' ? 0 : order.line_id || 0, order.plan_id, String(pre.id), 'authorized', 'card', order.amount_cents, plan?.days || order.days || 30,
   payerEmail || order.payer_email || null, maskedCard(pre.raw || pre), 1, order.next_cents > order.amount_cents ? order.next_cents : null, nowIso(), nowIso());
   await fulfillOrder(orderByRef(order.ref), { id: pre.id, status: 'approved', transaction_amount: order.amount_cents / 100, payment_type_id: 'credit_card' });
   const lineId = orderByRef(order.ref)?.line_id || 0;

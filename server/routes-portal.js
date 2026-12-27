@@ -10,6 +10,7 @@ import { syncLines, cachedLineByUsername, cachedLine, fetchLineWithPassword } fr
 import { one, all, run, audit, appSettings, siteWhatsapp } from './db.js';
 import { createSession, destroySession, destroySessionsOf, sessionCookie, loginAllowed, loginFailed, loginOk, safeEqual } from './auth.js';
 import { seal, open } from './crypto-box.js';
+import { readLoginToken, samePassword } from './login-link.js';
 import { fail, situation, daysLeft, str, wa, nowIso, log, phoneOrFail } from './util.js';
 import { checkCoupon, isFirstOnly, deviceOf, ensureDevice, usedOnce, cpfKey, couponByCode, alreadyCustomer, usedCode } from './coupons.js';
 import { offerBy, planOptions, contact, payMethod } from './offers.js';
@@ -173,6 +174,35 @@ function me(ctx) {
   return l;
 }
 
+// Regras de quem pode entrar no portal + abertura da sessão (senha ou link do e-mail).
+function openPortal(ctx, line, username, password) {
+  // Contas "somente app": usuários que o lojista marcou para NÃO acessar o portal
+  // do cliente (ex.: conta de teste). Continuam funcionando no aplicativo.
+  const blocked = (appSettings().portal_blocked_usernames || []).map((u) => String(u).trim().toLowerCase()).filter(Boolean);
+  if (blocked.includes(username.toLowerCase())) {
+    audit({ actorType: 'customer', actorId: line.id, actorName: line.username, action: 'portal.login', ok: false, detail: 'conta somente-app (bloqueada no portal)', ip: ctx.ip });
+    fail(403, 'Esta conta é somente para o aplicativo e não tem acesso ao portal do cliente.');
+  }
+  // Contas criadas ANTES da data configurada não entram no portal (continuam no app).
+  // A data vale a partir de 00:00 no horário de Brasília. Contas sem data de criação passam.
+  const cutoffDay = String(appSettings().portal_block_created_before || '').trim();
+  // Usuários na lista de exceções continuam entrando mesmo criados antes da data.
+  const allowed = (appSettings().portal_allowed_usernames || []).map((u) => String(u).trim().toLowerCase()).filter(Boolean);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(cutoffDay) && line.createdAt && !allowed.includes(username.toLowerCase())) {
+    const cutoff = Date.parse(`${cutoffDay}T00:00:00-03:00`);
+    const created = Date.parse(line.createdAt);
+    if (Number.isFinite(cutoff) && Number.isFinite(created) && created < cutoff) {
+      audit({ actorType: 'customer', actorId: line.id, actorName: line.username, action: 'portal.login', ok: false, detail: `conta criada antes de ${cutoffDay} (bloqueada no portal)`, ip: ctx.ip });
+      fail(403, 'Sua conta não tem acesso ao portal do cliente. Fale com o suporte pelo WhatsApp.');
+    }
+  }
+  const sid = createSession('customer', line.id, ctx.ip);
+  const url = buildServerUrl(line.username, password);
+  if (url) run('UPDATE sessions SET extra = ? WHERE id = ?', seal(url), sid);
+  ctx.setCookie(sessionCookie('customer', sid, ctx.secure));
+  audit({ actorType: 'customer', actorId: line.id, actorName: line.username, action: 'portal.login', line, ok: true, ip: ctx.ip });
+}
+
 // Cache em memória da lista de aplicativos do fornecedor (acelera a aba "Aplicativos").
 let _appsListCache = { at: 0, raw: [] };
 
@@ -199,32 +229,19 @@ export const portalRoutes = {
       audit({ actorType: 'customer', actorName: username.slice(0, 60), action: 'portal.login', ok: false, detail: valid && !line ? 'acesso válido, mas linha não encontrada na API' : 'credenciais inválidas', ip: ctx.ip });
       fail(401, valid && !line ? 'Seu acesso existe, mas sua conta ainda não aparece no sistema. Fale com o suporte.' : 'Usuário ou senha incorretos.');
     }
-    // Contas "somente app": usuários que o lojista marcou para NÃO acessar o portal
-    // do cliente (ex.: conta de teste). Continuam funcionando no aplicativo.
-    const blocked = (appSettings().portal_blocked_usernames || []).map((u) => String(u).trim().toLowerCase()).filter(Boolean);
-    if (blocked.includes(username.toLowerCase())) {
-      audit({ actorType: 'customer', actorId: line.id, actorName: line.username, action: 'portal.login', ok: false, detail: 'conta somente-app (bloqueada no portal)', ip: ctx.ip });
-      fail(403, 'Esta conta é somente para o aplicativo e não tem acesso ao portal do cliente.');
-    }
-    // Contas criadas ANTES da data configurada não entram no portal (continuam no app).
-    // A data vale a partir de 00:00 no horário de Brasília. Contas sem data de criação passam.
-    const cutoffDay = String(appSettings().portal_block_created_before || '').trim();
-    // Usuários na lista de exceções continuam entrando mesmo criados antes da data.
-    const allowed = (appSettings().portal_allowed_usernames || []).map((u) => String(u).trim().toLowerCase()).filter(Boolean);
-    if (/^\d{4}-\d{2}-\d{2}$/.test(cutoffDay) && line.createdAt && !allowed.includes(username.toLowerCase())) {
-      const cutoff = Date.parse(`${cutoffDay}T00:00:00-03:00`);
-      const created = Date.parse(line.createdAt);
-      if (Number.isFinite(cutoff) && Number.isFinite(created) && created < cutoff) {
-        audit({ actorType: 'customer', actorId: line.id, actorName: line.username, action: 'portal.login', ok: false, detail: `conta criada antes de ${cutoffDay} (bloqueada no portal)`, ip: ctx.ip });
-        fail(403, 'Sua conta não tem acesso ao portal do cliente. Fale com o suporte pelo WhatsApp.');
-      }
-    }
+    openPortal(ctx, line, username, password);
     loginOk(key); loginOk(keyUser);
-    const sid = createSession('customer', line.id, ctx.ip);
-    const url = buildServerUrl(line.username, password);
-    if (url) run('UPDATE sessions SET extra = ? WHERE id = ?', seal(url), sid);
-    ctx.setCookie(sessionCookie('customer', sid, ctx.secure));
-    audit({ actorType: 'customer', actorId: line.id, actorName: line.username, action: 'portal.login', line, ok: true, ip: ctx.ip });
+    return { ok: true };
+  },
+  // Link do e-mail (teste e compra): entra sem digitar, enquanto valer e a senha for a mesma.
+  'POST /auth/link': async (ctx) => {
+    const key = `cli:${ctx.ip}`;
+    if (!loginAllowed(key)) fail(429, 'Muitas tentativas. Aguarde 15 minutos e tente de novo.');
+    const d = readLoginToken(ctx.body?.t);
+    if (!d) { loginFailed(key); fail(401, 'Este link venceu. Entre com usuário e senha.'); }
+    const line = await fetchLineWithPassword(d.u);
+    if (!line || line.trash || Number(line.id) !== d.l || !samePassword(d, line.password)) fail(401, 'Este link não vale mais. Entre com usuário e senha.');
+    openPortal(ctx, line, d.u, line.password || '');
     return { ok: true };
   },
   'POST /auth/logout': (ctx) => { destroySession(ctx.req, 'customer'); ctx.setCookie(sessionCookie('customer', null, ctx.secure)); return { ok: true }; },
@@ -379,6 +396,14 @@ export const portalRoutes = {
   // ---------- Checkout com Mercado Pago (Checkout Pro) ----------
   // Base pública do site (para back_urls e webhook do Mercado Pago).
   // Cria o pedido + a preferência e devolve o link de pagamento do Mercado Pago.
+  // Quem está logado neste aparelho: o checkout mostra o acesso que será ativado/renovado
+  // e já preenche os dados da própria pessoa.
+  'GET /checkout/me': (ctx) => {
+    const l = ctx.session ? cachedLine(ctx.session.subject) : null;
+    if (!l || l.trash) return { logged: false };
+    const p = contact(l.id);
+    return { logged: true, username: l.username, isTrial: Boolean(l.isTrial), name: p.name || '', email: p.email || '', phone: p.phone || l.whatsapp || '' };
+  },
   'POST /checkout/create': async (ctx) => {
     const b = ctx.body || {};
     if (!mpConfig().configured) fail(503, 'O pagamento ainda não está disponível. Fale com o suporte.');

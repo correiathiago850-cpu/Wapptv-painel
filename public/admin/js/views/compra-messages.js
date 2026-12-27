@@ -57,6 +57,8 @@ export function legendPanel() {
       h('li', {}, h('code', {}, '{acesso}'), ' — caixa bonita com usuário e senha (coloque numa linha sozinha)'),
       h('li', {}, h('code', {}, '{botao_portal}'), ' — botão "Portal do Cliente" (linha sozinha)'),
       h('li', {}, h('code', {}, '{botao_app}'), ' — botão "Baixar na Play Store" (linha sozinha)'),
+      h('li', {}, h('code', {}, '{botao_tv}'), ' — botão "Ativar na TV", já logado (linha sozinha)'),
+      h('li', {}, h('code', {}, '{botao_ativar}'), ' — botão "Assinar com este acesso", já logado (linha sozinha; use no e-mail do teste)'),
       h('li', {}, h('code', {}, '{botao_whatsapp}'), ' — botão "Chamar no WhatsApp" (linha sozinha)'),
       h('li', {}, 'Comece a linha com ', h('code', {}, '# '), ' para virar título; use ', h('code', {}, '**texto**'), ' para negrito.')));
 }

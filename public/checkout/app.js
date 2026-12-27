@@ -147,10 +147,32 @@ function getAccess() {
 }
 // Faixa no topo dos planos para voltar aos dados de acesso.
 const accessBar = el('div', { class: 'access-bar', style: 'display:none' });
-function showAccessBar(on) {
-  const d = on ? getAccess() : null;
-  accessBar.style.display = d ? '' : 'none';
-  if (d) accessBar.replaceChildren(el('span', {}, d.type === 'trial' ? 'Você já tem um teste grátis.' : 'Seu acesso já foi liberado.'), el('button', { class: 'btn', onclick: () => renderSuccess(d) }, 'Ver meus dados'));
+// Logado: o pagamento ativa (teste) ou renova (cliente) ESTE acesso. A faixa deixa isso claro.
+const whoAmI = () => fetch('/api/portal/checkout/me', { cache: 'no-store' }).then((x) => x.json()).catch(() => ({ logged: false }));
+let me = { logged: false };
+async function showAccessBar(on) {
+  accessBar.style.display = 'none';
+  if (!on) { accessBar.dataset.on = ''; return; }
+  accessBar.dataset.on = '1';
+  me = await whoAmI();
+  if (!accessBar.dataset.on) return; // já saiu da tela dos planos
+  const d = getAccess();
+  if (me.logged) {
+    accessBar.replaceChildren(el('span', {}, me.isTrial ? 'Você vai assinar com o acesso ' : 'Você vai renovar o acesso ', el('b', {}, me.username), me.isTrial ? '. O usuário e a senha continuam os mesmos.' : '.'),
+      el('button', { class: 'btn', onclick: async () => {
+        try { await fetch('/api/portal/auth/logout', { method: 'POST', headers: { 'x-requested-with': 'fetch', 'content-type': 'application/json' }, body: '{}' }); } catch { /* ignora */ }
+        me = { logged: false }; loadPlans();
+      } }, 'Usar outro'));
+  } else if (d) accessBar.replaceChildren(el('span', {}, d.type === 'trial' ? 'Você já tem um teste grátis.' : 'Seu acesso já foi liberado.'), el('button', { class: 'btn', onclick: () => renderSuccess(d) }, 'Ver meus dados'));
+  else return;
+  accessBar.style.display = '';
+}
+// Preenche o que já sabemos de quem está logado (sem apagar o que a pessoa digitou).
+async function prefill(name, email, phone) {
+  const w = me.logged ? me : await whoAmI();
+  if (!w.logged) return;
+  if (!name.value) name.value = w.name; if (!email.value) email.value = w.email;
+  if (!phone.value && w.phone) { phone.value = w.phone.replace(/^\+?55(?=\d{10,11}$)/, ''); phone.dispatchEvent(new Event('input')); }
 }
 
 // Selo oficial da loja. Sem link no painel, aparece só a imagem (sem destino).
@@ -225,8 +247,10 @@ async function renderSuccess(d) {
       stores,
       isRenew ? null : helpButton('Precisa de ajuda para instalar ou entrar?', 'Chamar no WhatsApp',
         `Olá! Acabei de ${d.type === 'trial' ? 'liberar o teste grátis da' : 'assinar a'} Wapp TV${c.username ? ` (usuário ${c.username})` : ''} e preciso de ajuda para começar a assistir.`),
-      // Saídas claras desta tela: assinar, ou apagar os dados deste aparelho.
-      el('button', { class: 'btn btn-dark btn-block', style: 'margin-top:14px', onclick: () => leaveAccess() }, d.type === 'trial' ? 'Gostou? Ver planos e assinar' : 'Ver planos'),
+      // Saídas claras desta tela: assinar com o MESMO acesso, ou apagar os dados deste aparelho.
+      d.type === 'trial'
+        ? el('div', { class: 'keep' }, el('p', {}, 'Gostou? Assine e continue com o mesmo usuário e senha.'), portalButton('✅ Assinar com este acesso', '/checkout/?ativar=1', 'btn-green', c))
+        : el('button', { class: 'btn btn-dark btn-block', style: 'margin-top:14px', onclick: () => leaveAccess() }, 'Ver planos'),
       c.username ? el('button', { class: 'forget', onclick: () => { clearAccess(); leaveAccess(); } }, 'Apagar estes dados do aparelho') : null)));
 }
 
@@ -487,6 +511,7 @@ function renderCheckout(plan) {
   const email = el('input', { class: 'input', type: 'email', placeholder: 'voce@email.com' });
   const phone = el('input', { class: 'input', type: 'tel', inputmode: 'tel', autocomplete: 'tel', placeholder: '(85) 99999-1234' });
   maskPhone(phone);
+  prefill(name, email, phone);
   const cpf = el('input', { class: 'input', inputmode: 'numeric', placeholder: '000.000.000-00 (para o PIX)' });
 
   const methodBox = el('div', { class: 'method-box' });

@@ -6,7 +6,7 @@
 // verdade, não gasta crédito). Só no modo PRODUÇÃO a conta é criada na API.
 import { one, run, db, appSettings, audit } from './db.js';
 import { api } from './supplier.js';
-import { normalizeLine, syncLines, cachedLines, cachedLine, absorbLine, fetchLineWithPassword } from './lines.js';
+import { normalizeLine, syncLines, cachedLines, cachedLine, absorbLine, patchCachedLine, fetchLineWithPassword } from './lines.js';
 import { durationBody, extendVerified, isUnsure, nextTry, addJob, runJob } from './extend.js';
 import { asaasConfig } from './asaas.js';
 import { sendActionEmail, emailLinks } from './email.js';
@@ -61,6 +61,8 @@ export function priceFor(plan, { coupon, ref, ...who } = {}) {
 
 // Cria o pedido (fica "pending" até o pagamento confirmar).
 export function createOrder({ type = 'new', lineId = null, plan, payer = {}, coupon, ref, offer }) {
+  // Quem ainda está no TESTE não renova: assina, mantendo o mesmo usuário e senha.
+  if (type === 'renew' && lineId && cachedLine(lineId)?.isTrial) type = 'new';
   const { amountCents, couponCode, refCode, bonusDays, nextCents } = priceFor(plan, { coupon, ref, lineId, offer, email: payer.email, phone: payer.whatsapp, cpf: payer.cpf, device: payer.deviceId });
   const refToken = newRef();
   const r = run(
@@ -131,6 +133,33 @@ async function extendWithBonus(order, days, bonus) {
   addJob({ key: `bonus:${order.ref}`, lineId: order.line_id, days: bonus, source: 'bonus', expBefore: newExp });
   const j = await runJob(`bonus:${order.ref}`);
   return j?.status === 'done' ? cachedLine(order.line_id)?.expDate || newExp : newExp;
+}
+
+// Transforma o TESTE em assinatura (PATCH /lines/v2/active), com o mesmo usuário e senha.
+// Devolve null quando não dá (teste apagado ou recusado): aí o pagamento vira conta nova.
+async function activateTrialLine(order, plan, body) {
+  const id = Number(order.line_id);
+  if (order.attempts > 0 || !cachedLine(id)) await syncLines({ force: true });
+  let l = cachedLine(id);
+  if (!l || l.trash) return null;
+  const days = plan.days;
+  if (l.isTrial) {
+    try { await api('PATCH', `/lines/v2/active/${id}`, { body: Object.fromEntries(Object.entries(body).filter(([k]) => k !== 'isTrial')) }); } catch (e) {
+      log('Ativação do teste não confirmada:', order.ref, 'linha=', id, e.message);
+      if (!isUnsure(e)) return null;
+      await new Promise((ok) => setTimeout(ok, 1500));
+      try { await syncLines({ force: true }); } catch { throw e; }
+      if (cachedLine(id)?.isTrial) { if (order.attempts > 0) return null; throw e; }
+    }
+    patchCachedLine(id, { isTrial: false, status: 1, expDate: new Date(Date.now() + days * 86_400_000).toISOString() });
+  } else {
+    // Já é assinante (pagou duas vezes, ou esta é uma nova tentativa): só soma os dias que faltam.
+    await extendVerified(id, days, { expBefore: order.exp_before, retry: order.attempts > 0, force: Boolean(order.forced) });
+  }
+  l = cachedLine(id);
+  const full = await fetchLineWithPassword(l.username).catch(() => null);
+  log('Teste virou assinatura', order.ref, 'linha=', id);
+  return full && Number(full.id) === id ? full : { ...l, password: '' };
 }
 
 // Cria a conta paga. Se o fornecedor não respondeu (ou se é nova tentativa), procura antes a
@@ -223,7 +252,7 @@ export async function fulfillOrder(order, payment, { force = false } = {}) {
   try { markCouponUsed(order); } catch (e) { log('Uso do cupom não registrado:', order.ref, e.message); }
 
   // Renovação de cliente existente.
-  if (order.type === 'renew' && order.line_id) {
+  if (order.type === 'renew' && order.line_id && !(!order.attempts && cachedLine(order.line_id)?.isTrial)) {
     const days = plan?.days || order.days || 30;
     let newExp = null;
     if (!testMode) {
@@ -298,7 +327,7 @@ export async function fulfillOrder(order, payment, { force = false } = {}) {
       // Já pagou: número ruim nunca pode impedir a criação da conta (vai sem ele).
       ...(parsePhone(order.payer_whatsapp).phone ? { whatsapp: parsePhone(order.payer_whatsapp).phone } : {}),
     };
-    const line = await createPaidLine(order, '/lines/v2', body);
+    const line = (order.line_id && await activateTrialLine(order, plan, body)) || await createPaidLine(order, '/lines/v2', body);
     const cred = { username: line.username || '(ver no painel)', password: line.password || '(ver no painel)' };
     rememberCheckoutProfile(line.username, order);
     syncLines({ force: true }).catch(() => {}); // em 2º plano: nao bloqueia a liberacao
