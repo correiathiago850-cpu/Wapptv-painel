@@ -20,17 +20,14 @@ const RESEND_API = 'https://api.resend.com/emails';
 // "# " no começo da linha = título; **texto** = negrito.
 export const WELCOME_DEFAULT_MSG = `Olá {nome}! 👋
 # Assinatura confirmada! 🎉
-Sua assinatura Wapp TV foi confirmada com sucesso!
-**Seus dados de acesso:**
+Este é o seu acesso:
 {acesso}
-📅 Seu plano: {plano}
-📲 Instale nosso aplicativo Wapp TV e entre com o usuário e a senha acima.
-{botao_app}
-📺 **Quer assistir na TV?** Acesse o Portal do Cliente para ativar na sua TV. Lá você também renova e vê os dados da sua assinatura.
+📅 Plano: {plano}
+**📺 Para assistir na TV**
 {botao_tv}
-{botao_portal}
-Agradecemos pela confiança e desejamos uma ótima experiência!
-Equipe Wapp TV 💙
+> Lá você também vê como instalar no celular.
+**📱 Para assistir no celular**
+{botao_app}
 {botao_whatsapp}`;
 export const WELCOME_DEFAULT_SUBJECT = 'Bem-vindo à Wapp TV! 🎉';
 
@@ -41,7 +38,7 @@ Este é o seu acesso. Ele vale por 4 horas:
 {acesso}
 **📺 Para assistir na TV**
 {botao_tv}
-Lá você também vê como instalar no celular.
+> Lá você também vê como instalar no celular.
 **📱 Para assistir no celular**
 {botao_app}
 **💚 Gostou? Continue assistindo**
@@ -128,7 +125,7 @@ export function welcomeConfig() {
   return {
     enabled: s.welcome_enabled !== false,
     subject: typeof s.welcome_subject === 'string' && s.welcome_subject.trim() ? s.welcome_subject : WELCOME_DEFAULT_SUBJECT,
-    message: typeof s.welcome_msg === 'string' && s.welcome_msg.trim() ? (s.welcome_wa ? s.welcome_msg : withWhatsapp(s.welcome_msg)) : WELCOME_DEFAULT_MSG,
+    message: typeof s.welcome_msg === 'string' && s.welcome_msg.trim() && s.welcome_wa ? s.welcome_msg : WELCOME_DEFAULT_MSG,
   };
 }
 
@@ -181,17 +178,18 @@ const esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</
 
 // Peças reutilizáveis (HTML seguro para clientes de e-mail: tabelas + estilo inline).
 const para = (t) => `<p style="margin:0 0 14px;font-size:16px;line-height:1.6;color:#cdd8ea">${t}</p>`;
-function btnHtml(label, url, color = '#16a34a') {
+// Botões no formato do checkout: largura toda, cantos arredondados, texto no centro.
+function btnHtml(label, url, color = '#22c55e') {
   if (!label || !url) return '';
-  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:6px 0 12px"><tr>
-    <td style="border-radius:999px;background:${color}"><a href="${esc(url)}" style="display:inline-block;padding:13px 28px;font-size:16px;font-weight:700;color:#ffffff;text-decoration:none;border-radius:999px">${esc(label)}</a></td>
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:4px 0 12px"><tr>
+    <td align="center" bgcolor="${color}" style="border-radius:12px;background:${color}"><a href="${esc(url)}" style="display:block;padding:15px 12px;font-size:16px;line-height:1.3;font-weight:700;color:#ffffff;text-decoration:none;text-align:center;border-radius:12px">${esc(label)}</a></td>
   </tr></table>`;
 }
-// Botão contornado (verde na borda e no texto, fundo branco) — sem fundo azul.
-function btnOutline(label, url, color = '#16a34a') {
+// Botão secundário: só o contorno verde.
+function btnOutline(label, url, color = '#22c55e') {
   if (!label || !url) return '';
-  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:6px 0 12px"><tr>
-    <td style="border-radius:999px;background:#0e192e;border:2px solid ${color}"><a href="${esc(url)}" style="display:inline-block;padding:11px 26px;font-size:16px;font-weight:700;color:#4ade80;text-decoration:none;border-radius:999px">${esc(label)}</a></td>
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:4px 0 12px"><tr>
+    <td align="center" style="border-radius:12px;border:1px solid ${color}"><a href="${esc(url)}" style="display:block;padding:14px 12px;font-size:16px;line-height:1.3;font-weight:700;color:#4ade80;text-decoration:none;text-align:center;border-radius:12px">${esc(label)}</a></td>
   </tr></table>`;
 }
 // ---------- LINKS DOS E-MAILS (separados dos links do aplicativo) ----------
@@ -229,13 +227,11 @@ function supportEmailLine() {
 }
 function credsHtml(creds) {
   if (!creds || !creds.username) return '';
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 18px">
-    <tr><td style="background:#0e192e;border:1px solid #1f2d49;border-radius:12px;padding:16px">
-      <div style="font-size:13px;color:#9fb0c9;margin-bottom:2px">Usuário</div>
-      <div style="font-size:18px;font-weight:700;color:#e7edf7;margin-bottom:10px">${esc(creds.username)}</div>
-      <div style="font-size:13px;color:#9fb0c9;margin-bottom:2px">Senha</div>
-      <div style="font-size:18px;font-weight:700;color:#e7edf7">${esc(creds.password || '')}</div>
-    </td></tr></table>`;
+  const row = (label, val, line) => `<tr><td style="padding:12px 0;font-size:14px;color:#9fb0c9${line}">${label}</td>
+    <td align="right" style="padding:12px 0;font-size:19px;font-weight:700;color:#e7edf7;word-break:break-all${line}">${esc(val)}</td></tr>`;
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 18px;background:#0e192e;border:1px solid #1f2d49;border-radius:12px"><tr><td style="padding:2px 16px">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0">${row('Usuário', creds.username, '')}${row('Senha', creds.password || '', ';border-top:1px solid #1f2d49')}</table>
+  </td></tr></table>`;
 }
 // Casca do e-mail: cabeçalho com logo + card branco + rodapé. `cardHtml` é o conteúdo do card.
 function shell(cardHtml) {
@@ -368,14 +364,13 @@ function planLabel(days) {
 }
 // Negrito simples (**texto**) depois de escapar o HTML.
 function mdInline(s) { return esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>'); }
-// Ajuda discreta no fim do e-mail: frase pequena + botão pequeno.
+// Fim do e-mail: dois botões pequenos, Portal do Cliente (já logado) e ajuda no WhatsApp.
 function helpWhats(ctx, portal) {
   const text = `Olá! ${ctx.isTrial ? 'Estou no teste grátis da' : 'Sou cliente da'} Wapp TV${ctx.username ? ` (usuário ${ctx.username})` : ''} e preciso de ajuda.`;
   const url = `https://wa.me/${siteWhatsapp().replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:18px 0 0;border-top:1px solid #1f2d49"><tr>
-    <td style="padding:14px 10px 0 0;font-size:13px;color:#9fb0c9">${ctx.isTrial ? `<a href="${esc(portal)}" style="color:#9fb0c9">Portal do Cliente</a>` : 'Precisa de ajuda?'}</td>
-    <td align="right" style="padding:14px 0 0"><a href="${esc(url)}" style="display:inline-block;padding:6px 14px;border:1px solid #16a34a;border-radius:999px;font-size:13px;font-weight:700;color:#4ade80;text-decoration:none">${ctx.isTrial ? 'Ajuda no WhatsApp' : 'Chamar no WhatsApp'}</a></td>
-  </tr></table>`;
+  const mini = (label, href) => `<td width="48%" align="center" style="width:48%;border-radius:10px;background:#1a2742;border:1px solid #2a3a5c"><a href="${esc(href)}" style="display:block;padding:11px 6px;font-size:13px;font-weight:700;color:#e7edf7;text-decoration:none;text-align:center">${label}</a></td>`;
+  return `<div style="border-top:1px solid #1f2d49;margin:20px 0 16px;font-size:0;line-height:0">&nbsp;</div>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${mini('Portal do Cliente', portal)}<td width="4%" style="width:4%;font-size:0">&nbsp;</td>${mini('Ajuda no WhatsApp', url)}</tr></table>`;
 }
 // Renderiza o e-mail de compra a partir de um TEXTO-MODELO editável, com tokens e blocos.
 function renderWelcomeTemplate(tmpl, ctx) {
@@ -404,6 +399,7 @@ function renderWelcomeTemplate(tmpl, ctx) {
     if (!line) continue;
     if (blocks[line]) { html += blocks[line](); continue; }
     if (line.startsWith('# ')) { html += `<h1 style="margin:0 0 14px;font-size:23px;line-height:1.3;color:#e7edf7">${mdInline(fillTokens(line.slice(2)))}</h1>`; continue; }
+    if (line.startsWith('> ')) { html += `<p style="margin:-2px 0 18px;font-size:14px;line-height:1.5;color:#9fb0c9">${mdInline(fillTokens(line.slice(2)))}</p>`; continue; } // observação pequena
     // "Wapp TV" ganha a cor da marca automaticamente; tokens inline preenchidos.
     html += para(mdInline(storeText(fillTokens(line), ctx.device)).replace(/Wapp TV/g, '<strong style="color:#16a34a">Wapp TV</strong>'));
   }
@@ -528,6 +524,11 @@ function stageMail(stage, ctx, pay) {
   }
   // Renovação confirmada: mostra o acesso, o plano (com bônus) e o NOVO vencimento.
   const summary = ctx.username ? { username: ctx.username, plano: pay ? ctx.planName || '' : String(ctx.planPhrase || '').split(' — ')[0], vencimento: ctx.validade || '', novo: !pay } : null;
+  if (!pay) { // renovação confirmada: TV, portal já logado e ajuda
+    const site = new URL(emailLinks().portal).origin; const id = ctx.line?.id;
+    const to = (v, plain) => (id ? loginUrl(site, v, { lineId: id, username: ctx.username, password: ctx.password, days: 30 }) : plain);
+    extra = btnHtml('Ativar na TV', to('tv', `${site}/area-cliente/#/aplicativos`)) + helpWhats({ username: ctx.username }, to('portal', full.portalUrl));
+  }
   return { subject, html: renderTemplate({
     title: subject, message: fillVars(promoFill(stage.message), full), creds: null, summary, extra,
     footerNote: pay ? '' : 'Seu usuário e sua senha continuam os mesmos.',

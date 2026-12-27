@@ -59,8 +59,8 @@ export function legendPanel() {
       h('li', {}, h('code', {}, '{botao_app}'), ' — botão "Baixar na Play Store" (linha sozinha)'),
       h('li', {}, h('code', {}, '{botao_tv}'), ' — botão "Ativar na TV", já logado (linha sozinha)'),
       h('li', {}, h('code', {}, '{botao_ativar}'), ' — botão "Assinar com este acesso", já logado (linha sozinha; use no e-mail do teste)'),
-      h('li', {}, h('code', {}, '{botao_whatsapp}'), ' — botão "Chamar no WhatsApp" (linha sozinha)'),
-      h('li', {}, 'Comece a linha com ', h('code', {}, '# '), ' para virar título; use ', h('code', {}, '**texto**'), ' para negrito.')));
+      h('li', {}, h('code', {}, '{botao_whatsapp}'), ' — fim do e-mail: "Portal do Cliente" e "Ajuda no WhatsApp" (linha sozinha)'),
+      h('li', {}, 'Comece a linha com ', h('code', {}, '# '), ' para virar título, ou com ', h('code', {}, '> '), ' para um texto pequeno; use ', h('code', {}, '**texto**'), ' para negrito.')));
 }
 
 export async function renderCompraMessages() {
