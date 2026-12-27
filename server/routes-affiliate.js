@@ -1,7 +1,7 @@
 // Rotas /api/affiliate/* — portal do COLABORADOR/parceiro (quem só indica).
 // Conta própria (login separado), sem relação com os acessos do streaming nem com o
 // portal do cliente. Só vê comissões, código e pode trocar saldo por Pix ou por acesso.
-import { one, run, appSettings } from './db.js';
+import { one, run, appSettings, siteWhatsapp } from './db.js';
 import { hashPassword, verifyPassword, createSession, destroySession, sessionCookie, loginAllowed, loginFailed, loginOk } from './auth.js';
 import { fail, str, wa, nowIso } from './util.js';
 import { open } from './crypto-box.js';
@@ -49,7 +49,7 @@ async function clientAffiliate(username, password) {
 function pub() {
   const s = appSettings();
   return {
-    supportWhatsapp: s.support_whatsapp || '', createUrl: emailLinks().checkout,
+    supportWhatsapp: siteWhatsapp(), createUrl: emailLinks().checkout,
     siteUrl: s.app_site_url || s.site_url || '',
     marketing: Array.isArray(s.marketing_assets) ? s.marketing_assets : [],
   };

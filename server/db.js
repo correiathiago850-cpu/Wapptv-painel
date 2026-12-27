@@ -354,6 +354,16 @@ export const DEFAULT_SETTINGS = {
   // { type:'image'|'video'|'text', title, url } (para 'text', o conteúdo vai em `url`).
   marketing_assets: [],
 };
+// WhatsApp de ajuda mostrado no SITE. Se o painel estiver sem número, ou com um
+// número de mentira (zeros), usa o mesmo WhatsApp que já aparece na página inicial:
+// quem pediu ajuda (inclusive quem já pagou) nunca cai em um número que não existe.
+const SITE_WHATSAPP = '+5584981181070';
+export function siteWhatsapp() {
+  const saved = String(appSettings().support_whatsapp || '');
+  const d = saved.replace(/\D/g, '');
+  return d.length >= 10 && !/^(\d)\1+$/.test(d) ? saved : SITE_WHATSAPP;
+}
+
 export const appSettings = () => ({ ...DEFAULT_SETTINGS, ...(getSetting('app', {}) || {}) });
 
 // Só o que o APP do cliente precisa ler. NÃO leva nenhum segredo (sem API Key).

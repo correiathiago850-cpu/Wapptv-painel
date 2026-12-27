@@ -175,12 +175,29 @@ async function renderSuccess(d) {
       c.username ? el('p', { class: 'trust', style: 'justify-content:center;font-size:.82rem;color:#9fb0cc' }, 'No portal, entre com o usuário e a senha acima.') : null,
       el('p', { class: 'trust', style: 'justify-content:center;font-size:.8rem;color:#9fb0cc' }, '📌 Esta tela fica salva aqui — pode recarregar sem perder seus dados. Ela some quando você fechar a aba.'),
       el('a', { class: 'btn btn-green btn-block', href: '/area-cliente/', target: '_blank', rel: 'noopener', style: 'margin-top:4px' }, 'Abrir portal do cliente'),
-      stores, storeMsg)));
+      stores, storeMsg,
+      d.type === 'trial' ? helpButton('Precisa de ajuda para instalar ou entrar?', 'Chamar no WhatsApp',
+        `Olá! Acabei de liberar o teste grátis da Wapp TV${c.username ? ` (usuário ${c.username})` : ''} e preciso de ajuda para começar a assistir.`) : null)));
 }
 
 // Configurações públicas (nº de suporte, etc.), buscadas uma vez e guardadas.
 let _pub = null;
 async function getPublic() { if (_pub) return _pub; try { _pub = await fetch('/api/portal/public').then((x) => x.json()); } catch { _pub = {}; } return _pub; }
+
+// Botão de ajuda no WhatsApp, com a mensagem já escrita. Só aparece se houver número.
+const IC_WA = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.6.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.3a.5.5 0 0 0 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 2.9 2.9 0 0 0-.9 2.2 5 5 0 0 0 1.1 2.7 11.6 11.6 0 0 0 4.5 4c1.7.7 2.3.7 3.1.6a2.7 2.7 0 0 0 1.8-1.3 2.2 2.2 0 0 0 .1-1.2c0-.1-.2-.2-.5-.3z"/></svg>';
+function helpButton(title, label, text) {
+  const box = el('div', { class: 'wa-help', style: 'display:none' });
+  getPublic().then((pub) => {
+    const digits = String(pub.supportWhatsapp || '').replace(/\D/g, '');
+    if (digits.length < 10) return;
+    box.append(
+      el('p', {}, title),
+      el('a', { class: 'btn btn-block wa-btn', href: `https://wa.me/${digits}?text=${encodeURIComponent(text)}`, target: '_blank', rel: 'noopener' }, el('span', { html: IC_WA, style: 'display:inline-flex' }), label));
+    box.style.display = '';
+  });
+  return box;
+}
 
 // Pagou, mas o acesso NÃO foi gerado (ex.: fornecedor sem créditos). Mostra uma
 // mensagem tranquilizadora + botão de WhatsApp pro suporte liberar manualmente.
@@ -403,7 +420,8 @@ function renderFreeTrial(plan) {
       el('div', { class: 'field' }, el('label', {}, 'E-mail'), email),
       el('div', { class: 'field' }, el('label', {}, 'WhatsApp com DDD'), phone),
       err, btn,
-      el('p', { class: 'trust', style: 'font-size:.78rem;color:#9fb0cc;margin-top:10px;justify-content:center' }, 'Limite de 1 teste grátis por dispositivo.'))));
+      el('p', { class: 'trust', style: 'font-size:.78rem;color:#9fb0cc;margin-top:10px;justify-content:center' }, 'Limite de 1 teste grátis por dispositivo.'),
+      helpButton('Ficou com alguma dúvida?', 'Pedir ajuda no WhatsApp', 'Olá! Quero fazer o teste grátis da Wapp TV e preciso de ajuda.'))));
 }
 
 function renderCheckout(plan) {
