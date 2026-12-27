@@ -1,7 +1,9 @@
 // Entra com o link do e-mail e segue para a página certa. Se o link venceu, a página
 // de destino pede usuário e senha normalmente.
 const q = new URLSearchParams(location.search);
-const go = { tv: '/area-cliente/#/aplicativos', ativar: '/checkout/?ativar=1' }[q.get('v')] || '/area-cliente/#/';
+// Pagamento: cupom, plano, indicação e marca do e-mail seguem para o checkout.
+const extra = ['cupom', 'plan', 'ref', 'em'].filter((k) => q.get(k)).map((k) => `&${k}=${encodeURIComponent(q.get(k))}`).join('');
+const go = { tv: '/area-cliente/#/aplicativos', ativar: `/checkout/?ativar=1${extra}` }[q.get('v')] || '/area-cliente/#/';
 const t = q.get('t');
 history.replaceState(null, '', '/entrar/'); // não deixa o link no histórico
 try {

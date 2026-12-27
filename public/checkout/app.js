@@ -158,6 +158,7 @@ async function showAccessBar(on) {
   if (!accessBar.dataset.on) return; // já saiu da tela dos planos
   const d = getAccess();
   if (me.logged) {
+    removeTestToast(); // já tem acesso: não convida para outro teste
     accessBar.replaceChildren(el('span', {}, me.isTrial ? 'Você vai assinar com o acesso ' : 'Você vai renovar o acesso ', el('b', {}, me.username), me.isTrial ? '. O usuário e a senha continuam os mesmos.' : '.'),
       el('button', { class: 'btn', onclick: async () => {
         try { await fetch('/api/portal/auth/logout', { method: 'POST', headers: { 'x-requested-with': 'fetch', 'content-type': 'application/json' }, body: '{}' }); } catch { /* ignora */ }
@@ -169,9 +170,9 @@ async function showAccessBar(on) {
 }
 // Preenche o que já sabemos de quem está logado (sem apagar o que a pessoa digitou).
 async function prefill(name, email, phone) {
-  const w = me.logged ? me : await whoAmI();
+  const w = await (me.logged ? me : whoAmI()); // sempre depois de a tela estar montada
   if (!w.logged) return;
-  if (!name.value) name.value = w.name; if (!email.value) email.value = w.email;
+  if (!name.value) name.value = w.name; if (!email.value && w.email) { email.value = w.email; email.dispatchEvent(new Event('change')); } // aplica o cupom do e-mail
   if (!phone.value && w.phone) { phone.value = w.phone.replace(/^\+?55(?=\d{10,11}$)/, ''); phone.dispatchEvent(new Event('input')); }
 }
 
@@ -414,7 +415,7 @@ function renderPlans(plans) {
 
   // Notificação no rodapé, no estilo da faixa de teste (desliza ao abrir).
   removeTestToast();
-  if (tests.length && getAccess()?.type !== 'trial') { // quem já fez o teste não vê o convite
+  if (tests.length && getAccess()?.type !== 'trial' && !me.logged) { // quem já fez o teste não vê o convite
     const t = tests[0];
     const freeTest = t.isTest && (t.priceCents || 0) === 0;
     const toast = el('div', { class: 'test-toast' },

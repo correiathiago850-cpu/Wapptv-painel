@@ -786,7 +786,17 @@ function stageCoupon(stage) {
   if (!c || !c.active || (c.expires_at && Date.parse(`${c.expires_at}T23:59:59-03:00`) < Date.now())) return null;
   return c;
 }
-function trialHtml(stage, name, c, expiresAt, trialId, ref) {
+// Acesso criado neste teste (para o e-mail abrir o pagamento já com ele). Null = o acesso
+// não existe mais no fornecedor: o link vai ao checkout comum.
+function trialAccess(ft) {
+  if (!ft?.username) return null;
+  const l = one('SELECT id FROM lines_cache WHERE username=?', String(ft.username));
+  if (!l) return null;
+  let password = '';
+  try { password = JSON.parse(open(one('SELECT result FROM checkout_orders WHERE ref=?', ft.order_ref || '')?.result) || '{}').password || ''; } catch { /* vai sem a marca da senha */ }
+  return { lineId: l.id, username: ft.username, password, days: 15 };
+}
+function trialHtml(stage, name, c, expiresAt, trialId, ref, access) {
   const v = {
     name, cupom: c ? c.code : '',
     desconto: !c ? '' : c.type === 'percent' ? `${c.value}%` : `R$ ${(c.value / 100).toFixed(2).replace('.', ',')}`,
@@ -802,9 +812,16 @@ function trialHtml(stage, name, c, expiresAt, trialId, ref) {
       : String(c.scope).startsWith('plan:') ? { id: c.scope.slice(5) } : null;
     if (plan) url.searchParams.set('plan', plan.id);
   }
+  // Já logado no acesso do teste: cupom, plano, indicação e marca do e-mail seguem junto.
+  let ctaUrl = url.href;
+  if (access) {
+    const u = new URL(loginUrl(url.origin, 'ativar', access));
+    url.searchParams.forEach((val, k) => u.searchParams.set(k, val));
+    ctaUrl = u.href;
+  }
   const html = renderTemplate({
     title: subject, message: fillTrial(stage.message, v), creds: null,
-    ctaLabel: c && c.scope ? `Usar meu cupom de ${v.desconto}` : 'Assinar agora', ctaUrl: url.href,
+    ctaLabel: c && c.scope ? `Usar meu cupom de ${v.desconto}` : 'Assinar agora', ctaUrl,
     footerNote: c ? `Seu código de desconto: ${c.code}${v.validade ? ` · válido até ${v.validade}` : ''}` : '',
   });
   return { subject, html };
@@ -836,7 +853,7 @@ async function sendTrialStage(stage, ft, cfg, emCfg) {
   const c = stageCoupon(stage);
   // Prazo por cliente: começa a contar no envio deste e-mail.
   const expiresAt = c && c.valid_days > 0 ? grantCoupon(c, ft.email) : null;
-  const { subject, html } = trialHtml(stage, name, c, expiresAt, ft.id, ft.ref_code);
+  const { subject, html } = trialHtml(stage, name, c, expiresAt, ft.id, ft.ref_code, trialAccess(ft));
   return sendEmail(ft.email, subject, html, emCfg.senderRenewal, { promo: true });
 }
 
