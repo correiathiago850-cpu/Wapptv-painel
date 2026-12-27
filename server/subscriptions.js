@@ -145,7 +145,7 @@ export async function processCharge(ap) {
     const renewed = Boolean(one("SELECT 1 AS x FROM payments WHERE line_id=? AND status='valid' AND created_at>?", sub.line_id, since));
     if (line && fails <= 4 && (!renewed || first) && !['paused', 'cancelled'].includes(sub.status)) {
       run('UPDATE subscriptions SET fallback_sent_at=? WHERE id=?', nowIso(), sub.id);
-      sendCardFallbackPix(line, { email: sub.payer_email, charge: ap.id, n: fails, last: over, masked: sub.card_masked }).catch((e) => log('e-mail de cartão recusado falhou:', e.message));
+      sendCardFallbackPix(line, { email: sub.payer_email, charge: ap.id, n: fails, masked: sub.card_masked }).catch((e) => log('e-mail de cartão recusado falhou:', e.message));
     }
   }
 }

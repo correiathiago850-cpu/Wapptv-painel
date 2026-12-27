@@ -581,12 +581,12 @@ export async function sendActionEmail(stageKey, line, extra = {}) {
   } catch (e) { log('sendActionEmail erro:', stageKey, e.message); return { ok: false, reason: e.message }; }
 }
 
-// Cartão recusado: um e-mail por tentativa do MP (até 4), dizendo o que acontece em seguida.
-function cardRefusedMail({ name, username, validade, url, n = 1, last = false, masked = '' }) {
-  const end = last || n >= 4; const subject = n === 1 ? 'Seu cartão foi recusado: veja como renovar' : end ? 'Última tentativa: seu cartão foi recusado' : 'Seu cartão foi recusado de novo';
+// Cartão recusado (um e-mail por recusa, até 4). Não fala em novas tentativas: quem abre quer pagar já.
+function cardRefusedMail({ name, username, validade, url, n = 1, masked = '' }) {
+  const subject = n === 1 ? 'Seu cartão foi recusado: veja como renovar' : 'Renove agora e continue assistindo';
   return { subject, html: renderTemplate({
     title: 'Não conseguimos renovar no seu cartão',
-    message: `Oi ${name}! Tentamos renovar sua assinatura no cartão${masked ? ` ${masked}` : ''}, mas o banco recusou.\nÀs vezes é só um bloqueio de segurança. Se você já liberou no app do banco, tente de novo com o mesmo cartão. Também dá para usar outro cartão ou o Pix.\n${end ? 'Esta foi a última tentativa automática. Pague agora para continuar assistindo.' : 'Vamos tentar de novo nos próximos dias, mas você não precisa esperar: pague agora e seu acesso renova na hora.'}`,
+    message: `Oi ${name}! Tentamos renovar sua assinatura no cartão${masked ? ` ${masked}` : ''}, mas o banco recusou.\nÀs vezes é só um bloqueio de segurança. Se você já liberou no app do banco, tente de novo com o mesmo cartão. Também dá para usar outro cartão ou o Pix.\nPague agora e seu acesso renova na hora.`,
     summary: { username, plano: '', vencimento: validade },
     extra: payButtons(url, 'card', { card: 'Pagar no cartão agora' }),
   }) };
@@ -599,7 +599,7 @@ export async function sendCardFallbackPix(line, extra = {}) {
     const ref = `card_fallback:${extra.charge || line.expDate || ''}:${extra.n || 1}`;
     if (alreadySent(line.id, 'card_fallback', ref)) return { ok: false, skipped: true };
     const offer = createOffer(line.id, 'card_fallback');
-    const m = cardRefusedMail({ name: prof.name || line.username, username: line.username, validade: fmtDate(line.expDate), url: renewUrl(offer.token), n: extra.n, last: extra.last, masked: extra.masked });
+    const m = cardRefusedMail({ name: prof.name || line.username, username: line.username, validade: fmtDate(line.expDate), url: renewUrl(offer.token), n: extra.n, masked: extra.masked });
     const r = await sendEmail(email, m.subject, m.html, emailConfig().senderRenewal);
     if (r.ok) markSent(line.id, 'card_fallback', ref, r.id); else dropOffer(offer.token);
     return r;
