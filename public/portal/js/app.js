@@ -340,53 +340,62 @@ async function pageContent() {
 
 // Aplicativos (do fornecedor) que o cliente pode ativar + tutoriais por TV.
 async function pageApps() {
-  // Apps que só pedem login (sem MAC/device): ativa na hora, mostrando usuário e senha.
-  const isLoginOnly = (app) => /max\s*player/i.test(`${app.name} ${app.code}`);
+  // Pede a ativação ao fornecedor e espera o RESULTADO: só diz "ativado" quando foi mesmo.
+  const run = async (app, body, { form, retry }) => {
+    const m = modal(`Ativar ${app.name}`, h('div', { class: 'form-grid' }, h('p', {}, 'Ativando… isso pode levar até 1 minuto.'), h('div', { class: 'spin-row' }, spinner())));
+    let open = true; const bodyBox = m.box.querySelector('.modal-body');
+    const close = m.close; m.close = () => { open = false; close(); };
+    const show = (...kids) => bodyBox.replaceChildren(h('div', { class: 'form-grid' }, ...kids.filter(Boolean)));
+    const failed = (text) => show(h('div', { class: 'error-box' }, text),
+      h('div', { class: 'btn-row' }, h('button', { class: 'btn btn-primary', onclick: () => { m.close(); retry(); } }, 'Tentar de novo'),
+        waButton('Pedir ajuda no WhatsApp', `Tentei ativar o ${app.name} na minha TV e não funcionou. Pode me ajudar?`)));
+    let r;
+    try { r = await post('/me/apps', { nameApp: app.code, ...body }); } catch (ex) { failed(ex.message); return; }
+    for (let n = 0; r.status === 'pending' && n < 25 && open && m.box.isConnected; n++) {
+      await new Promise((ok) => setTimeout(ok, n < 5 ? 2000 : 4000));
+      try { r = { ...r, ...(await get(`/me/apps/${r.id}`)) }; } catch { /* tenta de novo */ }
+    }
+    loadMine();
+    if (!m.box.isConnected) return;
+    if (r.status === 'failed') { failed(app.loginOnly ? 'O aplicativo não aceitou a ativação agora.' : 'O aplicativo recusou a ativação. Confira o MAC e a Device key: precisam estar iguais aos da tela da TV.'); return; }
+    if (r.status !== 'success') { show(h('p', {}, 'O pedido foi enviado e ainda está sendo processado. Você pode fechar: o resultado aparece em "Minhas ativações".')); return; }
+    if (!app.loginOnly) { show(h('p', {}, h('strong', {}, `${app.name} ativado! 🎉`)), h('p', {}, 'Na TV, feche o aplicativo e abra de novo. Sua lista já vai estar lá.')); return; }
+    const cred = await get('/me/credentials').catch(() => ({ username: state.me?.account?.username || '', password: '' }));
+    const row = (label, val) => h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)' }, h('span', { class: 'muted' }, label), h('strong', { style: 'font-size:1.05rem' }, val || '—'));
+    show(h('p', {}, h('strong', {}, `${app.name} ativado! 🎉`)), h('p', {}, 'Abra o aplicativo e entre com seu usuário e senha:'),
+      h('div', { style: 'background:rgba(34,197,94,.08);border:1px solid var(--line);border-radius:12px;padding:4px 14px' }, row('Usuário', cred.username), row('Senha', cred.password)),
+      cred.password ? h('button', { class: 'btn btn-sm', onclick: () => copyText(`Usuário: ${cred.username}\nSenha: ${cred.password}`) }, icon('copy', 16), 'Copiar dados') : null);
+  };
 
-  // Ativação real: envia o pedido ao fornecedor (POST /me/apps).
-  const activate = (app) => {
-    const appField = h('input', { class: 'input', value: app.name, readonly: true });
-    const mac = h('input', { class: 'input', placeholder: 'Ex.: 00:1A:2B:3C:4D:5E', autocomplete: 'off' });
-    const device = h('input', { class: 'input', placeholder: 'Device key / código do dispositivo', autocomplete: 'off' });
-    const pl = h('input', { class: 'input', value: 'Wapp TV', autocomplete: 'off' });
-    const err = h('div', { class: 'hidden' });
-    const btn = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Solicitar ativação');
+  const askDevice = (app, prev = {}) => {
+    const mac = h('input', { class: 'input', placeholder: 'Ex.: 00:1A:2B:3C:4D:5E', autocomplete: 'off', value: prev.mac || '' });
+    const device = h('input', { class: 'input', placeholder: 'Device key / código do dispositivo', autocomplete: 'off', value: prev.deviceKey || '' });
+    const pl = h('input', { class: 'input', value: prev.namePlaylist || 'Wapp TV', autocomplete: 'off' });
     const form = h('form', { class: 'form-grid' },
-      h('div', { class: 'field' }, h('label', {}, 'Aplicativo'), appField),
-      h('div', { class: 'field' }, h('label', {}, 'MAC do aparelho'), mac, h('span', { class: 'hint' }, 'Nas configurações do aplicativo você encontra o Mac e o device.')),
-      h('div', { class: 'field' }, h('label', {}, 'Device key'), device, h('span', { class: 'hint' }, 'Nas configurações do aplicativo você encontra o Mac e o device.')),
+      h('div', { class: 'field' }, h('label', {}, 'MAC do aparelho'), mac, h('span', { class: 'hint' }, 'Abra o aplicativo na TV: o MAC e a Device key aparecem na tela ou nas configurações.')),
+      h('div', { class: 'field' }, h('label', {}, 'Device key'), device, h('span', { class: 'hint' }, 'Se o aplicativo não mostrar, deixe em branco.')),
       h('div', { class: 'field' }, h('label', {}, 'Nome da lista'), pl),
-      h('p', { class: 'note-box' }, 'Para ativar este aplicativo, esteja com a aba Playlist do seu aplicativo aberta até a ativação.'),
-      err, btn);
+      h('p', { class: 'note-box' }, 'Deixe o aplicativo aberto na TV até terminar.'),
+      h('button', { class: 'btn btn-primary', type: 'submit' }, 'Ativar'));
     const m = modal(`Ativar ${app.name}`, form);
-    form.addEventListener('submit', async (e) => {
+    form.addEventListener('submit', (e) => {
       e.preventDefault();
-      btn.disabled = true; err.className = 'hidden';
-      try {
-        await post('/me/apps', { nameApp: app.code, mac: mac.value.trim(), deviceKey: device.value.trim() || undefined, namePlaylist: pl.value.trim() });
-        m.close();
-        toast('Pedido de ativação enviado! Acompanhe na sua TV em alguns instantes.');
-      } catch (ex) { err.className = 'error-box'; err.textContent = ex.message; btn.disabled = false; }
+      if (!mac.value.trim()) { toast('Informe o MAC que aparece na TV.', 'err'); mac.focus(); return; }
+      const body = { mac: mac.value.trim(), deviceKey: device.value.trim() || undefined, namePlaylist: pl.value.trim() };
+      m.close(); run(app, body, { retry: () => askDevice(app, body) });
     });
   };
+  const onActivate = (app) => (app.loginOnly ? run(app, {}, { retry: () => onActivate(app) }) : askDevice(app));
 
-  // Max Player (e similares): não pede MAC/device — ativa com o login padrão.
-  const activateLoginOnly = async (app) => {
-    let cred = { username: state.me?.account?.username || '', password: '' };
-    try { cred = await get('/me/credentials'); } catch { /* usa o usuário que já temos */ }
-    const credRow = (label, val) => h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)' }, h('span', { class: 'muted' }, label), h('strong', { style: 'font-size:1.05rem' }, val || '—'));
-    const credBox = h('div', { style: 'background:rgba(34,197,94,.08);border:1px solid var(--line);border-radius:12px;padding:4px 14px' },
-      credRow('Usuário', cred.username), credRow('Senha', cred.password));
-    modal(`${app.name} ativado 🎉`, h('div', { class: 'form-grid' },
-      h('p', {}, `Seu acesso foi ativado para o aplicativo ${app.name}. Acesse com seu usuário e senha padrão:`),
-      credBox,
-      (cred.password
-        ? h('button', { class: 'btn btn-sm', onclick: () => copyText(`Usuário: ${cred.username}\nSenha: ${cred.password}`) }, icon('copy', 16), 'Copiar dados')
-        : null),
-      h('p', { class: 'muted', style: 'font-size:.85rem' }, 'Qualquer dúvida, contatar o suporte.')));
+  // Pedidos já feitos, com o resultado.
+  const mineBox = h('div', {});
+  const loadMine = async () => {
+    let items = []; try { items = (await get('/me/apps')).items || []; } catch { /* sem lista */ }
+    const ST = { success: ['Ativado', 'active'], failed: ['Não ativou', 'expired'], pending: ['Processando', 'expiring'] };
+    mineBox.replaceChildren(...(items.length ? [h('h3', { style: 'margin:0 0 6px' }, 'Minhas ativações'), h('div', { class: 'rows' }, items.map((a) => h('div', { class: 'row' },
+      h('div', { class: 'who' }, h('strong', {}, apps.find((x) => x.code === a.app)?.name || a.app), h('span', { class: 'num' }, [a.mac, fmtDateTime(a.at)].filter(Boolean).join(' · '))),
+      h('span', { class: `pill ${ST[a.status][1]}` }, ST[a.status][0]))))] : []));
   };
-
-  const onActivate = (app) => (isLoginOnly(app) ? activateLoginOnly(app) : activate(app));
 
   let apps = [];
   try { apps = (await get('/apps-list')).items || []; } catch { apps = []; }
@@ -413,6 +422,8 @@ async function pageApps() {
     }))
     : empty('A lista de aplicativos não pôde ser carregada agora. Tente de novo em instantes ou fale com o suporte.');
 
+  loadMine();
+
   // Aplicativos recomendados (editados pelo lojista). Cada item abre/fecha.
   let recommended = [];
   try { recommended = (await get('/portal-apps')).items || []; } catch { recommended = []; }
@@ -434,7 +445,7 @@ async function pageApps() {
     h('section', { class: 'panel panel-pad form-grid' },
       h('h2', {}, 'Ative nos seus aparelhos'),
       h('p', { class: 'muted' }, 'Escolha o aplicativo da sua TV e solicite a ativação. Toque na seta (›) de cada app para ver em quais TVs ele funciona.'),
-      appsGrid),
+      appsGrid, mineBox),
     h('section', { class: 'panel panel-pad form-grid' },
       h('h2', {}, 'Aplicativos recomendados'),
       h('p', { class: 'muted' }, 'Toque em cada aplicativo para ver a explicação e as TVs que funcionam.'),

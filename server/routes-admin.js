@@ -2,6 +2,7 @@
 // listado no prompt. Nada aqui simula resposta da API.
 import { createHash } from 'node:crypto';
 import * as CAT from './catalog.js';
+import { getActivations, activationItem, requestActivation, refreshPending, loginOnly } from './apps.js';
 import { api, apiConfig, apiConfigured, listFrom, resetAuth } from './supplier.js';
 import {
   syncLines, cachedLines, cachedLine, cachedLineByUsername, patchCachedLine, removeCachedLine, absorbLine, normalizeLine, lastSyncAt, fetchLineWithPassword,
@@ -964,32 +965,30 @@ export const adminRoutes = {
   'GET /customers/:id/apps': async (ctx) => {
     const l = await lineOr404(ctx.params.id);
     const r = await getActivations(l.id);
-    const items = listFrom(r.data).map((a) => ({
-      id: a.id ?? a.activation_id, app_name: a.app_name ?? a.nameApp ?? a.app ?? '—', mac: a.mac ?? a.device ?? '—',
-      status: String(a.status ?? 'pending').toLowerCase(), error_message: a.error_message ?? a.error ?? null, created_at: a.created_at ?? null,
-    }));
+    const items = listFrom(r.data).map(activationItem);
     for (const a of items) run('UPDATE app_activations SET status = ?, error_message = ?, updated_at = ? WHERE activation_id = ?', a.status, a.error_message, nowIso(), String(a.id));
     return { items };
   },
   'POST /customers/:id/apps': async (ctx) => {
     const l = await lineOr404(ctx.params.id);
     const b = ctx.body;
+    const nameApp = str(b.nameApp, 60, 'Aplicativo') || fail(400, 'Informe o código do aplicativo.');
     const body = {
-      id_user: l.id, // ver ANALISE.md: confirmar o nome do campo que identifica a linha
-      nameApp: str(b.nameApp, 60, 'Aplicativo') || fail(400, 'Informe o código do aplicativo.'),
-      mac: str(b.mac, 64, 'MAC') || fail(400, 'Informe o MAC ou código do dispositivo.'),
-      namePlaylist: str(b.namePlaylist, 30, 'Nome da playlist') || fail(400, 'Informe o nome da playlist.'),
+      nameApp,
+      mac: str(b.mac, 64, 'MAC') || (loginOnly(nameApp) ? '' : fail(400, 'Informe o MAC ou código do dispositivo.')),
+      namePlaylist: str(b.namePlaylist, 30, 'Nome da playlist') || 'Wapp TV',
       ...(b.deviceKey ? { deviceKey: str(b.deviceKey, 64, 'Chave do dispositivo') } : {}),
     };
     return once(`apps.${l.id}`, body, async () => {
-      const r = await call(ctx, { action: 'customer.app_activate', line: l, method: 'POST', path: '/lines/active/app/xstream', body, detail: body.nameApp });
-      const activationId = r.data?.activation_id ?? r.data?.id ?? r.data?.data?.id ?? null;
-      run('INSERT INTO app_activations(line_id, activation_id, app_name, mac, playlist_name, status, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?)',
-        l.id, activationId === null ? null : String(activationId), body.nameApp, body.mac, body.namePlaylist, 'pending', nowIso(), nowIso());
-      pollActivation(ctx, l, activationId);
+      const row = await requestActivation(l, body, (x) => call(ctx, { action: 'customer.app_activate', line: l, method: 'POST', path: '/lines/active/app/xstream', body: x, detail: nameApp }));
       // Receber a resposta NÃO confirma a ativação: o status final vem da consulta.
-      return { activation: { status: 'pending', activation_id: activationId, message: 'Ativação enviada. O resultado aparece em "Consultar ativações".' } };
+      return { activation: { status: row.status, activation_id: row.activation_id, message: 'Ativação enviada. O resultado aparece em "Consultar ativações".' } };
     });
+  },
+  // Últimas ativações pedidas pelos clientes e pelo painel, com o resultado de cada uma.
+  'GET /app-activations': async () => {
+    await refreshPending();
+    return { items: all('SELECT * FROM app_activations ORDER BY id DESC LIMIT 60').map((a) => ({ id: a.id, lineId: a.line_id, username: cachedLine(a.line_id)?.username || `#${a.line_id}`, app: a.app_name, mac: a.mac, status: a.status, error: a.error_message, at: a.created_at })) };
   },
 
   // ---------- Testes ----------
@@ -1550,19 +1549,6 @@ function payoutView(p) {
   };
 }
 
-// A documentação diverge entre /app-activations/{id} e /lines/app-activations/{id}.
-// Tenta o primeiro; se der 404, usa o segundo, e lembra qual funcionou.
-let activationsPath = null;
-async function getActivations(id) {
-  const paths = activationsPath ? [activationsPath] : [`/lines/app-activations/${id}`, `/app-activations/${id}`];
-  let lastErr;
-  for (const p of paths) {
-    try { const r = await api('GET', p); activationsPath = p.replace(String(id), '{id}'); return r; }
-    catch (e) { lastErr = e; if (e.status !== 404 && e.extra?.apiStatus !== 404) throw e; }
-  }
-  throw lastErr;
-}
-
 function migrationItems(items) {
   if (!Array.isArray(items) || !items.length) fail(400, 'Envie a lista de itens do lote.');
   if (items.length > 50) fail(400, 'Limite de 50 itens por lote (documentação).');
@@ -1570,24 +1556,3 @@ function migrationItems(items) {
   return items;
 }
 
-// Acompanha a ativação até o status final (sucesso ou falha), com intervalo crescente.
-function pollActivation(ctx, l, activationId) {
-  let n = 0;
-  const tick = async () => {
-    n++;
-    try {
-      const r = await getActivations(l.id);
-      const list = listFrom(r.data);
-      const a = activationId !== null ? list.find((x) => String(x.id ?? x.activation_id) === String(activationId)) : list[0];
-      const st = String(a?.status ?? '').toLowerCase();
-      if (['success', 'failed', 'error', 'done', 'completed'].includes(st)) {
-        run('UPDATE app_activations SET status = ?, error_message = ?, updated_at = ? WHERE line_id = ? AND (activation_id = ? OR ? IS NULL)',
-          st, a.error_message ?? a.error ?? null, nowIso(), l.id, activationId === null ? null : String(activationId), activationId);
-        audit({ actorType: 'system', actorName: 'ativação', action: `customer.app_${st === 'failed' || st === 'error' ? 'failed' : 'success'}`, line: l, endpoint: 'GET /lines/app-activations/{id_user}', ok: !['failed', 'error'].includes(st), detail: a.error_message ?? null });
-        return;
-      }
-    } catch (e) { log('Consulta de ativação falhou:', e.message); }
-    if (n < 12) setTimeout(tick, Math.min(60_000, 5_000 * 2 ** (n - 1))).unref();
-  };
-  setTimeout(tick, 5_000).unref();
-}

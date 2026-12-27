@@ -6,6 +6,7 @@
 // A senha nunca é gravada em texto: o link pronto do cliente fica criptografado na sessão.
 import * as CAT from './catalog.js';
 import { api, listFrom } from './supplier.js';
+import { requestActivation, checkActivation, refreshPending, outcome, loginOnly } from './apps.js';
 import { syncLines, cachedLineByUsername, cachedLine, fetchLineWithPassword } from './lines.js';
 import { one, all, run, audit, appSettings, siteWhatsapp } from './db.js';
 import { createSession, destroySession, destroySessionsOf, sessionCookie, loginAllowed, loginFailed, loginOk, safeEqual } from './auth.js';
@@ -812,10 +813,11 @@ export const portalRoutes = {
   // Usuário e senha do próprio cliente (para apps que só pedem login, como o Max Player).
   // A senha vem do link guardado criptografado na sessão (ctx.session.extra); nada é exposto
   // além dos dados do próprio cliente logado.
-  'GET /me/credentials': (ctx) => {
+  'GET /me/credentials': async (ctx) => {
     const l = me(ctx);
     let password = '';
     try { const raw = ctx.session.extra ? open(ctx.session.extra) : null; if (raw) { const u = new URL(raw); password = u.searchParams.get('password') || ''; } } catch { /* sem senha salva */ }
+    if (!password) password = (await fetchLineWithPassword(l.username).catch(() => null))?.password || '';
     return { username: l.username, password };
   },
 
@@ -837,7 +839,7 @@ export const portalRoutes = {
       const tvs = appSettings().app_tvs || {};
       const tutorials = appSettings().app_tutorials || {};
       const items = raw
-        .map((a) => { const code = String(a.code ?? a.nameApp ?? a.id ?? ''); return { code, name: String(a.name ?? a.title ?? a.code ?? a.id ?? ''), logo: logos[code] || '', tvs: tvs[code] || '', tutorial: tutorials[code] || '' }; })
+        .map((a) => { const code = String(a.code ?? a.nameApp ?? a.id ?? ''); return { code, name: String(a.name ?? a.title ?? a.code ?? a.id ?? ''), logo: logos[code] || '', tvs: tvs[code] || '', tutorial: tutorials[code] || '', loginOnly: loginOnly(code) || loginOnly(a.name ?? a.title) }; })
         .filter((a) => a.code && a.name);
       return { items };
     } catch (e) { return { items: [], error: e.message }; }
@@ -848,25 +850,35 @@ export const portalRoutes = {
     const b = ctx.body || {};
     const key = `cliapp:${l.id}`;
     if (!loginAllowed(key)) fail(429, 'Muitas solicitações. Aguarde alguns minutos e tente de novo.');
-    const body = {
-      id_user: l.id,
-      nameApp: str(b.nameApp, 60, 'Aplicativo') || fail(400, 'Escolha o aplicativo.'),
-      mac: str(b.mac, 64, 'MAC') || fail(400, 'Informe o MAC ou código do aparelho.'),
-      namePlaylist: str(b.namePlaylist, 30, 'Nome da lista') || 'Wapp TV',
-      ...(b.deviceKey ? { deviceKey: str(b.deviceKey, 64, 'Chave do dispositivo') } : {}),
-    };
+    const nameApp = str(b.nameApp, 60, 'Aplicativo') || fail(400, 'Escolha o aplicativo.');
+    const noMac = loginOnly(nameApp) || loginOnly(_appsListCache.raw.find((a) => String(a.code ?? a.nameApp ?? a.id ?? '') === nameApp)?.name);
+    // MAC digitado sem os dois-pontos (001A2B3C4D5E): coloca no formato que os aplicativos usam.
+    let mac = (str(b.mac, 64, 'MAC') || '').replace(/\s+/g, '');
+    if (/^[0-9a-f]{12}$/i.test(mac)) mac = mac.match(/../g).join(':'); else if (/^([0-9a-f]{2}-){5}[0-9a-f]{2}$/i.test(mac)) mac = mac.replace(/-/g, ':');
+    if (!mac && !noMac) fail(400, 'Informe o MAC ou código do aparelho.');
     try {
-      const r = await api('POST', '/lines/active/app/xstream', { body });
-      const activationId = r.data?.activation_id ?? r.data?.id ?? r.data?.data?.id ?? null;
-      run('INSERT INTO app_activations(line_id, activation_id, app_name, mac, playlist_name, status, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?)',
-        l.id, activationId === null ? null : String(activationId), body.nameApp, body.mac, body.namePlaylist, 'pending', nowIso(), nowIso());
-      audit({ actorType: 'customer', actorId: l.id, actorName: l.username, action: 'portal.app_activate', line: l, ok: true, detail: body.nameApp, ip: ctx.ip });
+      const row = await requestActivation(l, { nameApp, mac: noMac ? '' : mac, namePlaylist: str(b.namePlaylist, 30, 'Nome da lista') || 'Wapp TV', deviceKey: b.deviceKey ? str(b.deviceKey, 64, 'Chave do dispositivo') : '' });
+      audit({ actorType: 'customer', actorId: l.id, actorName: l.username, action: 'portal.app_activate', line: l, ok: true, detail: nameApp, ip: ctx.ip });
       loginFailed(key); // consome 1 do limite por solicitação
-      return { ok: true };
+      return { ok: true, id: row.id, status: outcome(row.status) };
     } catch (e) {
-      audit({ actorType: 'customer', actorId: l.id, actorName: l.username, action: 'portal.app_activate', line: l, ok: false, detail: e.message, ip: ctx.ip });
-      fail(e.status || 502, e.message || 'Não foi possível solicitar a ativação agora.');
+      audit({ actorType: 'customer', actorId: l.id, actorName: l.username, action: 'portal.app_activate', line: l, ok: false, detail: `${nameApp}: ${e.message}`, ip: ctx.ip });
+      // Fica na lista do painel com o motivo real; o cliente vê uma mensagem simples.
+      run("INSERT INTO app_activations(line_id, app_name, mac, playlist_name, status, error_message, created_at, updated_at) VALUES(?,?,?,'','failed',?,?,?)", l.id, nameApp, mac, String(e.message).slice(0, 300), nowIso(), nowIso());
+      fail(502, !noMac && [400, 422].includes(e.status) ? 'O aplicativo não aceitou estes dados. Confira o MAC e a Device key e tente de novo.' : 'Não foi possível ativar agora. Tente de novo em instantes ou chame o suporte.');
     }
+  },
+  // Resultado de um pedido do próprio cliente.
+  'GET /me/apps/:id': async (ctx) => {
+    const l = me(ctx);
+    const row = one('SELECT * FROM app_activations WHERE id=? AND line_id=?', Number(ctx.params.id), l.id) || fail(404, 'Pedido não encontrado.');
+    const r = await checkActivation(row.id).catch(() => row);
+    return { status: outcome(r.status) };
+  },
+  'GET /me/apps': async (ctx) => {
+    const l = me(ctx);
+    await refreshPending(l.id);
+    return { items: all('SELECT * FROM app_activations WHERE line_id=? ORDER BY id DESC LIMIT 10', l.id).map((a) => ({ id: a.id, app: a.app_name, mac: a.mac === l.username ? '' : a.mac, status: outcome(a.status), at: a.created_at })) };
   },
 
   // Valida um código de indicação no checkout e calcula o desconto (público).

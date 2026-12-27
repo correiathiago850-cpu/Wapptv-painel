@@ -536,3 +536,8 @@ button.row { width: 100%; border: 0; border-top: 1px solid var(--line); backgrou
 .select-all input { width: 18px; height: 18px; accent-color: var(--accent); }
 
 .stack { display: grid; gap: 16px; }
+
+/* Nome do aplicativo inteiro, em até 2 linhas (era cortado no celular) */
+.app-card .app-info{min-width:0}
+.app-card .app-info strong{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.25}
+@media (max-width:480px){.app-card .app-chev-tx{display:none}}

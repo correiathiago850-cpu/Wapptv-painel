@@ -1,4 +1,4 @@
-import { h, icon, toast, empty } from '../ui.js';
+import { h, icon, toast, empty, fmtDateTime } from '../ui.js';
 import { get, put } from '../api.js';
 
 // Reduz a imagem escolhida para no máx. 140px e devolve um data URL (callback).
@@ -103,8 +103,22 @@ export async function renderPortalApps() {
     catch (e) { toast(e.message, 'err'); } finally { save.disabled = false; }
   } }, icon('check', 18), 'Salvar aplicativos');
 
+  // ----- Ativações pedidas (mostra o motivo quando não funciona) -----
+  const recent = h('div', { class: 'rows' }, h('p', { class: 'muted' }, 'Carregando…'));
+  const loadRecent = () => get('/app-activations').then((r) => {
+    const ST = { success: ['Ativado', 'active'], failed: ['Não ativou', 'expired'] };
+    recent.replaceChildren(...(r.items.length ? r.items.map((a) => { const st = ST[a.status] || ['Processando', 'expiring']; return h('a', { class: 'row', href: `#/clientes/${a.lineId}` },
+      h('div', { class: 'who', style: 'min-width:0' }, h('strong', {}, `${a.app} · ${a.username}`), h('span', { class: 'num', style: 'white-space:normal;overflow-wrap:anywhere' }, [a.mac, fmtDateTime(a.at), a.error].filter(Boolean).join(' · '))),
+      h('span', { class: `pill ${st[1]}` }, st[0])); }) : [empty('Nenhuma ativação pedida ainda.')]));
+  }).catch((e) => recent.replaceChildren(h('p', { class: 'muted' }, e.message)));
+  loadRecent();
+
   return h('div', {},
     h('div', { class: 'page-head' }, h('h1', {}, 'Apps do portal')),
+    h('section', { class: 'panel panel-pad form-grid', style: 'margin-bottom:16px' },
+      h('h2', {}, 'Ativações recentes'),
+      h('p', { class: 'muted' }, 'Pedidos dos clientes no portal e os feitos por você. Quando não funciona, o motivo dado pelo fornecedor aparece aqui.'),
+      recent, h('div', {}, h('button', { class: 'btn btn-sm', type: 'button', onclick: loadRecent }, icon('refresh', 16), 'Atualizar'))),
     h('section', { class: 'panel panel-pad form-grid' },
       h('h2', {}, 'Logos dos apps de ativação'),
       h('p', { class: 'muted' }, 'Estes são os aplicativos que o seu fornecedor oferece (os que aparecem para o cliente ativar). Envie a logo de cada um.'),

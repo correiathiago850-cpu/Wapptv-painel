@@ -213,7 +213,7 @@ export async function renderCustomer({ params, navigate }) {
     opts.length
       ? { name: 'nameApp', label: 'Aplicativo', type: 'select', required: true, placeholder: 'Escolha o aplicativo', options: opts }
       : { name: 'nameApp', label: 'Código do aplicativo', required: true, max: 60, hint: 'Campo "code" do aplicativo no fornecedor.' },
-    { name: 'mac', label: 'MAC ou código do dispositivo', required: true, max: 64, hint: 'Exatamente como aparece no aplicativo do cliente.' },
+    { name: 'mac', label: 'MAC ou código do dispositivo', max: 64, hint: 'Exatamente como aparece no aplicativo do cliente. No Max Player, deixe em branco.' },
     { name: 'namePlaylist', label: 'Nome da playlist', required: true, max: 30 },
     { name: 'deviceKey', label: 'Device key (se o app exigir)', max: 64 },
   ], {
