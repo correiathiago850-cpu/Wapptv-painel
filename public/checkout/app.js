@@ -131,30 +131,40 @@ function savePixPending(r) { try { sessionStorage.setItem(PIX_PENDING, JSON.stri
 function clearPixPending() { try { sessionStorage.removeItem(PIX_PENDING); } catch { /* ignora */ } }
 function getPixPending() { try { return JSON.parse(sessionStorage.getItem(PIX_PENDING) || 'null'); } catch { return null; } }
 
-// Guarda a TELA DE ACESSO. Usa sessionStorage: sobrevive a recarregar a página,
-// mas some quando o cliente FECHA a aba (como pedido).
+// Guarda a TELA DE ACESSO no aparelho por 24 horas: a pessoa pode fechar a aba, abrir o
+// e-mail ou trocar de aplicativo e, ao voltar, os dados continuam aqui.
 const ACCESS_DONE = 'wapptv_acesso_liberado';
-function saveAccess(d) { try { sessionStorage.setItem(ACCESS_DONE, JSON.stringify({ credentials: d.credentials || {}, type: d.type || '', ref: d.ref || '', at: Date.now() })); } catch { /* ignora */ } }
-function clearAccess() { try { sessionStorage.removeItem(ACCESS_DONE); } catch { /* ignora */ } }
-function getAccess() { try { return JSON.parse(sessionStorage.getItem(ACCESS_DONE) || 'null'); } catch { /* ignora */ } return null; }
-
-// Ícones das lojas (genéricos — não são os selos oficiais, por direito de marca).
-const IC_PLAY = '<svg width="20" height="20" viewBox="0 0 24 24" fill="#22c55e"><path d="M4 3l14 9-14 9z"/></svg>';
-const IC_APPLE = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="M8 11l4 4 4-4"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg>';
-
-// Botão de loja: abre o link se houver; se não, mostra "ainda não disponível".
-function storeBtn(sub, label, iconHtml, url) {
-  const inner = `<span style="display:flex;align-items:center;gap:9px;justify-content:center">${iconHtml}<span style="text-align:left;line-height:1.15"><small style="display:block;font-size:.62rem;opacity:.75;font-weight:500">${sub}</small><b style="font-size:.92rem">${label}</b></span></span>`;
-  const a = el('a', { class: 'btn', style: 'flex:1;min-width:0;background:var(--bg-2);border:1.5px solid var(--line);color:var(--ink);padding:10px', html: inner });
-  a.href = url; a.target = '_blank'; a.rel = 'noopener';
-  return a;
+const ACCESS_HOURS = 24;
+function saveAccess(d) { try { localStorage.setItem(ACCESS_DONE, JSON.stringify({ credentials: d.credentials || {}, type: d.type || '', ref: d.ref || '', at: d.at || Date.now() })); } catch { /* ignora */ } }
+function clearAccess() { try { localStorage.removeItem(ACCESS_DONE); } catch { /* ignora */ } }
+function getAccess() {
+  try {
+    const d = JSON.parse(localStorage.getItem(ACCESS_DONE) || 'null');
+    if (d && d.credentials?.username && Date.now() - d.at < ACCESS_HOURS * 36e5) return d;
+    if (d) clearAccess();
+  } catch { /* ignora */ }
+  return null;
+}
+// Faixa no topo dos planos para voltar aos dados de acesso.
+const accessBar = el('div', { class: 'access-bar', style: 'display:none' });
+function showAccessBar(on) {
+  const d = on ? getAccess() : null;
+  accessBar.style.display = d ? '' : 'none';
+  if (d) accessBar.replaceChildren(el('span', {}, d.type === 'trial' ? 'Você já tem um teste grátis.' : 'Seu acesso já foi liberado.'), el('button', { class: 'btn', onclick: () => renderSuccess(d) }, 'Ver meus dados'));
 }
 
-// Enquanto o app não está nas lojas: leva à aba "Apps & TV" do Portal do Cliente, com os
-// aplicativos e o passo a passo. Some sozinho quando os DOIS links das lojas estiverem no painel.
-function installHelp(c) {
+
+// Botão de loja: abre o link se houver; se não, mostra "ainda não disponível".
+// Selo oficial da loja. Sem link no painel, aparece só a imagem (sem destino).
+function storeBadge(file, alt, url) {
+  const img = el('img', { src: `/assets/${file}`, alt });
+  return url ? el('a', { href: url, target: '_blank', rel: 'noopener' }, img) : el('span', {}, img);
+}
+
+// Leva à aba "Apps & TV" do Portal do Cliente, já com o acesso recém-criado.
+function portalHelp(c, noStore) {
   const url = '/area-cliente/#/aplicativos';
-  const btn = el('a', { class: 'btn btn-green btn-block', href: url }, 'Ver como instalar');
+  const btn = el('a', { class: 'btn btn-green btn-block', href: url }, 'Abrir portal do cliente');
   btn.addEventListener('click', async (e) => {
     if (!c.username || !c.password) return;
     e.preventDefault();
@@ -167,13 +177,20 @@ function installHelp(c) {
         body: JSON.stringify({ username: c.username, password: c.password }), signal: AbortSignal.timeout?.(8000),
       });
     } catch { /* segue para o portal */ }
-    delete btn.dataset.busy; btn.textContent = 'Ver como instalar';
+    delete btn.dataset.busy; btn.textContent = 'Abrir portal do cliente';
     location.href = url;
   });
   return el('div', { class: 'install-help' },
-    el('b', {}, '📲 Falta só instalar o aplicativo'),
-    el('p', {}, 'No Portal do Cliente você encontra os aplicativos para celular e TV, com o passo a passo da instalação.'),
+    el('b', {}, '📺 Quer assistir na TV?'),
+    el('p', {}, noStore ? 'Acesse o Portal do Cliente para ativar na sua TV e ver como instalar no celular.' : 'Acesse o Portal do Cliente para ativar na sua TV.'),
     btn);
+}
+
+// Sai da tela de acesso para os planos (limpa o "?trial=1" para não reabrir o teste).
+function leaveAccess() {
+  history.replaceState(null, '', '/checkout/');
+  loadPlans();
+  window.scrollTo(0, 0);
 }
 
 // Tela de ACESSO LIBERADO (nível superior, para também restaurar ao recarregar).
@@ -187,11 +204,13 @@ async function renderSuccess(d) {
   const row = (label, val) => el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-top:1px dashed var(--line)' },
     el('span', { style: 'color:var(--muted);font-size:.85rem' }, label),
     el('b', { style: 'font-size:1.1rem;word-break:break-all;color:var(--ink)' }, val || '—'));
-  // Só mostra a loja que já tem link; sem as duas, entra a ajuda para instalar.
-  const links = [pub.playstoreUrl ? storeBtn('Baixar no', 'Google Play', IC_PLAY, pub.playstoreUrl) : null,
-    pub.appstoreUrl ? storeBtn('Baixar na', 'App Store', IC_APPLE, pub.appstoreUrl) : null].filter(Boolean);
-  const stores = links.length ? el('div', { style: 'display:flex;gap:10px;margin-top:10px' }, ...links) : null;
-  const help = links.length < 2 && d.type !== 'renew' ? installHelp(c) : null;
+  const missing = [!pub.playstoreUrl && 'Google Play', !pub.appstoreUrl && 'App Store'].filter(Boolean);
+  const isRenew = d.type === 'renew';
+  const stores = isRenew ? null : el('div', { class: 'stores' },
+    el('div', { class: 'stores-row' }, storeBadge('badge-google-play.png', 'Google Play', pub.playstoreUrl), storeBadge('badge-app-store.png', 'App Store', pub.appstoreUrl)),
+    missing.length ? el('p', {}, missing.length === 2 ? 'Em breve nas lojas' : `Em breve na ${missing[0]}`) : null);
+  showAccessBar(false);
+  removeTestToast();
   view.replaceChildren(el('div', { class: 'co' },
     el('div', { class: 'panel', style: 'text-align:center' },
       el('div', { style: 'font-size:2.4rem;line-height:1' }, '🎉'),
@@ -199,12 +218,14 @@ async function renderSuccess(d) {
       el('p', { class: 'trust', style: 'justify-content:center' }, c.username ? (d.note || 'Sua conta está pronta. Guarde seus dados de acesso:') : 'Seu acesso foi liberado com sucesso.'),
       c.username ? el('div', { style: 'text-align:left;background:var(--bg-2);border:1px solid var(--line);border-radius:12px;padding:12px;margin:12px 0' }, row('Usuário', c.username), row('Senha', c.password)) : null,
       c.username ? el('p', { class: 'trust', style: 'justify-content:center;font-size:.82rem;color:#9fb0cc' }, 'No portal, entre com o usuário e a senha acima.') : null,
-      el('p', { class: 'trust', style: 'justify-content:center;font-size:.8rem;color:#9fb0cc' }, '📌 Esta tela fica salva aqui — pode recarregar sem perder seus dados. Ela some quando você fechar a aba.'),
-      help,
-      el('a', { class: `btn ${help ? 'btn-dark' : 'btn-green'} btn-block`, href: '/area-cliente/', target: '_blank', rel: 'noopener', style: 'margin-top:4px' }, 'Abrir portal do cliente'),
+      el('p', { class: 'trust', style: 'justify-content:center;font-size:.8rem;color:#9fb0cc' }, '📌 Pode fechar esta tela: seus dados ficam salvos neste aparelho por 24 horas e também foram para o seu e-mail.'),
+      isRenew ? el('a', { class: 'btn btn-green btn-block', href: '/area-cliente/', style: 'margin-top:4px' }, 'Abrir portal do cliente') : portalHelp(c, missing.length > 0),
       stores,
       d.type === 'trial' ? helpButton('Precisa de ajuda para instalar ou entrar?', 'Chamar no WhatsApp',
-        `Olá! Acabei de liberar o teste grátis da Wapp TV${c.username ? ` (usuário ${c.username})` : ''} e preciso de ajuda para começar a assistir.`) : null)));
+        `Olá! Acabei de liberar o teste grátis da Wapp TV${c.username ? ` (usuário ${c.username})` : ''} e preciso de ajuda para começar a assistir.`) : null,
+      // Saídas claras desta tela: assinar, ou apagar os dados deste aparelho.
+      el('button', { class: 'btn btn-dark btn-block', style: 'margin-top:14px', onclick: () => leaveAccess() }, d.type === 'trial' ? 'Gostou? Ver planos e assinar' : 'Ver planos'),
+      c.username ? el('button', { class: 'forget', onclick: () => { clearAccess(); leaveAccess(); } }, 'Apagar estes dados do aparelho') : null)));
 }
 
 // Configurações públicas (nº de suporte, etc.), buscadas uma vez e guardadas.
@@ -310,6 +331,7 @@ function renderPix(r, onBack) {
 
 async function loadPlans() {
   view.replaceChildren(el('p', { class: 'trust' }, 'Carregando planos…'));
+  showAccessBar(true);
   try {
     const r = await fetch('/api/portal/public-plans').then((x) => x.json());
     const plans = r.items || [];
@@ -365,7 +387,7 @@ function renderPlans(plans) {
 
   // Notificação no rodapé, no estilo da faixa de teste (desliza ao abrir).
   removeTestToast();
-  if (tests.length) {
+  if (tests.length && getAccess()?.type !== 'trial') { // quem já fez o teste não vê o convite
     const t = tests[0];
     const freeTest = t.isTest && (t.priceCents || 0) === 0;
     const toast = el('div', { class: 'test-toast' },
@@ -654,10 +676,15 @@ function renderCheckout(plan) {
     el('p', { class: 'trust' }, el('span', { html: LOCK }), 'Pagamento seguro • seus dados ficam protegidos')));
 }
 
-// Ao abrir: 1) se o acesso já foi liberado, mostra a tela de acesso salva (sobrevive
-// a recarregar/sair); 2) senão, se havia um PIX em andamento, retoma o QR; 3) senão, planos.
+// Ao abrir: 1) quem clicou em um plano, cupom ou indicação vai aos planos (com a faixa
+// para voltar aos dados); 2) acesso recém-liberado mostra a tela salva — o teste só
+// enquanto ainda vale (4 h); 3) PIX em andamento retoma o QR; 4) senão, planos.
+view.before(accessBar);
 const savedAccess = getAccess();
 const pendingPix = getPixPending();
-if (savedAccess && savedAccess.credentials && savedAccess.credentials.username) renderSuccess(savedAccess);
+const q = new URLSearchParams(location.search);
+const choosing = /^#plan-/.test(location.hash) || (location.search.length > 1 && q.get('trial') !== '1');
+const fresh = savedAccess && (savedAccess.type !== 'trial' || Date.now() - savedAccess.at < 4 * 36e5);
+if (fresh && !choosing) renderSuccess(savedAccess);
 else if (pendingPix && pendingPix.ref) renderPix(pendingPix, loadPlans);
 else loadPlans();

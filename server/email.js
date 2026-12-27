@@ -37,13 +37,13 @@ export const TRIAL_WELCOME_DEFAULT_MSG = `Olá {nome}! 👋
 Você já pode assistir à Wapp TV por 4 horas, com canais ao vivo, filmes e séries.
 **Seus dados de acesso:**
 {acesso}
-📲 Baixe nosso aplicativo oficial Wapp TV pela Play Store e entre com o usuário e a senha acima.
+📲 Instale nosso aplicativo Wapp TV e entre com o usuário e a senha acima.
 {botao_app}
-**Precisa de ajuda para instalar ou entrar?** Fale com a gente no WhatsApp:
-{botao_whatsapp}
-Gostou? Antes do teste acabar, escolha um plano no Portal do Cliente e continue assistindo sem interrupção.
+📺 **Quer assistir na TV?** Acesse o Portal do Cliente para ativar na sua TV.
 {botao_portal}
-Equipe Wapp TV 💙`;
+Gostou? Antes do teste acabar, escolha um plano no Portal do Cliente e continue assistindo sem interrupção.
+Equipe Wapp TV 💙
+{botao_whatsapp}`;
 export const TRIAL_WELCOME_DEFAULT_SUBJECT = 'Seu teste grátis da Wapp TV foi liberado! 🎉';
 
 export const AUTO_STAGES = [
@@ -130,17 +130,15 @@ export function welcomeConfig() {
 }
 
 // Configuração do e-mail do TESTE grátis (enviado na hora da criação do teste).
-// Texto do teste salvo ANTES de existir o botão do WhatsApp: ganha o botão logo depois
-// do botão do app (ou da caixa de acesso). Depois de salvar de novo no painel, vale
-// exatamente o que está escrito lá, com ou sem o botão.
+// Texto do teste salvo ANTES de existirem o aviso da TV e o botão do WhatsApp: ganha o
+// aviso logo acima do botão do portal e o WhatsApp no fim. Depois de salvar de novo no
+// painel, vale exatamente o que está escrito lá.
 function withWhatsapp(msg) {
   if (msg.includes('{botao_whatsapp}')) return msg;
-  const add = ['**Precisa de ajuda para instalar ou entrar?** Fale com a gente no WhatsApp:', '{botao_whatsapp}'];
   const lines = msg.split(/\r?\n/);
-  const at = (t) => lines.findIndex((l) => l.trim() === t);
-  const i = at('{botao_app}') >= 0 ? at('{botao_app}') : at('{acesso}');
-  lines.splice(i >= 0 ? i + 1 : lines.length, 0, ...add);
-  return lines.join('\n');
+  const i = lines.findIndex((l) => l.trim() === '{botao_portal}');
+  if (i >= 0) lines.splice(i, 0, '📺 **Quer assistir na TV?** Acesse o Portal do Cliente para ativar na sua TV.');
+  return [...lines, '{botao_whatsapp}'].join('\n');
 }
 export function trialWelcomeConfig() {
   const s = getSetting('automsg', {}) || {};
@@ -306,17 +304,20 @@ function storeLinks() {
     ios: app.appstore_url || '',
   };
 }
+// Selos oficiais das lojas (imagem com a logo). Sem link no painel, o selo aparece sem
+// destino, com o aviso "em breve" e o caminho para instalar pelo Portal do Cliente.
 function storeButtons(device) {
-  const s = storeLinks();
-  // Loja sem link (app ainda não publicado): o botão aparece, mas sem destino.
-  const one = (label, url, main) => {
-    const text = url ? `Baixar na ${label}` : `${label} · em breve`;
-    if (url) return main ? btnHtml(text, url) : btnOutline(text, url);
-    return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:6px 0 12px"><tr><td style="border-radius:999px;${main ? 'background:#16a34a;color:#ffffff;padding:13px 28px' : 'border:2px solid #3a4a68;color:#9fb0c9;padding:11px 26px'};font-size:16px;font-weight:700">${text}</td></tr></table>`;
+  const s = storeLinks(); const site = new URL(emailLinks().portal).origin;
+  const badge = (file, alt, w, url) => {
+    const img = `<img src="${site}/assets/${file}" width="${w}" height="44" alt="${alt}" style="display:inline-block;border:0;width:${w}px;height:44px;margin:0 8px 8px 0">`;
+    return url ? `<a href="${esc(url)}" style="text-decoration:none">${img}</a>` : img;
   };
-  // iPhone: App Store em destaque. Android ou desconhecido: Play Store em destaque.
-  const play = (m) => one('Play Store', s.android, m); const apple = (m) => one('App Store', s.ios, m);
-  return device === 'ios' ? apple(true) + play(false) : play(true) + apple(false);
+  const play = badge('badge-google-play.png', 'Google Play', 148, s.android);
+  const apple = badge('badge-app-store.png', 'App Store', 132, s.ios);
+  // Aparelho do cliente primeiro; sem saber qual é, Google Play primeiro.
+  const missing = [!s.android && 'Google Play', !s.ios && 'App Store'].filter(Boolean);
+  const soon = missing.length ? `<p style="margin:0 0 16px;font-size:14px;line-height:1.5;color:#9fb0c9">Em breve ${missing.length === 2 ? 'nas lojas' : `na ${missing[0]}`}. Enquanto isso, <a href="${site}/area-cliente/#/aplicativos" style="color:#4ade80">veja como instalar no Portal do Cliente</a>.</p>` : '';
+  return `<div style="margin:6px 0 4px;font-size:0;line-height:0">${device === 'ios' ? apple + play : play + apple}</div>${soon}`;
 }
 const storeText = (t, device) => { return device === 'android' ? t : t.replace(/Play Store/g, device === 'ios' ? 'App Store' : 'Play Store ou App Store'); };
 /** Aparelho usado no último teste/compra feito com este e-mail. */
@@ -363,6 +364,15 @@ function planLabel(days) {
 }
 // Negrito simples (**texto**) depois de escapar o HTML.
 function mdInline(s) { return esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>'); }
+// Ajuda discreta no fim do e-mail: frase pequena + botão pequeno.
+function helpWhats(ctx) {
+  const text = `Olá! ${ctx.isTrial ? 'Estou no teste grátis da' : 'Sou cliente da'} Wapp TV${ctx.username ? ` (usuário ${ctx.username})` : ''} e preciso de ajuda.`;
+  const url = `https://wa.me/${siteWhatsapp().replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:18px 0 0;border-top:1px solid #1f2d49"><tr>
+    <td style="padding:14px 10px 0 0;font-size:13px;color:#9fb0c9">Precisa de ajuda?</td>
+    <td align="right" style="padding:14px 0 0"><a href="${esc(url)}" style="display:inline-block;padding:6px 14px;border:1px solid #16a34a;border-radius:999px;font-size:13px;font-weight:700;color:#4ade80;text-decoration:none">Chamar no WhatsApp</a></td>
+  </tr></table>`;
+}
 // Renderiza o e-mail de compra a partir de um TEXTO-MODELO editável, com tokens e blocos.
 function renderWelcomeTemplate(tmpl, ctx) {
   const creds = { username: ctx.username, password: ctx.password };
@@ -370,7 +380,7 @@ function renderWelcomeTemplate(tmpl, ctx) {
     '{acesso}': () => credsHtml(creds),
     '{botao_portal}': () => btnHtml('Portal do Cliente', ctx.portalUrl),
     '{botao_app}': () => storeButtons(ctx.device),
-    '{botao_whatsapp}': () => btnOutline('💬 Chamar no WhatsApp', `https://wa.me/${siteWhatsapp().replace(/\D/g, '')}?text=${encodeURIComponent(`Olá! ${ctx.isTrial ? 'Estou no teste grátis da' : 'Sou cliente da'} Wapp TV${ctx.username ? ` (usuário ${ctx.username})` : ''} e preciso de ajuda.`)}`),
+    '{botao_whatsapp}': () => helpWhats(ctx),
   };
   const fillTokens = (s) => s
     .replace(/\{nome\}/gi, ctx.name || '')
