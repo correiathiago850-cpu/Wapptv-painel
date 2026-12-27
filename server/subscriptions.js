@@ -27,6 +27,11 @@ async function adoptSubscription({ order, plan, pre, payerEmail }) {
         payer_email, card_masked, periods_granted, full_cents, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
   order.type === 'new' ? 0 : order.line_id || 0, order.plan_id, String(pre.id), 'authorized', 'card', order.amount_cents, plan?.days || order.days || 30,
   payerEmail || order.payer_email || null, maskedCard(pre.raw || pre), 1, order.next_cents > order.amount_cents ? order.next_cents : null, nowIso(), nowIso());
+  // Trocou o plano ou o cartão: a assinatura nova já está de pé, então a antiga é desligada
+  // (nunca ficam duas cobrando). Falhou? Fica em cancel_pending e o sistema repete.
+  if (order.type === 'renew' && order.line_id) {
+    for (const old of all("SELECT * FROM subscriptions WHERE line_id=? AND method='card' AND gateway='mercadopago' AND status IN ('authorized','paused','pending') AND preapproval_id!=?", order.line_id, String(pre.id))) await stopCardSubscription(old);
+  }
   await fulfillOrder(orderByRef(order.ref), { id: pre.id, status: 'approved', transaction_amount: order.amount_cents / 100, payment_type_id: 'credit_card' });
   const lineId = orderByRef(order.ref)?.line_id || 0;
   if (lineId) run('UPDATE subscriptions SET line_id=?, next_charge_at=?, updated_at=? WHERE preapproval_id=? AND line_id=0', lineId, cachedLine(lineId)?.expDate || null, nowIso(), String(pre.id));

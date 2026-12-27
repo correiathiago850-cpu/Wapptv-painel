@@ -58,6 +58,8 @@ export function payMethod(lineId) {
 /** Tem cobrança automática funcionando? Então não precisa de lembrete para pagar. */
 /** Cartão salvo que renova sozinho: o cliente confirma, troca o cartão ou muda a forma de pagar. */
 export const savedCardSub = (lineId) => one("SELECT * FROM subscriptions WHERE line_id=? AND method='card' AND status='authorized' AND fail_count=0 ORDER BY id DESC LIMIT 1", Number(lineId));
+/** Já tem renovação automática no cartão (mesmo com recusa ou pausada): pagar no cartão mantém o cartão salvo. */
+export const keepsCard = (lineId) => Boolean(lineId && one("SELECT 1 AS x FROM subscriptions WHERE line_id=? AND method='card' AND gateway='mercadopago' AND status IN ('authorized','paused')", Number(lineId)));
 export function savedCard(lineId) {
   const s = savedCardSub(lineId);
   if (!s) return null;

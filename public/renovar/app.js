@@ -59,8 +59,9 @@ async function showCard(d, back, plan, toPix) {
   const failed = () => { clearTimeout(late); say(d.swap ? 'O formulário do cartão não abriu. Tente de novo em instantes. O cartão atual continua valendo.' : 'O formulário do cartão não abriu. Tente de novo em instantes ou pague com Pix.', true); if (toPix) pixInstead.className = ''; };
   const late = setTimeout(() => failed(), 15000);
   const leave = () => { clearTimeout(late); back(); };
-  card.replaceChildren(el('h1', {}, d.swap ? 'Trocar cartão' : 'Pague no cartão'), el('p', { class: 'sub' }, d.swap ? 'Nada é cobrado agora. O novo cartão vale para as próximas renovações.' : `${plan ? `Plano de ${plan} · ` : 'Valor: '}${brl(d.amountCents)}`), el('div', { id: 'cardBrick' }), msg, pixInstead,
-    el('button', { class: 'link', type: 'button', onclick: leave }, d.swap ? '‹ Voltar' : 'Trocar plano'));
+  card.replaceChildren(...[el('h1', {}, d.swap ? 'Trocar cartão' : 'Pague no cartão'), el('p', { class: 'sub' }, d.swap ? 'Nada é cobrado agora. O novo cartão vale para as próximas renovações.' : `${plan ? `Plano de ${plan} · ` : 'Valor: '}${brl(d.amountCents)}`), d.autoCents ? el('p', { class: 'keepcard' }, `💳 Este cartão fica salvo e renova sozinho: ${brl(d.autoCents)} a cada ${d.every}. Você pode desligar no portal quando quiser.`) : null,
+    el('div', { id: 'cardBrick' }), msg, pixInstead,
+    el('button', { class: 'link', type: 'button', onclick: leave }, d.swap ? '‹ Voltar' : 'Trocar plano')].filter(Boolean));
   const say = (t, bad) => { msg.className = bad ? 'err' : 'note'; msg.textContent = t; };
   try {
     await loadSdk();
@@ -74,7 +75,7 @@ async function showCard(d, back, plan, toPix) {
           say(d.swap ? 'Salvando o cartão…' : 'Processando o pagamento…');
           try {
             if (d.swap) { d.saved((await api('/renew-offer/card', { o: q.get('o'), token: form.token, last4: extra?.lastFourDigits })).savedCard); return; }
-            const r = await api('/checkout/card', { ref: d.ref, ...form });
+            const r = await api('/checkout/card', { ref: d.ref, last4: extra?.lastFourDigits, ...form });
             if (r.status === 'approved') { say('Pagamento aprovado. Renovando seu acesso…'); poll(d.ref); return; }
             if (r.status === 'in_process' || r.status === 'pending') { say('Pagamento em análise. Esta tela avisa quando for aprovado.'); poll(d.ref); return; }
             say('O banco recusou. Se o cartão estava bloqueado, desbloqueie e tente de novo, use outro cartão ou volte e pague com Pix.', true);
@@ -86,6 +87,9 @@ async function showCard(d, back, plan, toPix) {
   } catch { failed(); }
 }
 
+// Nome curto do plano pelo tempo (os títulos de promoção são frases).
+const span = (days) => { const m = Math.round(days / 30.4); return m === 1 ? '1 mês' : m === 12 ? '1 ano' : `${m} meses`; };
+const planText = (o) => span(o.days) + (o.bonusDays ? ` + ${o.benefit}` : '');
 // Valor por mês nos planos de 3 meses ou mais (conta os meses grátis da promoção).
 const perMonth = (o) => { const m = Math.round((o.days + (o.bonusDays || 0)) / 30.4); return m > 1 ? brl(Math.round(o.cents / m)) : ''; };
 // Cartão salvo: mostra os dados para a pessoa confirmar, trocar o cartão ou mudar o pagamento.
@@ -138,7 +142,7 @@ function choose(d) {
     err.className = 'err hidden'; go.disabled = true; const old = go.textContent; go.textContent = 'Aguarde…';
     try {
       const r = await api('/renew-offer/order', { o: q.get('o'), planId: sel.planId, coupon: sel.coupon || undefined, method, cpf: cpf.value.trim() || undefined });
-      if (method === 'card') await showCard(r, change, sel.title, d.pix ? () => { stopPoll(); method = 'pix'; go.disabled = false; view(); if (!d.needCpf) go.click(); } : null); else showPix(r, change, sel.title);
+      if (method === 'card') await showCard({ ...r, every: span(sel.days).replace(/^1 /, '') }, change, planText(sel), d.pix ? () => { stopPoll(); method = 'pix'; go.disabled = false; view(); if (!d.needCpf) go.click(); } : null); else showPix(r, change, planText(sel));
     } catch (e) { err.className = 'err'; err.textContent = e.message; go.textContent = old; }
     go.disabled = false;
   };

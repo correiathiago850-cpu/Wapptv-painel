@@ -270,7 +270,8 @@ export async function fulfillOrder(order, payment, { force = false } = {}) {
     // Coordenação: se o cliente tem cartão ativo no MP e pagou este ciclo por Pix,
     // pausa o cartão para o MP não cobrar de novo (retoma antes do próximo vencimento).
     // Vale também para cartão avulso: senão a assinatura antiga cobraria o mesmo período.
-    if (!testMode) { try { pauseCardForPixCycle(order.line_id, newExp, order.plan_id); } catch { /* best-effort */ } }
+    const byCard = one('SELECT 1 AS x FROM subscriptions WHERE preapproval_id=?', String(payment.id)); // é a própria assinatura nova
+    if (!testMode && !byCard) { try { pauseCardForPixCycle(order.line_id, newExp, order.plan_id); } catch { /* best-effort */ } }
     return orderByRef(order.ref);
   }
 

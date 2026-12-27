@@ -13,9 +13,9 @@ import { seal, open } from './crypto-box.js';
 import { readLoginToken, samePassword } from './login-link.js';
 import { fail, situation, daysLeft, str, wa, nowIso, log, phoneOrFail } from './util.js';
 import { checkCoupon, isFirstOnly, deviceOf, ensureDevice, usedOnce, cpfKey, couponByCode, alreadyCustomer, usedCode } from './coupons.js';
-import { offerBy, planOptions, contact, payMethod, savedCard, savedCardSub } from './offers.js';
+import { offerBy, planOptions, contact, payMethod, savedCard, savedCardSub, keepsCard } from './offers.js';
 import { emailLinks, setOptout } from './email.js';
-import { mpConfig, createPreference, createPixPayment, createCardPayment, setSubscriptionCard, getPayment, findPaymentByRef } from './mercadopago.js';
+import { mpConfig, createPreference, createPixPayment, createCardPayment, setSubscriptionCard, getSubscription, getPayment, findPaymentByRef } from './mercadopago.js';
 import { noteRepeat } from './trial-repeats.js';
 import { FINAL, createOrder, fulfillOrder, orderByRef, orderPublic, fulfillFreeTrial, existingTrialCredentials, reserveFreeTrial, releaseFreeTrial } from './checkout.js';
 import { trialKey } from './client-ip.js';
@@ -472,7 +472,8 @@ export const portalRoutes = {
     // renova sozinho. O acesso é liberado NA HORA (quando a assinatura é autorizada).
     // Cupom "só no primeiro mês" é cobrado UMA vez: se virasse assinatura, o desconto
     // se repetiria em todas as cobranças.
-    if (order.type === 'new' && plan && !plan.is_test && !isFirstOnly(order.coupon_code)) {
+    // Renovação de quem JÁ tinha cartão salvo: o cartão continua salvo no plano escolhido.
+    if ((order.type === 'new' || keepsCard(order.line_id)) && plan && !plan.is_test && !isFirstOnly(order.coupon_code)) {
       try {
         const r = await activateCardSubscription({ order, plan, cardToken: b.token, payerEmail: b.payer?.email || order.payer_email });
         // Final do cartão, para o cliente reconhecer qual está salvo.
@@ -662,15 +663,21 @@ export const portalRoutes = {
   },
 
   // ---------- Página /renovar/?o=TOKEN (botões dos e-mails): Pix ou cartão, sem login ----------
-  'GET /renew-offer': (ctx) => {
+  'GET /renew-offer': async (ctx) => {
     const o = offerBy(ctx.query.o) || fail(404, 'Este link não existe mais. Entre no portal do cliente para renovar.');
     const l = cachedLine(o.line_id);
     if (!l || l.trash) fail(404, 'Não encontramos este acesso. Você pode assinar de novo pelo site.');
     const p = contact(l.id); const { promos, normal } = planOptions(o);
+    // A data da próxima cobrança é a do Mercado Pago (pode ser antes do vencimento).
+    const saved = savedCard(l.id);
+    if (saved) {
+      const pre = await Promise.race([getSubscription(savedCardSub(l.id).preapproval_id).catch(() => null), new Promise((ok) => { setTimeout(ok, 4000, null); })]);
+      if (pre?.next_payment_date) saved.next = pre.next_payment_date;
+    }
     return {
       username: l.username, expDate: l.expDate || null, expired: Boolean(l.expDate && Date.parse(l.expDate) < Date.now()),
       hadPromo: o.codes !== '[]', promoUsed: Boolean(o.used_at), promoUntil: promos.length ? o.expires_at : null,
-      promos, plans: normal, currentPlanId: p.plan_id || null, method: payMethod(l.id), savedCard: savedCard(l.id), publicKey: mpConfig().publicKey || '', email: p.email || '',
+      promos, plans: normal, currentPlanId: p.plan_id || null, method: payMethod(l.id), savedCard: saved, publicKey: mpConfig().publicKey || '', email: p.email || '',
       pix: pixReady(), card: mpConfig().configured && Boolean(mpConfig().publicKey), needCpf: pixGateway() === 'asaas' && String(p.cpf || '').replace(/\D/g, '').length !== 11,
     };
   },
@@ -704,7 +711,8 @@ export const portalRoutes = {
       const same = one("SELECT * FROM checkout_orders WHERE offer_token=? AND plan_id=? AND COALESCE(coupon_code,'')=? AND status='pending' AND pix_code IS NULL AND created_at > ? ORDER BY id DESC LIMIT 1", o.token, plan.id, coupon, new Date(Date.now() - 20 * 3600_000).toISOString());
       const ok = same && (!coupon || checkCoupon(coupon, { plan, ...p, lineId: l.id, offer: o, device: deviceId }).ok);
       const order = ok ? same : createOrder({ type: 'renew', lineId: l.id, plan, payer, coupon, offer: o });
-      return { ref: order.ref, amountCents: order.amount_cents, publicKey: mpConfig().publicKey, email: p.email || '' };
+      return { ref: order.ref, amountCents: order.amount_cents, publicKey: mpConfig().publicKey, email: p.email || '',
+        autoCents: keepsCard(l.id) && !isFirstOnly(order.coupon_code) ? Math.max(order.next_cents || 0, order.amount_cents) : 0 };
     }
     if (!pixReady()) fail(503, 'O Pix não está disponível agora.');
     // Voltou à página: devolve o mesmo Pix (criado há menos de 20 h) em vez de gerar outro.
