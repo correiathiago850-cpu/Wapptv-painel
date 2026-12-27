@@ -20,7 +20,7 @@ import { noteRepeat } from './trial-repeats.js';
 import { FINAL, createOrder, fulfillOrder, orderByRef, orderPublic, fulfillFreeTrial, existingTrialCredentials, reserveFreeTrial, releaseFreeTrial } from './checkout.js';
 import { trialKey } from './client-ip.js';
 import { refOwner, refConfig, balance, clientHistory, clientPayouts, getPixKeyMasked, setPixKey, requestPixPayout, requestDaysPayout, daySwapOptions } from './referrals.js';
-import { activateCardSubscription, cancelCardSubscription, subByLine, handleSubscriptionWebhook } from './subscriptions.js';
+import { activateCardSubscription, cancelCardSubscription, subByLine, handleSubscriptionWebhook, canKeepCard, switchPlanSameCard } from './subscriptions.js';
 import { activatePixAuto, cancelPixAuto, pixAutoByLine, applyPixAutoPayment } from './subscriptions-pix.js';
 import { asaasConfig, getPayment as asaasGetPayment } from './asaas.js';
 import { createPixForOrder, fetchOrderPayment, pixGateway, pixReady } from './pix.js';
@@ -672,7 +672,8 @@ export const portalRoutes = {
     const saved = savedCard(l.id);
     if (saved) {
       const pre = await Promise.race([getSubscription(savedCardSub(l.id).preapproval_id).catch(() => null), new Promise((ok) => { setTimeout(ok, 4000, null); })]);
-      if (pre?.next_payment_date) saved.next = pre.next_payment_date;
+      if (pre?.next_payment_date && !saved.paused) saved.next = pre.next_payment_date;
+      const sub = savedCardSub(l.id); for (const x of normal) x.sameCard = canKeepCard(sub, x.days);
     }
     return {
       username: l.username, expDate: l.expDate || null, expired: Boolean(l.expDate && Date.parse(l.expDate) < Date.now()),
@@ -680,6 +681,21 @@ export const portalRoutes = {
       promos, plans: normal, currentPlanId: p.plan_id || null, method: payMethod(l.id), savedCard: saved, publicKey: mpConfig().publicKey || '', email: p.email || '',
       pix: pixReady(), card: mpConfig().configured && Boolean(mpConfig().publicKey), needCpf: pixGateway() === 'asaas' && String(p.cpf || '').replace(/\D/g, '').length !== 11,
     };
+  },
+  // Troca de plano com o cartão salvo: sem digitar de novo. O plano novo começa na próxima cobrança.
+  'POST /renew-offer/plan': async (ctx) => {
+    const b = ctx.body || {};
+    const o = offerBy(b.o) || fail(404, 'Este link não existe mais.');
+    const plan = one('SELECT * FROM sale_plans WHERE id=? AND active=1 AND is_test=0 AND price_cents>0', Number(b.planId)) || fail(400, 'Plano indisponível.');
+    const sub = savedCardSub(o.line_id);
+    if (!canKeepCard(sub, plan.days)) fail(409, 'Para este plano é preciso digitar o cartão. Escolha "Usar outro cartão".');
+    if (sub.status === 'authorized') {
+      const pre = await getSubscription(sub.preapproval_id).catch(() => fail(503, 'Não conseguimos falar com o banco agora. Tente de novo em instantes.'));
+      if (Date.parse(pre?.next_payment_date || '') < Date.now() + 86_400_000) fail(409, 'A cobrança do seu plano atual já está em andamento. Assim que ela terminar, você pode trocar de plano.');
+    }
+    try { await switchPlanSameCard(sub, plan); } catch (e) { log('Troca de plano no mesmo cartão falhou:', sub.preapproval_id, e.message); fail(502, 'O banco não confirmou a troca. Nada mudou: tente de novo em instantes.'); }
+    audit({ actorType: 'customer', actorId: o.line_id, action: 'subscription.plan_changed', ok: true, detail: `${plan.name} (R$ ${(plan.price_cents / 100).toFixed(2)})`, ip: ctx.ip });
+    return { savedCard: savedCard(o.line_id) };
   },
   // Troca o cartão da renovação automática. O token vem do formulário do Mercado Pago; nada é cobrado agora.
   'POST /renew-offer/card': async (ctx) => {
@@ -734,7 +750,7 @@ export const portalRoutes = {
     const l = me(ctx);
     const s = subByLine(l.id);
     if (!s) return { active: false };
-    return { active: s.status === 'authorized', status: s.status, cardMasked: s.card_masked || '', nextChargeAt: s.next_charge_at || null, amountCents: s.amount_cents };
+    return { active: s.status === 'authorized' || (s.status === 'paused' && s.paused_reason === 'long_plan'), status: s.status, cardMasked: s.card_masked || '', nextChargeAt: s.next_charge_at || null, amountCents: s.amount_cents };
   },
   // Remover o cartão / desligar a renovação automática.
   'POST /me/subscription/cancel': async (ctx) => {

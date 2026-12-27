@@ -60,7 +60,8 @@ export async function cancelPixAuto(lineId) {
 export function pauseCardForPixCycle(lineId, newExp, planId) {
   try {
     const card = cardSubByLine(lineId);
-    if (!card || card.status !== 'authorized') return;
+    const long = card?.status === 'paused' && card.paused_reason === 'long_plan';
+    if (!card || (card.status !== 'authorized' && !long)) return;
     const line = lineById(lineId);
     // Mudou de plano (ex.: mensal no cartão -> 3 meses): a assinatura antiga é desligada.
     if (planId && card.plan_id && Number(planId) !== Number(card.plan_id)) {
@@ -71,6 +72,7 @@ export function pauseCardForPixCycle(lineId, newExp, planId) {
     // cartão voltaria a cobrar no mesmo dia.
     const exp = Date.parse(newExp || line?.expDate || '') || 0;
     const reactivateAt = exp ? new Date(exp - 2 * DAY).toISOString() : null; // retoma ~2 dias antes do próximo vencimento
+    if (long) { if (reactivateAt) run('UPDATE subscriptions SET reactivate_at=?, updated_at=? WHERE id=?', reactivateAt, nowIso(), card.id); return; } // já está pausado: só adia
     pauseSubscription(card.preapproval_id)
       .then(() => { run("UPDATE subscriptions SET status='paused', paused_reason='pix_paid', reactivate_at=?, fail_count=0, fallback_sent_at=NULL, updated_at=? WHERE id=?", reactivateAt, nowIso(), card.id);
         log('Cartão pausado (ciclo pago no Pix)', 'linha=', lineId, 'retomar=', reactivateAt); })
@@ -81,7 +83,7 @@ export function pauseCardForPixCycle(lineId, newExp, planId) {
 // Scheduler: retoma os cartões pausados cuja data de retomada já chegou (antes do
 // próximo vencimento), para o MP voltar a cobrar no cartão no ciclo seguinte.
 export async function runSubReactivations() {
-  const due = all("SELECT * FROM subscriptions WHERE status='paused' AND paused_reason='pix_paid' AND reactivate_at IS NOT NULL AND reactivate_at<=?", nowIso());
+  const due = all("SELECT * FROM subscriptions WHERE status='paused' AND paused_reason IN ('pix_paid','long_plan') AND reactivate_at IS NOT NULL AND reactivate_at<=?", nowIso());
   for (const sub of due) {
     try {
       await resumeSubscription(sub.preapproval_id);

@@ -95,26 +95,36 @@ const perMonth = (o) => { const m = Math.round((o.days + (o.bonusDays || 0)) / 3
 // Cartão salvo: mostra os dados para a pessoa confirmar, trocar o cartão ou mudar o pagamento.
 // Confirmar mantém a cobrança automática na data; nada é cobrado antes disso.
 const cardName = (c) => c.masked || 'Cartão salvo';
-function cardConfirm(d) {
-  const c = d.savedCard; const when = c.next ? day(c.next) : 'na data do vencimento';
+// pick = plano novo escolhido, ainda não confirmado.
+function cardConfirm(d, pick) {
+  const c = pick ? { ...d.savedCard, plan: span(pick.days), cents: pick.cents } : d.savedCard; const when = c.next ? day(c.next) : 'na data do vencimento';
   const row = (k, v) => (v ? el('div', { class: 'row' }, el('span', {}, k), el('b', {}, v)) : null);
-  const kept = () => card.replaceChildren(el('div', { class: 'ok' }, el('div', { class: 'big' }, '✅'), el('h1', {}, 'Tudo certo!'),
-    el('p', { class: 'sub' }, `${c.next ? `Em ${when}` : 'Na data do vencimento'} vamos cobrar ${brl(c.cents)} no seu cartão${c.masked ? ` ${c.masked}` : ''} e seu acesso renova sozinho.`)),
+  const kept = () => card.replaceChildren(el('div', { class: 'ok' }, el('div', { class: 'big' }, '✅'), el('h1', {}, pick ? 'Plano trocado!' : 'Tudo certo!'),
+    el('p', { class: 'sub' }, `${c.next ? `Em ${when}` : 'Na data do vencimento'} vamos cobrar ${brl(c.cents)}${pick ? ` do plano de ${c.plan}` : ''} no seu cartão${c.masked ? ` ${c.masked}` : ''} e seu acesso renova sozinho.`)),
   el('button', { type: 'button', onclick: () => { location.href = '/area-cliente/'; } }, 'Abrir portal do cliente'));
-  const swap = () => showCard({ swap: true, amountCents: c.cents, publicKey: d.publicKey, email: d.email, saved: (n) => { d.savedCard = n; cardConfirm(d); } }, () => cardConfirm(d));
-  card.replaceChildren(...[el('h1', {}, 'Confirme sua renovação'), el('p', { class: 'sub' }, `Acesso: ${d.username}`),
+  const err = el('p', { class: 'err hidden' });
+  const ok = el('button', { type: 'button' }, 'Confirmar com este cartão');
+  ok.onclick = async () => {
+    if (!pick) { kept(); return; }
+    ok.disabled = true; ok.textContent = 'Aguarde…'; err.className = 'err hidden';
+    try { d.savedCard = (await api('/renew-offer/plan', { o: q.get('o'), planId: pick.planId })).savedCard; kept(); } catch (e) { err.className = 'err'; err.textContent = e.message; ok.disabled = false; ok.textContent = 'Confirmar com este cartão'; }
+  };
+  card.replaceChildren(...[el('h1', {}, pick ? 'Confirme o plano novo' : 'Confirme sua renovação'), el('p', { class: 'sub' }, `Acesso: ${d.username}`),
     el('div', { class: 'rows' }, ...[row('Cartão', `💳 ${cardName(c)}`), row('Plano', c.plan), row('Valor', brl(c.cents)), row('Cobrança em', c.next ? when : 'Vencimento')].filter(Boolean)),
-    el('button', { type: 'button', onclick: kept }, 'Confirmar com este cartão'),
-    d.publicKey ? el('button', { type: 'button', class: 'second', onclick: swap }, 'Trocar cartão') : null,
-    el('button', { class: 'link', type: 'button', onclick: () => choose({ ...d, savedCard: null, showAll: true }) }, 'Trocar plano ou pagar com Pix')].filter(Boolean));
+    pick ? el('p', { class: 'keepcard' }, 'Nada é cobrado agora. O plano novo começa na data acima e depois renova sozinho neste cartão.') : null,
+    err, ok,
+    d.publicKey ? el('button', { type: 'button', class: 'second', onclick: () => swapCard(d, () => cardConfirm(d, pick)) }, 'Trocar cartão') : null,
+    el('button', { class: 'link', type: 'button', onclick: () => choose({ ...d, showAll: true }) }, pick ? 'Escolher outro plano' : 'Trocar plano ou pagar com Pix')].filter(Boolean));
 }
+const swapCard = (d, back) => showCard({ swap: true, amountCents: d.savedCard.cents, publicKey: d.publicKey, email: d.email, saved: (n) => { d.savedCard = n; back(); } }, back);
 function choose(d) {
-  if (d.savedCard && !d.promos.length) { cardConfirm(d); return; }
-  let method = d.showAll ? 'pix' : ['card', 'pix'].includes(q.get('m')) ? q.get('m') : d.method;
+  if (d.savedCard && !d.promos.length && !d.showAll) { cardConfirm(d); return; }
+  let saved = d.savedCard;
+  let method = d.showAll ? 'card' : ['card', 'pix'].includes(q.get('m')) ? q.get('m') : d.method;
   if (!d.card) method = 'pix'; if (!d.pix) method = 'card';
   const all = [...d.promos, ...d.plans];
   const want = q.get('p');
-  let sel = all.find((o) => String(o.planId) === want) || d.promos[0] || all.find((o) => o.planId === d.currentPlanId) || all[0];
+  let sel = all.find((o) => String(o.planId) === want) || d.promos[0] || all.find((o) => o.planId === (saved?.planId || d.currentPlanId)) || all[0];
   if (!sel) { error('Nenhum plano disponível agora.'); return; }
   // Quem usa plano de 3 meses ou mais vai direto com o plano dele; o mensal vê todos os planos.
   let locked = !d.showAll && !d.promos.length && !d.hadPromo && !want && sel.planId === d.currentPlanId && sel.days >= 85;
@@ -122,23 +132,27 @@ function choose(d) {
   const err = el('p', { class: 'err hidden' });
   const go = el('button', { type: 'button' });
   const change = () => { stopPoll(); go.disabled = false; locked = false; view(); };
+  const same = () => method === 'card' && saved && sel.sameCard; // usa o cartão salvo, sem digitar
   const view = () => {
     const opt = (o) => el('button', { type: 'button', class: `opt${o.coupon ? ' promo' : ''}${o === sel ? ' on' : ''}`, onclick: () => { sel = o; view(); } },
       o.benefit ? el('span', { class: 'tag' }, o.benefit.toUpperCase()) : null, el('b', {}, o.title),
       o.oldCents > o.cents ? el('span', { class: 'was' }, el('s', {}, brl(o.oldCents)), el('span', { class: 'off' }, `-${Math.round((1 - o.cents / o.oldCents) * 100)}%`)) : null,
       el('span', { class: 'line' }, el('span', { class: 'p' }, brl(o.cents)), perMonth(o) ? el('span', { class: 'pm' }, `Você paga ${perMonth(o)} por mês`) : null));
-    go.textContent = method === 'card' ? `Pagar ${brl(sel.cents)} no cartão` : `Pagar ${brl(sel.cents)} com Pix`;
+    go.textContent = same() ? `Continuar com o cartão ${saved.masked || 'salvo'}` : method === 'card' ? `Pagar ${brl(sel.cents)} no cartão` : `Pagar ${brl(sel.cents)} com Pix`;
     const pay = (k, t) => el('button', { type: 'button', class: `pay${method === k ? ' on' : ''}`, onclick: () => { method = k; view(); } }, t);
     card.replaceChildren(...[
       el('h1', {}, 'Renove sua Wapp TV'),
       el('p', { class: 'sub' }, `Acesso: ${d.username}${d.expDate ? ` · ${d.expired ? 'venceu' : 'vence'} em ${day(d.expDate)}` : ''}`),
       d.promos.length ? el('p', { class: 'warn' }, `Promoção só sua, válida até ${day(d.promoUntil)}.`) : d.hadPromo ? el('p', { class: 'warn' }, d.promoUsed ? 'Você já usou esta promoção. Os preços abaixo são os normais.' : 'O prazo desta promoção terminou. Os preços abaixo são os normais.') : null,
       ...d.promos.map(opt), locked ? el('p', { class: 'note' }, 'Seu plano:') : null, d.promos.length && d.plans.length ? el('p', { class: 'note' }, 'Outros planos, sem promoção:') : null, ...(locked ? [sel] : d.plans).map(opt),
-      d.pix && d.card ? el('div', { class: 'pays' }, pay('pix', 'Pix'), pay('card', '💳 Cartão')) : null,
+      d.pix && d.card ? el('div', { class: 'pays' }, pay('pix', 'Pix'), pay('card', saved?.masked ? `💳 ${saved.masked}` : '💳 Cartão')) : null,
+      method === 'card' && saved && !sel.sameCard ? el('p', { class: 'note' }, 'Neste plano o banco pede para digitar o cartão mais uma vez. Depois ele fica salvo.') : null,
       method === 'pix' && d.needCpf ? cpf : null, err, go,
+      same() && d.publicKey ? el('button', { type: 'button', class: 'second', onclick: () => swapCard(d, () => { saved = d.savedCard; view(); }) }, 'Trocar cartão') : null,
       locked ? el('button', { class: 'link', type: 'button', onclick: change }, 'Trocar plano') : null].filter(Boolean));
   };
   go.onclick = async () => {
+    if (same()) { cardConfirm(d, sel.planId === saved.planId ? null : sel); return; }
     err.className = 'err hidden'; go.disabled = true; const old = go.textContent; go.textContent = 'Aguarde…';
     try {
       const r = await api('/renew-offer/order', { o: q.get('o'), planId: sel.planId, coupon: sel.coupon || undefined, method, cpf: cpf.value.trim() || undefined });

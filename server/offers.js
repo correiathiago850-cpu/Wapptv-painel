@@ -56,14 +56,18 @@ export function payMethod(lineId) {
   return p?.method === 'cartao' ? 'card' : 'pix';
 }
 /** Tem cobrança automática funcionando? Então não precisa de lembrete para pagar. */
+// Ativa, ou pausada só porque um plano maior já está pago (volta sozinha perto do vencimento).
+const LIVE = "(status='authorized' OR (status='paused' AND paused_reason='long_plan'))";
 /** Cartão salvo que renova sozinho: o cliente confirma, troca o cartão ou muda a forma de pagar. */
-export const savedCardSub = (lineId) => one("SELECT * FROM subscriptions WHERE line_id=? AND method='card' AND status='authorized' AND fail_count=0 ORDER BY id DESC LIMIT 1", Number(lineId));
+export const savedCardSub = (lineId) => one(`SELECT * FROM subscriptions WHERE line_id=? AND method='card' AND gateway='mercadopago' AND ${LIVE} AND fail_count=0 ORDER BY id DESC LIMIT 1`, Number(lineId));
 /** Já tem renovação automática no cartão (mesmo com recusa ou pausada): pagar no cartão mantém o cartão salvo. */
 export const keepsCard = (lineId) => Boolean(lineId && one("SELECT 1 AS x FROM subscriptions WHERE line_id=? AND method='card' AND gateway='mercadopago' AND status IN ('authorized','paused')", Number(lineId)));
 export function savedCard(lineId) {
   const s = savedCardSub(lineId);
   if (!s) return null;
-  const plan = one('SELECT days, name FROM sale_plans WHERE id=?', s.plan_id);
-  return { masked: s.card_masked || '', next: s.next_charge_at || cachedLine(lineId)?.expDate || null, cents: s.full_cents || s.amount_cents, plan: plan ? months(plan.days) : '' };
+  const plan = one('SELECT days, name FROM sale_plans WHERE id=?', s.next_plan_id || s.plan_id);
+  const paused = s.status === 'paused' && s.reactivate_at ? new Date(Date.parse(s.reactivate_at) + 2 * 86_400_000).toISOString() : null;
+  return { masked: s.card_masked || '', next: paused || s.next_charge_at || cachedLine(lineId)?.expDate || null, paused: Boolean(paused), cents: s.next_cents || s.full_cents || s.amount_cents,
+    planId: s.next_plan_id || s.plan_id, plan: plan ? months(plan.days) : '' };
 }
-export const autoRenewOk = (lineId) => Boolean(one("SELECT 1 AS x FROM subscriptions WHERE line_id=? AND status='authorized' AND fail_count=0", Number(lineId)));
+export const autoRenewOk = (lineId) => Boolean(one(`SELECT 1 AS x FROM subscriptions WHERE line_id=? AND ${LIVE} AND fail_count=0`, Number(lineId)));

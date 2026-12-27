@@ -4,7 +4,7 @@
 // O acesso é liberado NA HORA (quando a assinatura é autorizada); as cobranças
 // seguintes renovam a linha pelo webhook e, se ele falhar, pela conferência periódica.
 import { one, run, all, audit } from './db.js';
-import { createSubscription, getSubscription, cancelSubscription, getAuthorizedPayment, searchAuthorizedPayments, setSubscriptionAmount } from './mercadopago.js';
+import { createSubscription, getSubscription, cancelSubscription, getAuthorizedPayment, searchAuthorizedPayments, setSubscriptionAmount, pauseSubscription } from './mercadopago.js';
 import { fulfillOrder, orderByRef } from './checkout.js';
 import { addJob, runJob, guardSince } from './extend.js';
 import { cachedLine } from './lines.js';
@@ -97,19 +97,35 @@ export async function processCharge(ap) {
   const pay = String(ap.payment?.status || '');
   const at = Date.parse(ap.debit_date || ap.date_created || '') || Date.now();
   // A cobrança do período já liberado no checkout cai logo depois da assinatura.
-  const first = at < Date.parse(sub.created_at) + sub.frequency_days * DAY * 0.5;
+  const first = at < Date.parse(sub.created_at) + (sub.base_days || sub.frequency_days) * DAY * 0.5;
 
   if (pay === 'approved' || pay === 'accredited' || (!pay && ['approved', 'accredited'].includes(ap.status))) {
     const old = at < Date.parse(guardSince());
+    const cents = Math.round((Number(ap.transaction_amount) || 0) * 100);
+    // Trocou de plano com o cartão salvo: vale quando a cobrança vem no valor do plano novo.
+    const next = sub.next_plan_id && !first && Math.abs(cents - sub.next_cents) <= 1 ? one('SELECT id, days FROM sale_plans WHERE id=?', sub.next_plan_id) : null;
+    const days = next?.days || sub.frequency_days; const planId = next?.id || sub.plan_id;
     const added = addJob({
-      key: `mp:${ap.id}`, lineId: sub.line_id, days: sub.frequency_days, source: 'card', subId: sub.id, planId: sub.plan_id,
-      amountCents: Math.round((Number(ap.transaction_amount) || 0) * 100) || sub.amount_cents, email: sub.payer_email, paymentRef: ap.payment?.id || ap.id,
+      key: `mp:${ap.id}`, lineId: sub.line_id, days, source: 'card', subId: sub.id, planId,
+      amountCents: cents || sub.amount_cents, email: sub.payer_email, paymentRef: ap.payment?.id || ap.id,
       status: first ? 'counted' : old ? 'review' : 'queued',
       note: !first && old ? 'Cobrança no cartão aprovada antes desta atualização. Confira na ficha se este mês foi renovado.' : '',
     });
     if (!added) return; // aviso repetido
     run('UPDATE subscriptions SET charges_seen=charges_seen+1, last_charge_at=?, fail_count=0, fallback_sent_at=NULL, updated_at=? WHERE id=?', nowIso(), nowIso(), sub.id);
+    if (next) {
+      run('UPDATE subscriptions SET plan_id=?, frequency_days=?, amount_cents=?, next_plan_id=NULL, next_cents=NULL, next_sent=0 WHERE id=?', next.id, next.days, sub.next_cents, sub.id);
+      run('UPDATE profiles SET plan_id=?, updated_at=? WHERE line_id=?', next.id, nowIso(), sub.line_id);
+    }
+    // O MP cobra a cada base_days: num plano maior, a assinatura fica pausada até perto do vencimento.
+    const long = !first && sub.base_days && days > sub.base_days * 1.5;
+    if (long) run('UPDATE subscriptions SET hold_until=? WHERE id=?', new Date(Date.now() + (days - 2) * DAY).toISOString(), sub.id);
     if (!first && !old) await runJob(`mp:${ap.id}`);
+    if (long) {
+      const exp = Date.parse(cachedLine(sub.line_id)?.expDate || '');
+      if (exp > Date.now() + 5 * DAY) run('UPDATE subscriptions SET hold_until=? WHERE id=?', new Date(exp - 2 * DAY).toISOString(), sub.id);
+      await holdLongPlans();
+    }
     return;
   }
 
@@ -165,6 +181,43 @@ export async function restoreFullPrices() {
       run('UPDATE subscriptions SET amount_cents=full_cents, full_cents=NULL, updated_at=? WHERE id=?', nowIso(), s.id);
       log('Assinatura voltou ao preço normal', s.preapproval_id, s.full_cents);
     } catch (e) { log('Preço da assinatura não atualizado (vai repetir):', s.preapproval_id, e.message); }
+  }
+}
+
+// Pausa no MP quem já pagou um plano maior (senão ele cobraria de novo no mês seguinte).
+// Falhou? Repete a cada 5 minutos: há um período inteiro de folga até a próxima cobrança.
+export async function holdLongPlans() {
+  for (const s of all("SELECT * FROM subscriptions WHERE hold_until IS NOT NULL AND status='authorized' AND gateway='mercadopago' LIMIT 25")) {
+    try {
+      await pauseSubscription(s.preapproval_id);
+      if ((await getSubscription(s.preapproval_id))?.status !== 'paused') throw new Error('o MP ainda mostra a assinatura ativa');
+      run("UPDATE subscriptions SET status='paused', paused_reason='long_plan', reactivate_at=hold_until, hold_until=NULL, updated_at=? WHERE id=?", nowIso(), s.id);
+      log('Cartão pausado até perto do vencimento (plano maior)', 'linha=', s.line_id, 'retomar=', s.hold_until);
+    } catch (e) {
+      log('Cartão do plano maior não pausou (vai repetir):', s.preapproval_id, e.message);
+      if (addJob({ key: `hold:${s.id}:${s.hold_until}`, lineId: s.line_id, source: 'refused', status: 'refused', subId: s.id })) audit({ actorType: 'system', actorName: 'Sistema', action: 'sub.hold_failed', line: { id: s.line_id }, ok: false, detail: `Assinatura ${s.preapproval_id}: ${e.message}` });
+    }
+  }
+}
+async function sendAmount(sub, cents) {
+  await setSubscriptionAmount(sub.preapproval_id, cents);
+  const now = Math.round((Number((await getSubscription(sub.preapproval_id))?.auto_recurring?.transaction_amount) || 0) * 100);
+  if (now !== cents) throw new Error(`o MP ainda mostra ${now} centavos`);
+}
+/** Dá para usar o cartão salvo neste plano? (o período do MP não encurta) */
+export const canKeepCard = (sub, days) => Boolean(sub && !sub.full_cents && Date.parse(sub.created_at) < Date.now() - 3 * DAY && days >= (sub.base_days || sub.frequency_days) * 0.9);
+/** Troca o plano mantendo o cartão. Começa na próxima cobrança; nada é cobrado agora. */
+export async function switchPlanSameCard(sub, plan) {
+  const back = plan.id === sub.plan_id; const cents = back ? sub.amount_cents : plan.price_cents;
+  const active = sub.status === 'authorized';
+  if (active) await sendAmount(sub, cents);
+  run('UPDATE subscriptions SET base_days=COALESCE(base_days, frequency_days), next_plan_id=?, next_cents=?, next_sent=?, updated_at=? WHERE id=?', back ? null : plan.id, back ? null : cents, active ? 1 : 0, nowIso(), sub.id);
+  log('Troca de plano com o mesmo cartão', 'linha=', sub.line_id, 'plano=', plan.id, 'valor=', cents);
+}
+/** Pausada na hora da troca: o valor novo vai para o MP assim que ela é retomada. */
+export async function sendPendingAmounts() {
+  for (const s of all("SELECT * FROM subscriptions WHERE next_plan_id IS NOT NULL AND next_sent=0 AND status='authorized' AND gateway='mercadopago' LIMIT 25")) {
+    try { await sendAmount(s, s.next_cents); run('UPDATE subscriptions SET next_sent=1 WHERE id=?', s.id); } catch (e) { log('Valor do plano novo não enviado (vai repetir):', s.preapproval_id, e.message); }
   }
 }
 
