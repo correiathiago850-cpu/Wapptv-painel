@@ -20,6 +20,7 @@ import { fulfillOrder, orderByRef } from './checkout.js';
 import { approvedPayment, problemCount } from './reconcile.js';
 import { runJob, jobByKey } from './extend.js';
 import { conversionReport, attributor } from './conversions.js';
+import { repeatReport } from './trial-repeats.js';
 import { getCover, setCover, resetCover, saveImage } from './site-cover.js';
 import { emailsOfLine, emailHistory } from './email-history.js';
 import { syncDeliveries, trackStatus, saveReadKey } from './email-tracking.js';
@@ -331,6 +332,7 @@ export const adminRoutes = {
     return { ok: true, removed: n };
   },
   // Testes grátis: quantos IPs já usaram, limite configurável, e botão para liberar todos.
+  'GET /trial-repeats': async (ctx) => { await syncLines().catch(() => {}); return repeatReport(ctx.query.q); },
   'GET /free-trials': (ctx) => {
     const s = appSettings();
     // Diagnóstico: o IP que o sistema enxerga para QUEM está no painel agora.

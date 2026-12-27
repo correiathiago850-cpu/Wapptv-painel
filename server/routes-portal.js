@@ -15,6 +15,7 @@ import { checkCoupon, isFirstOnly, deviceOf, ensureDevice, usedOnce, cpfKey, cou
 import { offerBy, planOptions, contact, payMethod } from './offers.js';
 import { emailLinks, setOptout } from './email.js';
 import { mpConfig, createPreference, createPixPayment, createCardPayment, getPayment, findPaymentByRef } from './mercadopago.js';
+import { noteRepeat } from './trial-repeats.js';
 import { FINAL, createOrder, fulfillOrder, orderByRef, orderPublic, fulfillFreeTrial, existingTrialCredentials, reserveFreeTrial, releaseFreeTrial } from './checkout.js';
 import { trialKey } from './client-ip.js';
 import { refOwner, refConfig, balance, clientHistory, clientPayouts, getPixKeyMasked, setPixKey, requestPixPayout, requestDaysPayout, daySwapOptions } from './referrals.js';
@@ -513,6 +514,7 @@ export const portalRoutes = {
     const resv = reserveFreeTrial({ ipKey, email: b.email, whatsapp: b.whatsapp, deviceId: ensureDevice(ctx), ref: b.ref });
     if (resv.reason) {
       audit({ actorType: 'customer', actorName: String(b.email || '').slice(0, 60), action: 'free_trial.blocked', ok: false, detail: `repetido por ${resv.reason} (${ipKey})`, ip: ctx.ip });
+      try { noteRepeat({ name: b.name, email: b.email, whatsapp: b.whatsapp, reason: resv.reason, ip: ipKey, deviceId: ensureDevice(ctx) }); } catch (e) { log('Tentativa repetida não anotada:', e.message); }
       // Mesmo aparelho: mostra os dados do teste que ele já tem.
       const prev = resv.reason === 'device' ? existingTrialCredentials(ensureDevice(ctx)) : null;
       if (prev && prev.username) {

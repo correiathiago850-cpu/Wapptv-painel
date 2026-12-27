@@ -7,6 +7,7 @@ import { renderVisits } from './views/visits.js';
 import { renderCustomers } from './views/customers.js';
 import { renderCustomer } from './views/customer.js';
 import { renderNewCustomer } from './views/new-customer.js';
+import { renderTrialRepeats } from './views/trial-repeats.js';
 import { renderTrials } from './views/trials.js';
 import { renderHistory } from './views/history.js';
 import { renderSupport, renderTicket } from './views/support.js';
@@ -88,6 +89,7 @@ const ROUTES = [
   [/^\/clientes\/(\d+)$/, renderCustomer],
   [/^\/clientes$/, renderCustomers],
   [/^\/testes$/, renderTrials],
+  [/^\/testes-repetidos$/, renderTrialRepeats],
   // "Pagamentos" foi unido ao Financeiro: mantém o link antigo funcionando.
   [/^\/pagamentos$/, ({ navigate }) => { navigate('#/financeiro?tab=pagamentos'); return h('div', {}); }],
   [/^\/historico$/, renderHistory],

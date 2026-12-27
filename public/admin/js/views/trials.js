@@ -15,6 +15,7 @@ function remainingShort(expIso) {
 }
 import { get, post, put, catalog } from '../api.js';
 import { DEFAULT_IPTV, DEFAULT_P2P } from './forms.js';
+import { trialTabs } from './trial-repeats.js';
 import { showCredentials } from './new-customer.js';
 
 const loadPage = (q, page) => get(`/customers?${new URLSearchParams({ view: 'trial', perPage: 20, page, orderBy: 'createdAt.DESC', ...(q ? { q } : {}) })}`);
@@ -158,6 +159,7 @@ export async function renderTrials({ navigate }) {
     h('div', { class: 'page-head' }, h('h1', {}, 'Contas de teste'), total,
       h('div', { class: 'spacer' }),
       h('button', { class: 'btn btn-sm', type: 'button', onclick: () => modal('Limite do teste grátis', ftPanel) }, icon('settings', 16), 'Limite do teste grátis')),
+    trialTabs('#/testes'),
     h('div', { class: 'toolbar trial-bar' },
       h('div', { class: 'search' }, icon('search', 18), search),
       h('button', { class: 'btn btn-primary', type: 'button', onclick: () => { genModal = modal('Gerar teste', form); } }, icon('flask', 18), 'Gerar teste')),
