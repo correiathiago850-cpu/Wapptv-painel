@@ -41,6 +41,7 @@ Este é o seu acesso. Ele vale por 4 horas:
 {acesso}
 **📺 Para assistir na TV**
 {botao_tv}
+Lá você também vê como instalar no celular.
 **📱 Para assistir no celular**
 {botao_app}
 **💚 Gostou? Continue assistindo**

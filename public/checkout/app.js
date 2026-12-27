@@ -230,7 +230,8 @@ async function renderSuccess(d) {
     el('p', { class: 'lead' }, c.username ? (d.note || (isTrial ? 'Este é o seu acesso. Ele vale por 4 horas:' : 'Este é o seu acesso:')) : 'Seu acesso foi liberado com sucesso.'),
     c.username ? el('div', { class: 'creds' }, row('Usuário', c.username), row('Senha', c.password), copy) : null,
     isRenew ? portalButton('Portal do Cliente', '/area-cliente/#/', 'btn-green', c) : [
-      step('📺 Para assistir na TV', portalButton('Ativar na TV', '/area-cliente/#/aplicativos', 'btn-green', c)),
+      step('📺 Para assistir na TV', portalButton('Ativar na TV', '/area-cliente/#/aplicativos', 'btn-green', c),
+        el('p', {}, 'Lá você também vê como instalar no celular.')),
       step('📱 Para assistir no celular',
         el('div', { class: 'stores-row' }, storeBadge('badge-google-play.png', 'Google Play', pub.playstoreUrl), storeBadge('badge-app-store.png', 'App Store', pub.appstoreUrl)),
         soon.length ? el('p', {}, soon.length === 2 ? 'Em breve nas lojas. ' : `Em breve na ${soon[0]}. `, portalButton('Veja como instalar', '/area-cliente/#/aplicativos', 'as-link', c)) : null),
