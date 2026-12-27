@@ -4,7 +4,7 @@
 // O acesso é liberado NA HORA (quando a assinatura é autorizada); as cobranças
 // seguintes renovam a linha pelo webhook e, se ele falhar, pela conferência periódica.
 import { one, run, all, audit } from './db.js';
-import { createSubscription, getSubscription, cancelSubscription, getAuthorizedPayment, searchAuthorizedPayments, setSubscriptionAmount, pauseSubscription } from './mercadopago.js';
+import { createSubscription, getSubscription, cancelSubscription, getAuthorizedPayment, searchAuthorizedPayments, setSubscriptionAmount, pauseSubscription, resumeSubscription } from './mercadopago.js';
 import { fulfillOrder, orderByRef } from './checkout.js';
 import { addJob, runJob, guardSince } from './extend.js';
 import { cachedLine } from './lines.js';
@@ -191,13 +191,33 @@ export async function holdLongPlans() {
     try {
       await pauseSubscription(s.preapproval_id);
       if ((await getSubscription(s.preapproval_id))?.status !== 'paused') throw new Error('o MP ainda mostra a assinatura ativa');
-      run("UPDATE subscriptions SET status='paused', paused_reason='long_plan', reactivate_at=hold_until, hold_until=NULL, updated_at=? WHERE id=?", nowIso(), s.id);
+      run("UPDATE subscriptions SET status='paused', paused_reason='long_plan', reactivate_at=hold_until, hold_until=NULL, paused_at=?, updated_at=? WHERE id=?", nowIso(), nowIso(), s.id);
       log('Cartão pausado até perto do vencimento (plano maior)', 'linha=', s.line_id, 'retomar=', s.hold_until);
     } catch (e) {
       log('Cartão do plano maior não pausou (vai repetir):', s.preapproval_id, e.message);
       if (addJob({ key: `hold:${s.id}:${s.hold_until}`, lineId: s.line_id, source: 'refused', status: 'refused', subId: s.id })) audit({ actorType: 'system', actorName: 'Sistema', action: 'sub.hold_failed', line: { id: s.line_id }, ok: false, detail: `Assinatura ${s.preapproval_id}: ${e.message}` });
     }
   }
+}
+// O MP CANCELA a assinatura que fica 90 dias pausada. Em pausas longas (6 meses, 1 ano), o sistema
+// retoma e pausa de novo a cada 70 dias, longe do dia de cobrança (retomar não cobra na hora:
+// as cobranças só voltam no próximo ciclo).
+export async function refreshPauses() {
+  const due = all(`SELECT * FROM subscriptions WHERE status='paused' AND paused_reason IN ('long_plan','pix_paid') AND gateway='mercadopago' AND method='card'
+    AND reactivate_at>? AND COALESCE(paused_at, updated_at)<? LIMIT 10`, new Date(Date.now() + 5 * DAY).toISOString(), new Date(Date.now() - 70 * DAY).toISOString());
+  for (const s of due) {
+    try {
+      const pre = await getSubscription(s.preapproval_id);
+      if (pre?.status === 'cancelled') { run("UPDATE subscriptions SET status='cancelled', updated_at=? WHERE id=?", nowIso(), s.id); continue; } // volta a receber lembretes
+      const near = Date.parse(pre?.next_payment_date || '');
+      if (Math.abs(near - Date.now()) < 3 * DAY) continue; // perto do dia de cobrança: espera passar
+      await resumeSubscription(s.preapproval_id);
+      // Daqui em diante conta como ativa com pausa pendente: se a pausa falhar, repete a cada 5 min.
+      run("UPDATE subscriptions SET status='authorized', paused_reason=NULL, hold_until=reactivate_at, reactivate_at=NULL, updated_at=? WHERE id=?", nowIso(), s.id);
+      log('Pausa longa renovada', 'linha=', s.line_id);
+    } catch (e) { log('Pausa longa não renovada (vai repetir):', s.preapproval_id, e.message); }
+  }
+  if (due.length) await holdLongPlans();
 }
 async function sendAmount(sub, cents) {
   await setSubscriptionAmount(sub.preapproval_id, cents);

@@ -248,7 +248,7 @@ for (const c of ['attempts INTEGER NOT NULL DEFAULT 0', 'retry_at TEXT', 'checke
 try { db.exec('ALTER TABLE checkout_orders ADD COLUMN next_cents INTEGER'); } catch { /* já existe */ }
 // Troca de plano com o MESMO cartão: o período da assinatura no MP não muda (base_days); mudam o
 // valor e a pausa até o próximo vencimento. next_* = plano que começa na próxima cobrança.
-for (const c of ['base_days INTEGER', 'next_plan_id INTEGER', 'next_cents INTEGER', 'next_sent INTEGER NOT NULL DEFAULT 0', 'hold_until TEXT']) try { db.exec(`ALTER TABLE subscriptions ADD COLUMN ${c}`); } catch { /* já existe */ }
+for (const c of ['base_days INTEGER', 'next_plan_id INTEGER', 'next_cents INTEGER', 'next_sent INTEGER NOT NULL DEFAULT 0', 'hold_until TEXT', 'paused_at TEXT']) try { db.exec(`ALTER TABLE subscriptions ADD COLUMN ${c}`); } catch { /* já existe */ }
 try { db.exec('ALTER TABLE subscriptions ADD COLUMN full_cents INTEGER'); } catch { /* já existe */ }
 try { db.exec('ALTER TABLE subscriptions ADD COLUMN checked_at TEXT'); } catch { /* já existe */ }
 // Uma linha por cobrança automática/bônus. status: queued|processing|done|counted|error|review|refused|resolved

@@ -59,7 +59,7 @@ async function showCard(d, back, plan, toPix) {
   const failed = () => { clearTimeout(late); say(d.swap ? 'O formulário do cartão não abriu. Tente de novo em instantes. O cartão atual continua valendo.' : 'O formulário do cartão não abriu. Tente de novo em instantes ou pague com Pix.', true); if (toPix) pixInstead.className = ''; };
   const late = setTimeout(() => failed(), 15000);
   const leave = () => { clearTimeout(late); back(); };
-  card.replaceChildren(...[el('h1', {}, d.swap ? 'Trocar cartão' : 'Pague no cartão'), el('p', { class: 'sub' }, d.swap ? 'Nada é cobrado agora. O novo cartão vale para as próximas renovações.' : `${plan ? `Plano de ${plan} · ` : 'Valor: '}${brl(d.amountCents)}`), d.autoCents ? el('p', { class: 'keepcard' }, `💳 Este cartão fica salvo e renova sozinho: ${brl(d.autoCents)} a cada ${d.every}. Você pode desligar no portal quando quiser.`) : null,
+  card.replaceChildren(...[el('h1', {}, d.swap ? 'Trocar cartão' : 'Pague no cartão'), el('p', { class: 'sub' }, d.swap ? 'Nada é cobrado agora. O novo cartão vale para as próximas renovações.' : `${plan ? `Plano de ${plan} · ` : 'Valor: '}${brl(d.amountCents)}`), d.autoCents ? el('p', { class: 'keepcard' }, `💳 ${brl(d.amountCents)} são cobrados agora e seu acesso renova na hora. Depois, este cartão fica salvo e renova sozinho: ${brl(d.autoCents)} a cada ${d.every}. Você pode desligar no portal quando quiser.`) : null,
     el('div', { id: 'cardBrick' }), msg, pixInstead,
     el('button', { class: 'link', type: 'button', onclick: leave }, d.swap ? '‹ Voltar' : 'Trocar plano')].filter(Boolean));
   const say = (t, bad) => { msg.className = bad ? 'err' : 'note'; msg.textContent = t; };
@@ -143,6 +143,7 @@ function choose(d) {
     card.replaceChildren(...[
       el('h1', {}, 'Renove sua Wapp TV'),
       el('p', { class: 'sub' }, `Acesso: ${d.username}${d.expDate ? ` · ${d.expired ? 'venceu' : 'vence'} em ${day(d.expDate)}` : ''}`),
+      d.refused && !d.promos.length ? el('p', { class: 'warn' }, `O banco recusou seu cartão${d.refused.masked ? ` ${d.refused.masked}` : ''}. Pague agora com Pix ou com um cartão para renovar na hora.`) : null,
       d.promos.length ? el('p', { class: 'warn' }, `Promoção só sua, válida até ${day(d.promoUntil)}.`) : d.hadPromo ? el('p', { class: 'warn' }, d.promoUsed ? 'Você já usou esta promoção. Os preços abaixo são os normais.' : 'O prazo desta promoção terminou. Os preços abaixo são os normais.') : null,
       ...d.promos.map(opt), locked ? el('p', { class: 'note' }, 'Seu plano:') : null, d.promos.length && d.plans.length ? el('p', { class: 'note' }, 'Outros planos, sem promoção:') : null, ...(locked ? [sel] : d.plans).map(opt),
       d.pix && d.card ? el('div', { class: 'pays' }, pay('pix', 'Pix'), pay('card', saved?.masked ? `💳 ${saved.masked}` : '💳 Cartão')) : null,

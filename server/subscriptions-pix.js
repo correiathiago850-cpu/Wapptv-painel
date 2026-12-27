@@ -74,7 +74,7 @@ export function pauseCardForPixCycle(lineId, newExp, planId) {
     const reactivateAt = exp ? new Date(exp - 2 * DAY).toISOString() : null; // retoma ~2 dias antes do próximo vencimento
     if (long) { if (reactivateAt) run('UPDATE subscriptions SET reactivate_at=?, updated_at=? WHERE id=?', reactivateAt, nowIso(), card.id); return; } // já está pausado: só adia
     pauseSubscription(card.preapproval_id)
-      .then(() => { run("UPDATE subscriptions SET status='paused', paused_reason='pix_paid', reactivate_at=?, fail_count=0, fallback_sent_at=NULL, updated_at=? WHERE id=?", reactivateAt, nowIso(), card.id);
+      .then(() => { run("UPDATE subscriptions SET status='paused', paused_reason='pix_paid', reactivate_at=?, paused_at=?, fail_count=0, fallback_sent_at=NULL, updated_at=? WHERE id=?", reactivateAt, nowIso(), nowIso(), card.id);
         log('Cartão pausado (ciclo pago no Pix)', 'linha=', lineId, 'retomar=', reactivateAt); })
       .catch((e) => log('Falha ao pausar cartão após Pix:', e.message));
   } catch (e) { log('pauseCardForPixCycle erro:', e.message); }

@@ -62,6 +62,11 @@ const LIVE = "(status='authorized' OR (status='paused' AND paused_reason='long_p
 export const savedCardSub = (lineId) => one(`SELECT * FROM subscriptions WHERE line_id=? AND method='card' AND gateway='mercadopago' AND ${LIVE} AND fail_count=0 ORDER BY id DESC LIMIT 1`, Number(lineId));
 /** Já tem renovação automática no cartão (mesmo com recusa ou pausada): pagar no cartão mantém o cartão salvo. */
 export const keepsCard = (lineId) => Boolean(lineId && one("SELECT 1 AS x FROM subscriptions WHERE line_id=? AND method='card' AND gateway='mercadopago' AND status IN ('authorized','paused')", Number(lineId)));
+/** Cartão salvo que o banco recusou e ainda não foi resolvido. */
+export function refusedCard(lineId) {
+  const s = one("SELECT card_masked, status, fail_count FROM subscriptions WHERE line_id=? AND method='card' AND gateway='mercadopago' AND status NOT IN ('cancelled','cancel_pending') ORDER BY id DESC LIMIT 1", Number(lineId));
+  return s?.fail_count > 0 ? { masked: s.card_masked || '' } : null;
+}
 export function savedCard(lineId) {
   const s = savedCardSub(lineId);
   if (!s) return null;

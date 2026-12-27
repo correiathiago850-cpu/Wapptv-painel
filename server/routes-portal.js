@@ -13,7 +13,7 @@ import { seal, open } from './crypto-box.js';
 import { readLoginToken, samePassword } from './login-link.js';
 import { fail, situation, daysLeft, str, wa, nowIso, log, phoneOrFail } from './util.js';
 import { checkCoupon, isFirstOnly, deviceOf, ensureDevice, usedOnce, cpfKey, couponByCode, alreadyCustomer, usedCode } from './coupons.js';
-import { offerBy, planOptions, contact, payMethod, savedCard, savedCardSub, keepsCard } from './offers.js';
+import { offerBy, planOptions, contact, payMethod, savedCard, savedCardSub, keepsCard, refusedCard } from './offers.js';
 import { emailLinks, setOptout } from './email.js';
 import { mpConfig, createPreference, createPixPayment, createCardPayment, setSubscriptionCard, getSubscription, getPayment, findPaymentByRef } from './mercadopago.js';
 import { noteRepeat } from './trial-repeats.js';
@@ -678,7 +678,7 @@ export const portalRoutes = {
     return {
       username: l.username, expDate: l.expDate || null, expired: Boolean(l.expDate && Date.parse(l.expDate) < Date.now()),
       hadPromo: o.codes !== '[]', promoUsed: Boolean(o.used_at), promoUntil: promos.length ? o.expires_at : null,
-      promos, plans: normal, currentPlanId: p.plan_id || null, method: payMethod(l.id), savedCard: saved, publicKey: mpConfig().publicKey || '', email: p.email || '',
+      promos, plans: normal, currentPlanId: p.plan_id || null, method: payMethod(l.id), savedCard: saved, refused: refusedCard(l.id), publicKey: mpConfig().publicKey || '', email: p.email || '',
       pix: pixReady(), card: mpConfig().configured && Boolean(mpConfig().publicKey), needCpf: pixGateway() === 'asaas' && String(p.cpf || '').replace(/\D/g, '').length !== 11,
     };
   },
