@@ -62,19 +62,25 @@
     display:inline-flex;align-items:center;justify-content:center;gap:8px}
   .btn-green{background:var(--green);color:#fff}
   .btn-green:hover{background:#16a34a}
-  /* Ajuda para instalar (enquanto o app não está nas lojas) */
-  .install-help{margin:14px 0 12px;padding:14px;border:1.5px solid var(--green);border-radius:14px;background:rgba(34,197,94,.08)}
-  .install-help b{font-size:1rem;color:var(--ink)}
-  .install-help p{margin:6px 0 12px;font-size:.88rem;line-height:1.5;color:var(--muted)}
-  .install-help .btn + .btn{margin-top:8px}
-  .install-help b{display:block;margin-bottom:10px}
-  .install-help p{margin:-4px 0 12px}
-  .stores{margin:16px 0 4px;text-align:center}
+  /* Tela "acesso liberado" (teste e compra) */
+  .done{text-align:center}
+  .done h4{font-size:1.35rem;margin:0 0 6px}
+  .done .lead{margin:0 0 12px;color:var(--muted);font-size:.95rem}
+  .creds{text-align:left;background:var(--bg-2);border:1px solid var(--line);border-radius:14px;padding:6px 14px 10px}
+  .cred{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+  .cred span{color:var(--muted);font-size:.88rem}
+  .cred b{font-size:1.2rem;word-break:break-all;color:var(--ink)}
+  .copy{display:block;width:100%;padding:10px 0 2px;border:0;background:none;color:#4ade80;font:inherit;font-size:.88rem;font-weight:700;cursor:pointer}
+  .step{margin-top:20px}
+  .step>b{display:block;margin-bottom:9px;font-size:.98rem;color:var(--ink)}
+  .step p{margin:8px 0 0;font-size:.85rem;color:var(--muted)}
   .stores-row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
   .stores-row img{height:44px;width:auto;display:block}
-  .stores p{margin:8px 0 0;font-size:.82rem;color:var(--muted)}
-  .keep{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
-  .keep p{margin:0 0 10px;font-size:.92rem;color:var(--ink)}
+  .btn.as-link{display:inline;width:auto;padding:0;background:none;color:#4ade80;font-size:inherit;font-weight:600;text-decoration:underline}
+  .minis{display:flex;gap:10px;margin-top:22px;padding-top:16px;border-top:1px solid var(--line)}
+  .btn.mini{flex:1;width:auto;display:flex;align-items:center;justify-content:center;gap:7px;padding:10px 8px;font-size:.86rem;background:var(--card-hi);border:1px solid var(--line);color:var(--ink)}
+  .saved{margin:14px 0 0;font-size:.78rem;color:var(--muted)}
+  .forget{padding:4px;border:0;background:none;color:var(--muted);font:inherit;font-size:.8rem;text-decoration:underline;cursor:pointer}
   .access-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 16px;padding:10px 14px;border:1px solid var(--green);border-radius:12px;font-size:.88rem;color:var(--ink)}
   .access-bar .btn{padding:8px 14px;font-size:.85rem;background:var(--green);color:#fff;white-space:nowrap}
   .forget{display:block;margin:12px auto 0;padding:6px;border:0;background:none;color:var(--muted);font:inherit;font-size:.8rem;text-decoration:underline;cursor:pointer}

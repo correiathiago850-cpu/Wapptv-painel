@@ -37,17 +37,14 @@ export const WELCOME_DEFAULT_SUBJECT = 'Bem-vindo à Wapp TV! 🎉';
 // E-mail enviado NA HORA em que o TESTE grátis é criado (texto próprio, editável no painel).
 export const TRIAL_WELCOME_DEFAULT_MSG = `Olá {nome}! 👋
 # Seu teste grátis foi liberado! 🎉
-Você já pode assistir à Wapp TV por 4 horas, com canais ao vivo, filmes e séries.
-**Seus dados de acesso:**
+Este é o seu acesso. Ele vale por 4 horas:
 {acesso}
-📲 Instale nosso aplicativo Wapp TV e entre com o usuário e a senha acima.
-{botao_app}
-📺 **Quer assistir na TV?** Acesse o Portal do Cliente para ativar na sua TV.
+**📺 Para assistir na TV**
 {botao_tv}
-{botao_portal}
-**Gostou?** Assine e continue com o mesmo usuário e senha, sem interrupção.
+**📱 Para assistir no celular**
+{botao_app}
+**💚 Gostou? Continue assistindo**
 {botao_ativar}
-Equipe Wapp TV 💙
 {botao_whatsapp}`;
 export const TRIAL_WELCOME_DEFAULT_SUBJECT = 'Seu teste grátis da Wapp TV foi liberado! 🎉';
 
@@ -135,23 +132,23 @@ export function welcomeConfig() {
 }
 
 // Configuração do e-mail do TESTE grátis (enviado na hora da criação do teste).
-// Texto do teste ou da compra salvo ANTES de existirem o aviso da TV e o botão do WhatsApp: ganha o
+// Texto da compra salvo ANTES de existirem o aviso da TV e o botão do WhatsApp: ganha o
 // aviso e os botões junto do botão do portal, e o WhatsApp no fim. Depois de salvar de novo no
 // painel, vale exatamente o que está escrito lá.
-function withWhatsapp(msg, trial) {
+function withWhatsapp(msg) {
   if (msg.includes('{botao_whatsapp}')) return msg;
   const lines = msg.split(/\r?\n/);
   const i = lines.findIndex((l) => l.trim() === '{botao_portal}');
-  if (i >= 0) lines.splice(i, 1, '📺 **Quer assistir na TV?** Acesse o Portal do Cliente para ativar na sua TV.', '{botao_tv}', '{botao_portal}',
-    ...(trial ? ['**Gostou?** Assine e continue com o mesmo usuário e senha, sem interrupção.', '{botao_ativar}'] : []));
+  if (i >= 0) lines.splice(i, 1, '📺 **Quer assistir na TV?** Acesse o Portal do Cliente para ativar na sua TV.', '{botao_tv}', '{botao_portal}');
   return [...lines, '{botao_whatsapp}'].join('\n');
 }
+// Texto salvo antes do e-mail curto (dez/2026) dá lugar ao novo padrão; salvou de novo, vale o salvo.
 export function trialWelcomeConfig() {
   const s = getSetting('automsg', {}) || {};
   return {
     enabled: s.trial_welcome_enabled !== false,
     subject: typeof s.trial_welcome_subject === 'string' && s.trial_welcome_subject.trim() ? s.trial_welcome_subject : TRIAL_WELCOME_DEFAULT_SUBJECT,
-    message: typeof s.trial_welcome_msg === 'string' && s.trial_welcome_msg.trim() ? (s.trial_welcome_wa ? s.trial_welcome_msg : withWhatsapp(s.trial_welcome_msg, true)) : TRIAL_WELCOME_DEFAULT_MSG,
+    message: typeof s.trial_welcome_msg === 'string' && s.trial_welcome_msg.trim() && s.trial_welcome_wa ? s.trial_welcome_msg : TRIAL_WELCOME_DEFAULT_MSG,
   };
 }
 
@@ -322,7 +319,7 @@ function storeButtons(device, helpUrl) {
   const apple = badge('badge-app-store.png', 'App Store', 132, s.ios);
   // Aparelho do cliente primeiro; sem saber qual é, Google Play primeiro.
   const missing = [!s.android && 'Google Play', !s.ios && 'App Store'].filter(Boolean);
-  const soon = missing.length ? `<p style="margin:0 0 16px;font-size:14px;line-height:1.5;color:#9fb0c9">Em breve ${missing.length === 2 ? 'nas lojas' : `na ${missing[0]}`}. Enquanto isso, <a href="${esc(helpUrl)}" style="color:#4ade80">veja como instalar no Portal do Cliente</a>.</p>` : '';
+  const soon = missing.length ? `<p style="margin:0 0 16px;font-size:14px;line-height:1.5;color:#9fb0c9">Em breve ${missing.length === 2 ? 'nas lojas' : `na ${missing[0]}`}. <a href="${esc(helpUrl)}" style="color:#4ade80">Veja como instalar</a></p>` : '';
   return `<div style="margin:6px 0 4px;font-size:0;line-height:0">${device === 'ios' ? apple + play : play + apple}</div>${soon}`;
 }
 const storeText = (t, device) => { return device === 'android' ? t : t.replace(/Play Store/g, device === 'ios' ? 'App Store' : 'Play Store ou App Store'); };
@@ -371,12 +368,12 @@ function planLabel(days) {
 // Negrito simples (**texto**) depois de escapar o HTML.
 function mdInline(s) { return esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>'); }
 // Ajuda discreta no fim do e-mail: frase pequena + botão pequeno.
-function helpWhats(ctx) {
+function helpWhats(ctx, portal) {
   const text = `Olá! ${ctx.isTrial ? 'Estou no teste grátis da' : 'Sou cliente da'} Wapp TV${ctx.username ? ` (usuário ${ctx.username})` : ''} e preciso de ajuda.`;
   const url = `https://wa.me/${siteWhatsapp().replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:18px 0 0;border-top:1px solid #1f2d49"><tr>
-    <td style="padding:14px 10px 0 0;font-size:13px;color:#9fb0c9">Precisa de ajuda?</td>
-    <td align="right" style="padding:14px 0 0"><a href="${esc(url)}" style="display:inline-block;padding:6px 14px;border:1px solid #16a34a;border-radius:999px;font-size:13px;font-weight:700;color:#4ade80;text-decoration:none">Chamar no WhatsApp</a></td>
+    <td style="padding:14px 10px 0 0;font-size:13px;color:#9fb0c9">${ctx.isTrial ? `<a href="${esc(portal)}" style="color:#9fb0c9">Portal do Cliente</a>` : 'Precisa de ajuda?'}</td>
+    <td align="right" style="padding:14px 0 0"><a href="${esc(url)}" style="display:inline-block;padding:6px 14px;border:1px solid #16a34a;border-radius:999px;font-size:13px;font-weight:700;color:#4ade80;text-decoration:none">${ctx.isTrial ? 'Ajuda no WhatsApp' : 'Chamar no WhatsApp'}</a></td>
   </tr></table>`;
 }
 // Renderiza o e-mail de compra a partir de um TEXTO-MODELO editável, com tokens e blocos.
@@ -390,9 +387,9 @@ function renderWelcomeTemplate(tmpl, ctx) {
     '{acesso}': () => credsHtml(creds),
     '{botao_portal}': () => btnOutline('Portal do Cliente', to('portal')),
     '{botao_app}': () => storeButtons(ctx.device, to('tv')),
-    '{botao_tv}': () => btnHtml('📺 Ativar na TV', to('tv')),
-    '{botao_ativar}': () => btnHtml('Assinar com este acesso', to('ativar')),
-    '{botao_whatsapp}': () => helpWhats(ctx),
+    '{botao_tv}': () => btnHtml('Ativar na TV', to('tv')),
+    '{botao_ativar}': () => btnOutline('Assinar com este acesso', to('ativar')),
+    '{botao_whatsapp}': () => helpWhats(ctx, to('portal')),
   };
   const fillTokens = (s) => s
     .replace(/\{nome\}/gi, ctx.name || '')
@@ -488,7 +485,8 @@ export async function sendStageEmail(stageKey, ctx) {
     // Teste grátis usa o texto próprio de TESTE; compra usa o texto de compra.
     const wc = ctx.isTrial ? trialWelcomeConfig() : welcomeConfig();
     if (!wc.enabled) return { ok: false, skipped: true, reason: ctx.isTrial ? 'Mensagem do teste desligada.' : 'Mensagem de compra desligada.' };
-    const tmpl = (ctx.welcomeMsg && ctx.welcomeMsg.trim()) ? withWhatsapp(ctx.welcomeMsg, ctx.isTrial) : wc.message;
+    // O teste usa sempre o texto da tela "1. Teste grátis"; a compra pode ter texto por plano.
+    const tmpl = (!ctx.isTrial && ctx.welcomeMsg && ctx.welcomeMsg.trim()) ? withWhatsapp(ctx.welcomeMsg) : wc.message;
     const subject = (ctx.welcomeSubject && ctx.welcomeSubject.trim()) ? ctx.welcomeSubject : wc.subject;
     const html = renderWelcomeTemplate(tmpl, {
       name: ctx.name, username: ctx.username, password: ctx.password,

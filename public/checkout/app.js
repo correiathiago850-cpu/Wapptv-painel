@@ -202,15 +202,6 @@ function portalButton(label, url, cls, c) {
   });
   return btn;
 }
-// "Ativar na TV" vai à aba dos aplicativos; "Portal do Cliente", à página inicial.
-function portalHelp(c, noStore) {
-  return el('div', { class: 'install-help' },
-    el('b', {}, 'Acesse o Portal do Cliente para ativar na sua TV'),
-    noStore ? el('p', {}, 'Lá você também vê como instalar no celular.') : null,
-    portalButton('📺 Ativar na TV', '/area-cliente/#/aplicativos', 'btn-green', c),
-    portalButton('Portal do Cliente', '/area-cliente/#/', 'btn-dark', c));
-}
-
 // Sai da tela de acesso para os planos (limpa o "?trial=1" para não reabrir o teste).
 function leaveAccess() {
   history.replaceState(null, '', '/checkout/');
@@ -226,33 +217,29 @@ async function renderSuccess(d) {
   setDemoBanner(false);
   const c = d.credentials || {};
   const pub = await getPublic();
-  const row = (label, val) => el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-top:1px dashed var(--line)' },
-    el('span', { style: 'color:var(--muted);font-size:.85rem' }, label),
-    el('b', { style: 'font-size:1.1rem;word-break:break-all;color:var(--ink)' }, val || '—'));
-  const missing = [!pub.playstoreUrl && 'Google Play', !pub.appstoreUrl && 'App Store'].filter(Boolean);
-  const isRenew = d.type === 'renew';
-  const stores = isRenew ? null : el('div', { class: 'stores' },
-    el('div', { class: 'stores-row' }, storeBadge('badge-google-play.png', 'Google Play', pub.playstoreUrl), storeBadge('badge-app-store.png', 'App Store', pub.appstoreUrl)),
-    missing.length ? el('p', {}, missing.length === 2 ? 'Em breve nas lojas' : `Em breve na ${missing[0]}`) : null);
+  const row = (label, val) => el('div', { class: 'cred' }, el('span', {}, label), el('b', {}, val || '—'));
+  const isTrial = d.type === 'trial'; const isRenew = d.type === 'renew';
+  const soon = [!pub.playstoreUrl && 'Google Play', !pub.appstoreUrl && 'App Store'].filter(Boolean);
   showAccessBar(false);
   removeTestToast();
-  view.replaceChildren(el('div', { class: 'co' },
-    el('div', { class: 'panel', style: 'text-align:center' },
-      el('div', { style: 'font-size:2.4rem;line-height:1' }, '🎉'),
-      el('h4', { style: 'margin-top:8px' }, d.type === 'trial' ? 'Teste grátis liberado! 🎉' : (d.type === 'new' ? 'Assinatura confirmada!' : (d.type === 'renew' ? 'Renovação confirmada!' : 'Acesso liberado!'))),
-      el('p', { class: 'trust', style: 'justify-content:center' }, c.username ? (d.note || 'Sua conta está pronta. Guarde seus dados de acesso:') : 'Seu acesso foi liberado com sucesso.'),
-      c.username ? el('div', { style: 'text-align:left;background:var(--bg-2);border:1px solid var(--line);border-radius:12px;padding:12px;margin:12px 0' }, row('Usuário', c.username), row('Senha', c.password)) : null,
-      c.username ? el('p', { class: 'trust', style: 'justify-content:center;font-size:.82rem;color:#9fb0cc' }, 'No portal, entre com o usuário e a senha acima.') : null,
-      el('p', { class: 'trust', style: 'justify-content:center;font-size:.8rem;color:#9fb0cc' }, '📌 Pode fechar esta tela: seus dados ficam salvos neste aparelho por 24 horas e também foram para o seu e-mail.'),
-      isRenew ? el('a', { class: 'btn btn-green btn-block', href: '/area-cliente/', style: 'margin-top:4px' }, 'Abrir portal do cliente') : portalHelp(c, missing.length > 0),
-      stores,
-      isRenew ? null : helpButton('Precisa de ajuda para instalar ou entrar?', 'Chamar no WhatsApp',
-        `Olá! Acabei de ${d.type === 'trial' ? 'liberar o teste grátis da' : 'assinar a'} Wapp TV${c.username ? ` (usuário ${c.username})` : ''} e preciso de ajuda para começar a assistir.`),
-      // Saídas claras desta tela: assinar com o MESMO acesso, ou apagar os dados deste aparelho.
-      d.type === 'trial'
-        ? el('div', { class: 'keep' }, el('p', {}, 'Gostou? Assine e continue com o mesmo usuário e senha.'), portalButton('✅ Assinar com este acesso', '/checkout/?ativar=1', 'btn-green', c))
-        : el('button', { class: 'btn btn-dark btn-block', style: 'margin-top:14px', onclick: () => leaveAccess() }, 'Ver planos'),
-      c.username ? el('button', { class: 'forget', onclick: () => { clearAccess(); leaveAccess(); } }, 'Apagar estes dados do aparelho') : null)));
+  const copy = el('button', { class: 'copy' }, 'Copiar usuário e senha');
+  copy.addEventListener('click', () => { navigator.clipboard?.writeText(`Usuário: ${c.username}\nSenha: ${c.password || ''}`).then(() => { copy.textContent = 'Copiado ✓'; setTimeout(() => { copy.textContent = 'Copiar usuário e senha'; }, 1800); }, () => {}); });
+  const step = (title, ...kids) => el('div', { class: 'step' }, el('b', {}, title), ...kids);
+  view.replaceChildren(el('div', { class: 'co' }, el('div', { class: 'panel done' },
+    el('h4', {}, isTrial ? 'Teste grátis liberado! 🎉' : d.type === 'new' ? 'Assinatura confirmada! 🎉' : isRenew ? 'Renovação confirmada! 🎉' : 'Acesso liberado! 🎉'),
+    el('p', { class: 'lead' }, c.username ? (d.note || (isTrial ? 'Este é o seu acesso. Ele vale por 4 horas:' : 'Este é o seu acesso:')) : 'Seu acesso foi liberado com sucesso.'),
+    c.username ? el('div', { class: 'creds' }, row('Usuário', c.username), row('Senha', c.password), copy) : null,
+    isRenew ? portalButton('Portal do Cliente', '/area-cliente/#/', 'btn-green', c) : [
+      step('📺 Para assistir na TV', portalButton('Ativar na TV', '/area-cliente/#/aplicativos', 'btn-green', c)),
+      step('📱 Para assistir no celular',
+        el('div', { class: 'stores-row' }, storeBadge('badge-google-play.png', 'Google Play', pub.playstoreUrl), storeBadge('badge-app-store.png', 'App Store', pub.appstoreUrl)),
+        soon.length ? el('p', {}, soon.length === 2 ? 'Em breve nas lojas. ' : `Em breve na ${soon[0]}. `, portalButton('Veja como instalar', '/area-cliente/#/aplicativos', 'as-link', c)) : null),
+      isTrial ? step('💚 Gostou? Continue assistindo', portalButton('Assinar com este acesso', '/checkout/?ativar=1', 'wa-btn', c)) : null,
+      el('div', { class: 'minis' }, portalButton('Portal do Cliente', '/area-cliente/#/', 'mini', c),
+        helpLink('Ajuda', `Olá! Acabei de ${isTrial ? 'liberar o teste grátis da' : 'assinar a'} Wapp TV${c.username ? ` (usuário ${c.username})` : ''} e preciso de ajuda para começar a assistir.`)),
+    ],
+    c.username ? el('p', { class: 'saved' }, 'Salvo neste aparelho por 24 horas e enviado ao seu e-mail. ', el('button', { class: 'forget', onclick: () => { clearAccess(); leaveAccess(); } }, 'Apagar daqui')) : null,
+    isTrial ? null : el('button', { class: 'forget', onclick: () => leaveAccess() }, 'Ver planos'))));
 }
 
 // Configurações públicas (nº de suporte, etc.), buscadas uma vez e guardadas.
@@ -261,6 +248,15 @@ async function getPublic() { if (_pub) return _pub; try { _pub = await fetch('/a
 
 // Botão de ajuda no WhatsApp, com a mensagem já escrita. Só aparece se houver número.
 const IC_WA = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.6.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.3a.5.5 0 0 0 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 2.9 2.9 0 0 0-.9 2.2 5 5 0 0 0 1.1 2.7 11.6 11.6 0 0 0 4.5 4c1.7.7 2.3.7 3.1.6a2.7 2.7 0 0 0 1.8-1.3 2.2 2.2 0 0 0 .1-1.2c0-.1-.2-.2-.5-.3z"/></svg>';
+function helpLink(label, text) {
+  const a = el('a', { class: 'btn mini', target: '_blank', rel: 'noopener', style: 'display:none' }, el('span', { html: IC_WA, style: 'display:inline-flex' }), label);
+  getPublic().then((pub) => {
+    const digits = String(pub.supportWhatsapp || '').replace(/\D/g, '');
+    if (digits.length < 10) return;
+    a.href = `https://wa.me/${digits}?text=${encodeURIComponent(text)}`; a.style.display = '';
+  });
+  return a;
+}
 function helpButton(title, label, text) {
   const box = el('div', { class: 'wa-help', style: 'display:none' });
   getPublic().then((pub) => {
