@@ -7,6 +7,7 @@ import { nowIso } from './util.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS trial_repeats (id INTEGER PRIMARY KEY, at TEXT NOT NULL, name TEXT, email TEXT, whatsapp TEXT,
   reason TEXT NOT NULL, ip TEXT, email_key TEXT, phone_key TEXT, device_id TEXT)`);
+db.exec('CREATE TABLE IF NOT EXISTS trial_calls (key TEXT PRIMARY KEY, at TEXT NOT NULL)'); // quem o dono já chamou no WhatsApp
 const add = (x) => run('INSERT INTO trial_repeats(at, name, email, whatsapp, reason, ip, email_key, phone_key, device_id) VALUES(?,?,?,?,?,?,?,?,?)',
   x.at, x.name || '', x.email || '', x.whatsapp || '', x.reason, x.ip || '', emailKey(x.email) || null, phoneKey(x.whatsapp) || null, x.deviceId || null);
 // Uma vez só: aproveita os bloqueios antigos do histórico (que guardava só e-mail, motivo e internet).
@@ -27,7 +28,7 @@ export function noteRepeat(x) {
 
 function trials() {
   const list = all("SELECT f.*, o.payer_name AS name FROM free_trials f LEFT JOIN checkout_orders o ON o.ref=f.order_ref WHERE f.username!=''")
-    .map((t) => ({ name: t.name || '', email: t.email || '', phone: t.whatsapp || '', username: t.username, at: t.created_at, ip: t.ip, device: t.device_id, e: t.email_key || emailKey(t.email), p: t.phone_key || phoneKey(t.whatsapp) }));
+    .map((t) => ({ ft: t.id, name: t.name || '', email: t.email || '', phone: t.whatsapp || '', username: t.username, at: t.created_at, ip: t.ip, device: t.device_id, e: t.email_key || emailKey(t.email), p: t.phone_key || phoneKey(t.whatsapp) }));
   // "Zerar testes" apaga a lista acima; o pedido do teste continua guardado.
   const have = new Set(list.map((t) => t.username));
   for (const o of all("SELECT * FROM checkout_orders WHERE status='test_fulfilled' AND amount_cents=0")) {
@@ -49,7 +50,7 @@ export function repeatReport(q = '') {
     const key = first ? `${first.username}|${by === 'ip' ? r.email_key || 'ip' : ''}` : `x${r.email_key || r.ip || r.id}`;
     if (!groups.has(key)) {
       const l = first && byUser.get(first.username);
-      groups.set(key, { sure: by !== 'ip', by: new Set(), attempts: [], first: first && { name: first.name, email: first.email, phone: first.phone, username: first.username, at: first.at, customerId: l?.id || null, paid: alreadyCustomer({ email: first.email, phone: first.phone, lineId: l?.id }) } });
+      groups.set(key, { key, calledAt: one('SELECT at FROM trial_calls WHERE key=?', key)?.at || null, sure: by !== 'ip', by: new Set(), attempts: [], first: first && { ft: first.ft || null, name: first.name, email: first.email, phone: first.phone, username: first.username, at: first.at, customerId: l?.id || null, paid: alreadyCustomer({ email: first.email, phone: first.phone, lineId: l?.id }) } });
     }
     const g = groups.get(key); g.by.add(by);
     g.attempts.push({ at: r.at, name: r.name, email: r.email, phone: r.whatsapp, newData: Boolean(first && ((r.email_key && first.e && r.email_key !== first.e) || (r.phone_key && first.p && r.phone_key !== first.p))) });
@@ -58,4 +59,16 @@ export function repeatReport(q = '') {
   const hit = (x) => x && ([x.name, x.email, x.username].some((v) => String(v || '').toLowerCase().includes(s)) || (num.length >= 4 && String(x.phone || '').replace(/\D/g, '').includes(num)));
   const items = [...groups.values()].filter((g) => !s || hit(g.first) || g.attempts.some(hit)).map((g) => ({ ...g, by: [...g.by], total: g.attempts.length, attempts: g.attempts.slice(0, 20) }));
   return { people: items.length, attempts: items.reduce((n, g) => n + g.total, 0), items: items.slice(0, 200) };
+}
+
+export const markCalled = (key) => run('INSERT INTO trial_calls(key, at) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET at=excluded.at', String(key).slice(0, 200), nowIso());
+
+/** Quem deve receber o e-mail automático: tentou de novo há 1 h ou mais (até 3 dias), é a
+ *  mesma pessoa com certeza, o primeiro teste já acabou e ainda não assinou. */
+export function repeatsToEmail() {
+  const now = Date.now(); const H = 3600_000;
+  return repeatReport().items.filter((g) => {
+    const last = Date.parse(g.attempts[0].at);
+    return g.sure && g.first?.ft && !g.first.paid && now - last >= H && now - last <= 72 * H && now >= Date.parse(g.first.at) + 4 * H;
+  }).map((g) => one('SELECT * FROM free_trials WHERE id=?', g.first.ft)).filter((t) => t?.email);
 }

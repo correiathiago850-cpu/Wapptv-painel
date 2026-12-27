@@ -1,6 +1,7 @@
 // Envio de e-mails automáticos com design, via Resend.
 // A chave do Resend fica guardada CRIPTOGRAFADA em getSetting('automsg').resend_key_enc
 // (nunca é devolvida pela API nem vai pro código). As 7 etapas (régua) ficam na mesma config.
+import { repeatsToEmail } from './trial-repeats.js';
 import { getSetting, setSetting, run, one, all, appSettings, DEFAULT_SETTINGS } from './db.js';
 import { open, seal } from './crypto-box.js';
 import { log, nowIso, daysLeft, DAY } from './util.js';
@@ -635,17 +636,20 @@ export const TRIAL_STAGES = [
   { key: 'trial_expired', label: 'Quando o teste acaba', hoursFromExpiry: 0 },
   { key: 'trial_after24h', label: '24 horas depois', hoursFromExpiry: 24 },
   { key: 'trial_after7d', label: '7 dias depois', hoursFromExpiry: 168 },
+  { key: 'trial_repeat', label: 'Tentou fazer outro teste (1 hora depois da tentativa)', hoursFromExpiry: null }, // não depende do fim do teste
 ];
 export const TRIAL_DEFAULT_SUBJECT = {
   trial_before1h: 'Seu teste está acabando ⏳',
   trial_expired: 'Seu teste acabou — continue assistindo! 📺',
   trial_after24h: 'Que tal voltar pra Wapp TV? 💚',
   trial_after7d: '50% de desconto no seu primeiro mês 🎁',
+  trial_repeat: 'Quer continuar assistindo? Deu tudo certo no teste? 💚',
 };
 export const TRIAL_DEFAULT_MSG = {
   trial_before1h: 'Oi {nome}! Seu teste grátis da Wapp TV acaba em cerca de 1 hora.\nGostou da experiência? Garanta já o seu acesso e não pare de assistir aos seus canais, filmes e séries favoritos.\nUse o código {cupom} no checkout e aproveite!',
   trial_expired: 'Oi {nome}! Seu teste grátis acabou, mas a diversão não precisa parar. 😊\nAssine agora e volte a assistir tudo em alta definição, sem travamento.\nUse o código {cupom} no checkout.',
   trial_after24h: 'Oi {nome}! Passou 1 dia desde o seu teste na Wapp TV.\nQue tal voltar? Com o código {cupom} você assina com uma condição especial. É rápido, fácil e sem complicação.',
+  trial_repeat: 'Oi {nome}! Vimos que você quis fazer outro teste na Wapp TV. O teste grátis é um por pessoa, mas dá para continuar assistindo agora mesmo.\nCom o código {cupom} você ganha {desconto} de desconto no primeiro pagamento.\nTeve alguma dificuldade para instalar ou assistir? Fale com o nosso suporte que a gente ajuda.',
   trial_after7d: 'Oi {nome}! Liberamos um presente só seu: {desconto} de desconto no primeiro mês do Plano Mensal da Wapp TV.\nSeu cupom: {cupom}\nEle vale por 3 dias, até {validade}, só no Plano Mensal. Na hora de assinar, use este mesmo e-mail.\nDepois do primeiro mês, a renovação é pelo preço normal do plano.',
 };
 
@@ -661,7 +665,7 @@ export function trialConfig() {
         key: st.key, label: st.label, hoursFromExpiry: st.hoursFromExpiry,
         enabled: d.enabled !== false,
         // Cada mensagem tem o seu cupom ('' = sem cupom).
-        coupon: typeof d.coupon === 'string' ? d.coupon : (s.trial_promo_code || ''),
+        coupon: typeof d.coupon === 'string' ? d.coupon : st.key === 'trial_repeat' ? 'VOLTA10' : (s.trial_promo_code || ''),
         subject: (typeof d.subject === 'string' && d.subject.trim()) ? d.subject : TRIAL_DEFAULT_SUBJECT[st.key],
         message: (typeof d.message === 'string' && d.message.trim()) ? d.message : TRIAL_DEFAULT_MSG[st.key],
       };
@@ -687,7 +691,8 @@ export function emailMap() {
       { title: '1. Teste grátis', hint: 'Para quem fez o teste pelo site e ainda não assinou.', items: [
         row('trial_welcome', 'Teste liberado', 'Na hora, com usuário e senha', trialWelcomeConfig().enabled, [], 'mensagens-teste'),
         t('trial_before1h', 'Teste acabando', '1 hora antes de acabar'), t('trial_expired', 'Teste acabou', 'Quando acaba'),
-        t('trial_after24h', 'Convite para assinar', '24 horas depois'), t('trial_after7d', '50% no primeiro mês', '7 dias depois')] },
+        t('trial_after24h', 'Convite para assinar', '24 horas depois'), t('trial_after7d', '50% no primeiro mês', '7 dias depois'),
+        t('trial_repeat', 'Tentou fazer outro teste', '1 hora depois da tentativa, uma vez por pessoa')] },
       { title: '2. Compra', hint: 'Para quem acabou de assinar.', items: [
         row('welcome', 'Compra confirmada', 'Na hora, com usuário e senha', welcomeConfig().enabled, [], 'mensagens-compra'),
         a('upsell7', 'Oferta de 3 meses ou 1 ano', '7 dias depois de assinar o mensal')] },
@@ -919,6 +924,7 @@ export function setupCampaigns() {
 
 // Varredura dos testes grátis: envia cada etapa uma única vez, no horário certo.
 let trialRunning = false;
+const sentWithin = (ref, hours, stage = '') => Boolean(one(`SELECT 1 AS x FROM email_log WHERE line_id=0 AND ref=? AND sent_at>? ${stage ? 'AND stage=?' : ''}`, ref, new Date(Date.now() - hours * 3600_000).toISOString(), ...(stage ? [stage] : [])));
 export async function runTrialEmails() {
   const cfg = trialConfig();
   if (trialRunning || !cfg.enabled) return;
@@ -936,7 +942,7 @@ export async function runTrialEmails() {
       // Converteu? (assinou um plano pago com o mesmo e-mail depois do teste) → não manda win-back.
       const converted = paidOrders(ft.email).some((o) => o.created_at >= ft.created_at);
       for (const st of cfg.stages) {
-        if (!st.enabled) continue;
+        if (!st.enabled || st.hoursFromExpiry === null) continue;
         const threshold = expiry + st.hoursFromExpiry * 3600_000;
         if (now < threshold) continue; // ainda não chegou a hora
         if (now - threshold > 6 * 3600_000) continue; // alvo passou há muito (não reenvia retroativo)
@@ -944,9 +950,19 @@ export async function runTrialEmails() {
         if (converted) continue; // já virou cliente: não manda e-mail de reconquista
         const ref = `ft${ft.id}`;
         if (alreadySent(0, st.key, ref)) continue;
+        // Acabou de receber o e-mail de quem tentou repetir (mesma oferta): não manda outro no mesmo dia.
+        if (st.key === 'trial_after24h' && sentWithin(ref, 20, 'trial_repeat')) continue;
         const r = await sendTrialStage(st, ft, cfg, emCfg);
         if (r.ok) { markSent(0, st.key, ref, r.id); sent++; }
       }
+    }
+    // Tentou fazer outro teste: chama enquanto o interesse está quente, uma vez por pessoa.
+    const rep = cfg.stages.find((x) => x.key === 'trial_repeat');
+    if (rep.enabled) for (const ft of repeatsToEmail()) {
+      const ref = `ft${ft.id}`; const to7d = Date.parse(ft.created_at) + (TRIAL_DURATION_H + 168) * 3600_000 - now;
+      if (alreadySent(0, 'trial_repeat', ref) || sentWithin(ref, 3) || sentWithin(ref, 20, 'trial_after24h') || (to7d > 0 && to7d < 20 * 3600_000)) continue;
+      const r = await sendTrialStage(rep, ft, cfg, emCfg);
+      if (r.ok) { markSent(0, 'trial_repeat', ref, r.id); sent++; }
     }
   } catch (e) { log('runTrialEmails erro:', e.message); }
   finally { trialRunning = false; if (sent) log('E-mails de teste enviados:', sent); }
@@ -974,4 +990,18 @@ export async function sendTestEmail(to, tmpl, { trial = false } = {}) {
     portalUrl: links.portal, device: '',
   });
   return sendEmail(to, `${wc.subject} (teste)`, html, emailConfig().senderPurchase);
+}
+
+// ---------- Mensagem pronta do WhatsApp (tela "Tentativas repetidas") ----------
+const REPEAT_WA_DEFAULT = 'Oi {nome}, tudo bem? Aqui é da Wapp TV. 😊\nVi que você quis fazer outro teste. Deu tudo certo no primeiro ou teve alguma dificuldade?\nSe quiser continuar assistindo, separei {desconto} de desconto no primeiro pagamento com o cupom {cupom}:\n{link}';
+export const repeatWaConfig = () => ({ message: (getSetting('automsg', {}) || {}).repeat_wa || REPEAT_WA_DEFAULT, standard: REPEAT_WA_DEFAULT });
+export function repeatWaText(name, sure) {
+  const first = String(name || '').trim().split(/\s+/)[0] || '';
+  if (!sure) return `Oi${first ? ` ${first}` : ''}, tudo bem? Aqui é da Wapp TV. 😊\nVi que você tentou fazer o teste grátis e não conseguiu. Quer ajuda?`;
+  const c = stageCoupon({ coupon: trialConfig().stages.find((x) => x.key === 'trial_repeat').coupon });
+  const url = new URL(emailLinks().checkout); if (c) url.searchParams.set('cupom', c.code);
+  const v = { nome: first, cupom: c?.code || '', desconto: !c ? '' : c.type === 'percent' ? `${c.value}%` : `R$ ${(c.value / 100).toFixed(2).replace('.', ',')}` };
+  let t = repeatWaConfig().message;
+  if (!c) t = t.split('\n').map((l) => (/\{(cupom|desconto)\}/i.test(l) ? 'Se quiser continuar assistindo, é só escolher um plano:' : l)).join('\n');
+  return t.replace(/\{(nome|cupom|desconto|link)\}/gi, (_, k) => (k.toLowerCase() === 'link' ? url.href : v[k.toLowerCase()])).replace(/ +([,!.])/g, '$1');
 }

@@ -82,7 +82,7 @@ export async function renderTrialMessages() {
     editor({ cfg: welcome, title: 'Teste liberado', intro: 'Sai na hora em que o teste é criado, com usuário e senha.', switchLabel: 'Enviar este e-mail', savePath: '/trial-welcome', testPath: '/trial-welcome/test', savedMsg: 'Mensagem do teste salva!' }),
     legendPanel(),
 
-    h('div', {}, h('h3', { style: 'margin:16px 0 0' }, 'Os 4 e-mails para quem não assinou'), ...stageEls.map((s) => s.box)),
+    h('div', {}, h('h3', { style: 'margin:16px 0 0' }, 'Os 5 e-mails para quem não assinou'), ...stageEls.map((s) => s.box)),
     catchup,
   );
   return wrap;

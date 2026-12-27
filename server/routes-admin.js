@@ -20,12 +20,12 @@ import { fulfillOrder, orderByRef } from './checkout.js';
 import { approvedPayment, problemCount } from './reconcile.js';
 import { runJob, jobByKey } from './extend.js';
 import { conversionReport, attributor } from './conversions.js';
-import { repeatReport } from './trial-repeats.js';
+import { repeatReport, markCalled } from './trial-repeats.js';
 import { getCover, setCover, resetCover, saveImage } from './site-cover.js';
 import { emailsOfLine, emailHistory } from './email-history.js';
 import { syncDeliveries, trackStatus, saveReadKey } from './email-tracking.js';
 import { resolveClientIp, trialKey } from './client-ip.js';
-import { autoConfig, emailLinks, emailMap, sampleEmail, sendSample, inviteConfig, catchupList, sendCatchup, sendTestEmail, welcomeConfig, trialWelcomeConfig, TRIAL_WELCOME_DEFAULT_MSG, TRIAL_WELCOME_DEFAULT_SUBJECT, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
+import { repeatWaText, repeatWaConfig, autoConfig, emailLinks, emailMap, sampleEmail, sendSample, inviteConfig, catchupList, sendCatchup, sendTestEmail, welcomeConfig, trialWelcomeConfig, TRIAL_WELCOME_DEFAULT_MSG, TRIAL_WELCOME_DEFAULT_SUBJECT, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
 import { refConfig, balance as refBalance, verifyCommission, verifyClientCommissions, verifyOwnerCommissions, adminSetCommission, adminAdjustByCode, markPayoutPaid, rejectPayout } from './referrals.js';
 
 // ---------- Visões ----------
@@ -332,7 +332,12 @@ export const adminRoutes = {
     return { ok: true, removed: n };
   },
   // Testes grátis: quantos IPs já usaram, limite configurável, e botão para liberar todos.
-  'GET /trial-repeats': async (ctx) => { await syncLines().catch(() => {}); return repeatReport(ctx.query.q); },
+  'GET /trial-repeats': async (ctx) => { await syncLines().catch(() => {}); const d = repeatReport(ctx.query.q);
+    for (const g of d.items) { const x = g.sure && g.first ? g.first : g.attempts[0]; g.waPhone = x.phone || ''; g.waText = repeatWaText(x.name, g.sure); g.emailAt = g.first?.ft ? one("SELECT sent_at FROM email_log WHERE line_id=0 AND stage='trial_repeat' AND ref=?", `ft${g.first.ft}`)?.sent_at || null : null; }
+    return { ...d, wa: repeatWaConfig(), emailOn: trialConfig().enabled && trialConfig().stages.find((x) => x.key === 'trial_repeat').enabled };
+  },
+  'POST /trial-repeats/called': (ctx) => { markCalled(ctx.body?.key || fail(400, 'Pessoa não encontrada.')); return { ok: true }; },
+  'PUT /trial-repeats/message': (ctx) => { const m = str(ctx.body?.message, 1000, 'Mensagem') || ''; setSetting('automsg', { ...(getSetting('automsg', {}) || {}), repeat_wa: m }); return repeatWaConfig(); },
   'GET /free-trials': (ctx) => {
     const s = appSettings();
     // Diagnóstico: o IP que o sistema enxerga para QUEM está no painel agora.
