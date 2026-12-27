@@ -660,10 +660,10 @@ function renderCheckout(plan) {
         initialization: { amount: Math.max(0.5, init.amountCents / 100) },
         callbacks: {
           onReady: () => {},
-          onSubmit: async (formData) => {
+          onSubmit: async (formData, extra) => {
             msg.className = 'coupon-msg'; msg.textContent = 'Processando o pagamento…';
             try {
-              const r = await apiPost('/api/portal/checkout/card', { ref: init.ref, ...formData });
+              const r = await apiPost('/api/portal/checkout/card', { ref: init.ref, last4: extra?.lastFourDigits, ...formData });
               if (r.status === 'approved') { location.href = `/checkout/retorno.html?ref=${encodeURIComponent(init.ref)}&st=ok`; return; }
               if (r.status === 'in_process' || r.status === 'pending') { location.href = `/checkout/retorno.html?ref=${encodeURIComponent(init.ref)}&st=pendente`; return; }
               if (/código de indicação/i.test(r.error || '')) changeRef('');

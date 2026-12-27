@@ -13,9 +13,9 @@ import { seal, open } from './crypto-box.js';
 import { readLoginToken, samePassword } from './login-link.js';
 import { fail, situation, daysLeft, str, wa, nowIso, log, phoneOrFail } from './util.js';
 import { checkCoupon, isFirstOnly, deviceOf, ensureDevice, usedOnce, cpfKey, couponByCode, alreadyCustomer, usedCode } from './coupons.js';
-import { offerBy, planOptions, contact, payMethod, savedCard } from './offers.js';
+import { offerBy, planOptions, contact, payMethod, savedCard, savedCardSub } from './offers.js';
 import { emailLinks, setOptout } from './email.js';
-import { mpConfig, createPreference, createPixPayment, createCardPayment, getPayment, findPaymentByRef } from './mercadopago.js';
+import { mpConfig, createPreference, createPixPayment, createCardPayment, setSubscriptionCard, getPayment, findPaymentByRef } from './mercadopago.js';
 import { noteRepeat } from './trial-repeats.js';
 import { FINAL, createOrder, fulfillOrder, orderByRef, orderPublic, fulfillFreeTrial, existingTrialCredentials, reserveFreeTrial, releaseFreeTrial } from './checkout.js';
 import { trialKey } from './client-ip.js';
@@ -475,6 +475,8 @@ export const portalRoutes = {
     if (order.type === 'new' && plan && !plan.is_test && !isFirstOnly(order.coupon_code)) {
       try {
         const r = await activateCardSubscription({ order, plan, cardToken: b.token, payerEmail: b.payer?.email || order.payer_email });
+        // Final do cartão, para o cliente reconhecer qual está salvo.
+        if (/^\d{4}$/.test(String(b.last4 || ''))) run("UPDATE subscriptions SET card_masked=? WHERE preapproval_id=? AND COALESCE(card_masked,'')=''", `•••• ${b.last4}`, String(r.preapprovalId));
         if (r.approved) return { id: r.preapprovalId, status: 'approved', status_detail: 'subscription' };
         return { id: r.preapprovalId, status: r.status || 'pending', status_detail: 'subscription_pending' };
       } catch (e) { fail(502, e.message || 'Não foi possível processar o cartão.'); }
@@ -668,9 +670,23 @@ export const portalRoutes = {
     return {
       username: l.username, expDate: l.expDate || null, expired: Boolean(l.expDate && Date.parse(l.expDate) < Date.now()),
       hadPromo: o.codes !== '[]', promoUsed: Boolean(o.used_at), promoUntil: promos.length ? o.expires_at : null,
-      promos, plans: normal, currentPlanId: p.plan_id || null, method: payMethod(l.id), savedCard: savedCard(l.id),
+      promos, plans: normal, currentPlanId: p.plan_id || null, method: payMethod(l.id), savedCard: savedCard(l.id), publicKey: mpConfig().publicKey || '', email: p.email || '',
       pix: pixReady(), card: mpConfig().configured && Boolean(mpConfig().publicKey), needCpf: pixGateway() === 'asaas' && String(p.cpf || '').replace(/\D/g, '').length !== 11,
     };
+  },
+  // Troca o cartão da renovação automática. O token vem do formulário do Mercado Pago; nada é cobrado agora.
+  'POST /renew-offer/card': async (ctx) => {
+    const b = ctx.body || {};
+    const o = offerBy(b.o) || fail(404, 'Este link não existe mais.');
+    const sub = savedCardSub(o.line_id) || fail(404, 'Não encontramos uma renovação automática neste acesso.');
+    if (!b.token) fail(400, 'Preencha os dados do cartão.');
+    let r;
+    try { r = await setSubscriptionCard(sub.preapproval_id, b.token); } catch (e) { log('Troca de cartão recusada:', sub.preapproval_id, e.message); fail(502, 'O banco não aceitou este cartão. Confira os dados ou use outro. O cartão anterior continua valendo.'); }
+    const last4 = /^\d{4}$/.test(String(b.last4 || '')) ? `•••• ${b.last4}` : '';
+    run('UPDATE subscriptions SET card_masked=?, updated_at=? WHERE id=?', last4, nowIso(), sub.id);
+    audit({ actorType: 'customer', actorId: o.line_id, action: 'subscription.card_changed', ok: true, detail: last4, ip: ctx.ip });
+    log('Cartão da renovação trocado', 'linha=', o.line_id, 'status=', r?.status);
+    return { savedCard: savedCard(o.line_id) };
   },
   'POST /renew-offer/order': async (ctx) => {
     const b = ctx.body || {};

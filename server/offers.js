@@ -56,9 +56,12 @@ export function payMethod(lineId) {
   return p?.method === 'cartao' ? 'card' : 'pix';
 }
 /** Tem cobrança automática funcionando? Então não precisa de lembrete para pagar. */
-/** Cartão salvo que já renova sozinho (para avisar que não precisa pagar de novo). */
+/** Cartão salvo que renova sozinho: o cliente confirma, troca o cartão ou muda a forma de pagar. */
+export const savedCardSub = (lineId) => one("SELECT * FROM subscriptions WHERE line_id=? AND method='card' AND status='authorized' AND fail_count=0 ORDER BY id DESC LIMIT 1", Number(lineId));
 export function savedCard(lineId) {
-  const s = one("SELECT card_masked, next_charge_at FROM subscriptions WHERE line_id=? AND method='card' AND status='authorized' AND fail_count=0 ORDER BY id DESC LIMIT 1", Number(lineId));
-  return s ? { masked: s.card_masked || '', next: s.next_charge_at || null } : null;
+  const s = savedCardSub(lineId);
+  if (!s) return null;
+  const plan = one('SELECT days, name FROM sale_plans WHERE id=?', s.plan_id);
+  return { masked: s.card_masked || '', next: s.next_charge_at || cachedLine(lineId)?.expDate || null, cents: s.full_cents || s.amount_cents, plan: plan ? months(plan.days) : '' };
 }
 export const autoRenewOk = (lineId) => Boolean(one("SELECT 1 AS x FROM subscriptions WHERE line_id=? AND status='authorized' AND fail_count=0", Number(lineId)));

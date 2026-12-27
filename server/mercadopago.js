@@ -129,6 +129,11 @@ export async function resumeSubscription(id) {
   return mpFetch(`/preapproval/${encodeURIComponent(id)}`, { method: 'PUT', body: { status: 'authorized' } });
 }
 
+/** Troca o cartão das PRÓXIMAS cobranças (não cobra nada agora). */
+export async function setSubscriptionCard(id, cardToken) {
+  return mpFetch(`/preapproval/${encodeURIComponent(id)}`, { method: 'PUT', body: { card_token_id: String(cardToken) } });
+}
+
 /** Muda o valor das PRÓXIMAS cobranças (a já gerada não muda; assinatura pausada o MP recusa). */
 export async function setSubscriptionAmount(id, cents) {
   return mpFetch(`/preapproval/${encodeURIComponent(id)}`, { method: 'PUT', body: { auto_recurring: { transaction_amount: Math.round(cents) / 100, currency_id: 'BRL' } } });

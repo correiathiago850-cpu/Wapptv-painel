@@ -56,22 +56,24 @@ async function showCard(d, back, plan, toPix) {
   const msg = el('p', { class: 'note' }, 'Carregando o formulário seguro…');
   // O formulário do banco não abriu? Avisa e oferece o Pix, em vez de ficar carregando.
   const pixInstead = el('button', { type: 'button', class: 'hidden', onclick: () => { clearTimeout(late); toPix(); } }, 'Pagar com Pix');
-  const failed = () => { clearTimeout(late); say('O formulário do cartão não abriu. Tente de novo em instantes ou pague com Pix.', true); if (toPix) pixInstead.className = ''; };
+  const failed = () => { clearTimeout(late); say(d.swap ? 'O formulário do cartão não abriu. Tente de novo em instantes. O cartão atual continua valendo.' : 'O formulário do cartão não abriu. Tente de novo em instantes ou pague com Pix.', true); if (toPix) pixInstead.className = ''; };
   const late = setTimeout(() => failed(), 15000);
   const leave = () => { clearTimeout(late); back(); };
-  card.replaceChildren(el('h1', {}, 'Pague no cartão'), el('p', { class: 'sub' }, `${plan ? `Plano de ${plan} · ` : 'Valor: '}${brl(d.amountCents)}`), el('div', { id: 'cardBrick' }), msg, pixInstead,
-    el('button', { class: 'link', type: 'button', onclick: leave }, 'Trocar plano'));
+  card.replaceChildren(el('h1', {}, d.swap ? 'Trocar cartão' : 'Pague no cartão'), el('p', { class: 'sub' }, d.swap ? 'Nada é cobrado agora. O novo cartão vale para as próximas renovações.' : `${plan ? `Plano de ${plan} · ` : 'Valor: '}${brl(d.amountCents)}`), el('div', { id: 'cardBrick' }), msg, pixInstead,
+    el('button', { class: 'link', type: 'button', onclick: leave }, d.swap ? '‹ Voltar' : 'Trocar plano'));
   const say = (t, bad) => { msg.className = bad ? 'err' : 'note'; msg.textContent = t; };
   try {
     await loadSdk();
     const mp = new window.MercadoPago(d.publicKey, { locale: 'pt-BR' });
     await mp.bricks().create('cardPayment', 'cardBrick', {
       initialization: { amount: Math.max(0.5, d.amountCents / 100), ...(d.email ? { payer: { email: d.email } } : {}) },
+      ...(d.swap ? { customization: { visual: { texts: { formSubmit: 'Salvar cartão' } }, paymentMethods: { maxInstallments: 1 } } } : {}),
       callbacks: {
         onReady: () => { clearTimeout(late); pixInstead.className = 'hidden'; say(''); },
-        onSubmit: async (form) => {
-          say('Processando o pagamento…');
+        onSubmit: async (form, extra) => {
+          say(d.swap ? 'Salvando o cartão…' : 'Processando o pagamento…');
           try {
+            if (d.swap) { d.saved((await api('/renew-offer/card', { o: q.get('o'), token: form.token, last4: extra?.lastFourDigits })).savedCard); return; }
             const r = await api('/checkout/card', { ref: d.ref, ...form });
             if (r.status === 'approved') { say('Pagamento aprovado. Renovando seu acesso…'); poll(d.ref); return; }
             if (r.status === 'in_process' || r.status === 'pending') { say('Pagamento em análise. Esta tela avisa quando for aprovado.'); poll(d.ref); return; }
@@ -86,17 +88,25 @@ async function showCard(d, back, plan, toPix) {
 
 // Valor por mês nos planos de 3 meses ou mais (conta os meses grátis da promoção).
 const perMonth = (o) => { const m = Math.round((o.days + (o.bonusDays || 0)) / 30.4); return m > 1 ? brl(Math.round(o.cents / m)) : ''; };
-// Cartão salvo renovando sozinho: avisa antes, para ninguém pagar nem digitar o cartão à toa.
-function cardAlready(d) {
-  const c = d.savedCard;
-  card.replaceChildren(el('div', { class: 'ok' }, el('div', { class: 'big' }, '💳'), el('h1', {}, 'Você não precisa pagar agora'),
-    el('p', { class: 'sub' }, `Seu cartão ${c.masked || 'salvo'} já renova sozinho${c.next ? ` em ${day(c.next)}` : ''}.`)),
-  el('button', { type: 'button', onclick: () => { location.href = '/area-cliente/'; } }, 'Abrir portal do cliente'),
-  el('button', { class: 'link', type: 'button', onclick: () => choose({ ...d, savedCard: null, showAll: true }) }, 'Trocar plano ou pagar de outra forma'));
+// Cartão salvo: mostra os dados para a pessoa confirmar, trocar o cartão ou mudar o pagamento.
+// Confirmar mantém a cobrança automática na data; nada é cobrado antes disso.
+const cardName = (c) => c.masked || 'Cartão salvo';
+function cardConfirm(d) {
+  const c = d.savedCard; const when = c.next ? day(c.next) : 'na data do vencimento';
+  const row = (k, v) => (v ? el('div', { class: 'row' }, el('span', {}, k), el('b', {}, v)) : null);
+  const kept = () => card.replaceChildren(el('div', { class: 'ok' }, el('div', { class: 'big' }, '✅'), el('h1', {}, 'Tudo certo!'),
+    el('p', { class: 'sub' }, `${c.next ? `Em ${when}` : 'Na data do vencimento'} vamos cobrar ${brl(c.cents)} no seu cartão${c.masked ? ` ${c.masked}` : ''} e seu acesso renova sozinho.`)),
+  el('button', { type: 'button', onclick: () => { location.href = '/area-cliente/'; } }, 'Abrir portal do cliente'));
+  const swap = () => showCard({ swap: true, amountCents: c.cents, publicKey: d.publicKey, email: d.email, saved: (n) => { d.savedCard = n; cardConfirm(d); } }, () => cardConfirm(d));
+  card.replaceChildren(...[el('h1', {}, 'Confirme sua renovação'), el('p', { class: 'sub' }, `Acesso: ${d.username}`),
+    el('div', { class: 'rows' }, ...[row('Cartão', `💳 ${cardName(c)}`), row('Plano', c.plan), row('Valor', brl(c.cents)), row('Cobrança em', c.next ? when : 'Vencimento')].filter(Boolean)),
+    el('button', { type: 'button', onclick: kept }, 'Confirmar com este cartão'),
+    d.publicKey ? el('button', { type: 'button', class: 'second', onclick: swap }, 'Trocar cartão') : null,
+    el('button', { class: 'link', type: 'button', onclick: () => choose({ ...d, savedCard: null, showAll: true }) }, 'Trocar plano ou pagar com Pix')].filter(Boolean));
 }
 function choose(d) {
-  if (d.savedCard && !d.promos.length) { cardAlready(d); return; }
-  let method = ['card', 'pix'].includes(q.get('m')) ? q.get('m') : d.method;
+  if (d.savedCard && !d.promos.length) { cardConfirm(d); return; }
+  let method = d.showAll ? 'pix' : ['card', 'pix'].includes(q.get('m')) ? q.get('m') : d.method;
   if (!d.card) method = 'pix'; if (!d.pix) method = 'card';
   const all = [...d.promos, ...d.plans];
   const want = q.get('p');
