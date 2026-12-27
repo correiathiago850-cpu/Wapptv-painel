@@ -2,7 +2,7 @@
 // A chave do Resend fica guardada CRIPTOGRAFADA em getSetting('automsg').resend_key_enc
 // (nunca é devolvida pela API nem vai pro código). As 7 etapas (régua) ficam na mesma config.
 import { repeatsToEmail } from './trial-repeats.js';
-import { getSetting, setSetting, run, one, all, appSettings, DEFAULT_SETTINGS } from './db.js';
+import { getSetting, setSetting, run, one, all, appSettings, siteWhatsapp, DEFAULT_SETTINGS } from './db.js';
 import { open, seal } from './crypto-box.js';
 import { log, nowIso, daysLeft, DAY } from './util.js';
 import { cachedLines } from './lines.js';
@@ -39,9 +39,10 @@ Você já pode assistir à Wapp TV por 4 horas, com canais ao vivo, filmes e sé
 {acesso}
 📲 Baixe nosso aplicativo oficial Wapp TV pela Play Store e entre com o usuário e a senha acima.
 {botao_app}
+**Precisa de ajuda para instalar ou entrar?** Fale com a gente no WhatsApp:
+{botao_whatsapp}
 Gostou? Antes do teste acabar, escolha um plano no Portal do Cliente e continue assistindo sem interrupção.
 {botao_portal}
-Qualquer dúvida, é só chamar o nosso suporte.
 Equipe Wapp TV 💙`;
 export const TRIAL_WELCOME_DEFAULT_SUBJECT = 'Seu teste grátis da Wapp TV foi liberado! 🎉';
 
@@ -129,12 +130,24 @@ export function welcomeConfig() {
 }
 
 // Configuração do e-mail do TESTE grátis (enviado na hora da criação do teste).
+// Texto do teste salvo ANTES de existir o botão do WhatsApp: ganha o botão logo depois
+// do botão do app (ou da caixa de acesso). Depois de salvar de novo no painel, vale
+// exatamente o que está escrito lá, com ou sem o botão.
+function withWhatsapp(msg) {
+  if (msg.includes('{botao_whatsapp}')) return msg;
+  const add = ['**Precisa de ajuda para instalar ou entrar?** Fale com a gente no WhatsApp:', '{botao_whatsapp}'];
+  const lines = msg.split(/\r?\n/);
+  const at = (t) => lines.findIndex((l) => l.trim() === t);
+  const i = at('{botao_app}') >= 0 ? at('{botao_app}') : at('{acesso}');
+  lines.splice(i >= 0 ? i + 1 : lines.length, 0, ...add);
+  return lines.join('\n');
+}
 export function trialWelcomeConfig() {
   const s = getSetting('automsg', {}) || {};
   return {
     enabled: s.trial_welcome_enabled !== false,
     subject: typeof s.trial_welcome_subject === 'string' && s.trial_welcome_subject.trim() ? s.trial_welcome_subject : TRIAL_WELCOME_DEFAULT_SUBJECT,
-    message: typeof s.trial_welcome_msg === 'string' && s.trial_welcome_msg.trim() ? s.trial_welcome_msg : TRIAL_WELCOME_DEFAULT_MSG,
+    message: typeof s.trial_welcome_msg === 'string' && s.trial_welcome_msg.trim() ? (s.trial_welcome_wa ? s.trial_welcome_msg : withWhatsapp(s.trial_welcome_msg)) : TRIAL_WELCOME_DEFAULT_MSG,
   };
 }
 
@@ -357,6 +370,7 @@ function renderWelcomeTemplate(tmpl, ctx) {
     '{acesso}': () => credsHtml(creds),
     '{botao_portal}': () => btnHtml('Portal do Cliente', ctx.portalUrl),
     '{botao_app}': () => storeButtons(ctx.device),
+    '{botao_whatsapp}': () => btnOutline('💬 Chamar no WhatsApp', `https://wa.me/${siteWhatsapp().replace(/\D/g, '')}?text=${encodeURIComponent(`Olá! ${ctx.isTrial ? 'Estou no teste grátis da' : 'Sou cliente da'} Wapp TV${ctx.username ? ` (usuário ${ctx.username})` : ''} e preciso de ajuda.`)}`),
   };
   const fillTokens = (s) => s
     .replace(/\{nome\}/gi, ctx.name || '')
@@ -452,13 +466,13 @@ export async function sendStageEmail(stageKey, ctx) {
     // Teste grátis usa o texto próprio de TESTE; compra usa o texto de compra.
     const wc = ctx.isTrial ? trialWelcomeConfig() : welcomeConfig();
     if (!wc.enabled) return { ok: false, skipped: true, reason: ctx.isTrial ? 'Mensagem do teste desligada.' : 'Mensagem de compra desligada.' };
-    const tmpl = (ctx.welcomeMsg && ctx.welcomeMsg.trim()) ? ctx.welcomeMsg : wc.message;
+    const tmpl = (ctx.welcomeMsg && ctx.welcomeMsg.trim()) ? (ctx.isTrial ? withWhatsapp(ctx.welcomeMsg) : ctx.welcomeMsg) : wc.message;
     const subject = (ctx.welcomeSubject && ctx.welcomeSubject.trim()) ? ctx.welcomeSubject : wc.subject;
     const html = renderWelcomeTemplate(tmpl, {
       name: ctx.name, username: ctx.username, password: ctx.password,
       planPhrase: ctx.planPhrase || '', validade: ctx.validade || '',
       portalUrl: ctx.portalUrl || links.portal,
-      device: deviceFor(ctx.email),
+      device: deviceFor(ctx.email), isTrial: ctx.isTrial,
     });
     return sendEmail(ctx.email, fillVars(subject, ctx) || (ctx.isTrial ? TRIAL_WELCOME_DEFAULT_SUBJECT : WELCOME_DEFAULT_SUBJECT), html, emCfg.senderPurchase);
   }
@@ -715,7 +729,7 @@ export function sampleEmail(key) {
   if (key === 'welcome' || key === 'trial_welcome') {
     const isT = key === 'trial_welcome'; const wc = isT ? trialWelcomeConfig() : welcomeConfig();
     const planPhrase = isT ? 'Teste grátis (4 horas)' : `1 mês — válido até ${fmtDate(new Date(Date.now() + 30 * DAY).toISOString())}`;
-    return { subject: fillVars(wc.subject, { name, username, planPhrase }), from: emCfg.senderPurchase, html: renderWelcomeTemplate(wc.message, { name, username, password: 'senha456', planPhrase, validade: '', portalUrl: emailLinks().portal, device: '' }) };
+    return { subject: fillVars(wc.subject, { name, username, planPhrase }), from: emCfg.senderPurchase, html: renderWelcomeTemplate(wc.message, { name, username, password: 'senha456', planPhrase, validade: '', portalUrl: emailLinks().portal, device: '', isTrial: isT }) };
   }
   if (key.startsWith('trial_')) {
     const st = trialConfig().stages.find((s) => s.key === key); if (!st) return null;
@@ -987,7 +1001,7 @@ export async function sendTestEmail(to, tmpl, { trial = false } = {}) {
   const html = renderWelcomeTemplate((tmpl && tmpl.trim()) ? tmpl : wc.message, {
     name: 'Cliente', username: 'exemplo123', password: 'senha456',
     planPhrase: trial ? 'Teste grátis (4 horas)' : `3 meses — válido até ${venc}`, validade: venc,
-    portalUrl: links.portal, device: '',
+    portalUrl: links.portal, device: '', isTrial: trial,
   });
   return sendEmail(to, `${wc.subject} (teste)`, html, emailConfig().senderPurchase);
 }

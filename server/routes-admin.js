@@ -683,6 +683,7 @@ export const adminRoutes = {
     setSetting('automsg', { ...prev,
       trial_welcome_enabled: b.enabled !== undefined ? Boolean(b.enabled) : (prev.trial_welcome_enabled !== false),
       trial_welcome_subject: str(b.subject, 160, 'Assunto') || '',
+      trial_welcome_wa: true, // a partir daqui vale o texto como foi salvo
       trial_welcome_msg: str(b.message, 2000, 'Mensagem') || '' });
     return { ...trialWelcomeConfig(), defaultMessage: TRIAL_WELCOME_DEFAULT_MSG, defaultSubject: TRIAL_WELCOME_DEFAULT_SUBJECT };
   },
