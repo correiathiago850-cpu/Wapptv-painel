@@ -28,7 +28,7 @@
   .demo{max-width:860px;margin:0 auto 10px;background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.3);color:#bbf7d0;
     border-radius:12px;padding:10px 14px;font-size:.9rem;text-align:center}
   /* planos */
-  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin-top:8px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px;margin-top:8px}
   .plan{background:var(--card);border:1.5px solid var(--line);border-radius:var(--radius);padding:0;overflow:hidden;
     display:flex;flex-direction:column;position:relative;box-shadow:0 6px 20px rgba(12,21,18,.05);transition:transform .15s ease,box-shadow .15s ease}
   .plan:hover{transform:translateY(-3px);box-shadow:0 14px 34px rgba(12,21,18,.12)}
@@ -42,9 +42,16 @@
   .plan .badge{position:absolute;top:12px;left:12px;z-index:2;
     background:var(--green);color:#fff;font-size:.72rem;font-weight:800;letter-spacing:.3px;padding:5px 12px;border-radius:20px;box-shadow:0 4px 12px rgba(12,21,18,.25)}
   .plan h3{font-size:1.2rem}
-  .plan .price{display:flex;align-items:baseline;gap:6px}
-  .plan .price b{font-size:2rem;color:var(--ink);letter-spacing:-.02em}
-  .plan .price span{color:var(--muted);font-size:.95rem}
+  .plan{display:flex;flex-direction:column}
+  .plan-body{flex:1}
+  .plan-body>.btn{margin-top:auto}
+  .plan .price{display:flex;flex-direction:column;gap:4px}
+  .price-old{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:1rem}
+  .price-off{background:rgba(34,197,94,.16);color:#4ade80;font-weight:800;font-size:.78rem;padding:2px 9px;border-radius:20px}
+  .price-now{display:flex;align-items:baseline;gap:8px;white-space:nowrap}
+  .price-now b{font-size:2.2rem;line-height:1.1;color:var(--ink);letter-spacing:-.02em}
+  .price-now span{color:var(--muted);font-size:.95rem}
+  .price-month{color:#4ade80;font-size:.9rem;font-weight:600}
   .plan .screens{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;
     background:rgba(34,197,94,.1);color:var(--green-ink);font-size:.86rem;font-weight:700;padding:5px 12px;border-radius:20px}
   .plan .screens svg{color:var(--green)}
@@ -59,6 +66,9 @@
   .install-help{margin:14px 0 12px;padding:14px;border:1.5px solid var(--green);border-radius:14px;background:rgba(34,197,94,.08)}
   .install-help b{font-size:1rem;color:var(--ink)}
   .install-help p{margin:6px 0 12px;font-size:.88rem;line-height:1.5;color:var(--muted)}
+  .install-help .btn + .btn{margin-top:8px}
+  .install-help b{display:block;margin-bottom:10px}
+  .install-help p{margin:-4px 0 12px}
   .stores{margin:16px 0 4px;text-align:center}
   .stores-row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
   .stores-row img{height:44px;width:auto;display:block}

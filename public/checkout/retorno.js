@@ -13,6 +13,15 @@
   function showPaid(d){
     try { localStorage.removeItem('wtv_ref'); } catch { /* código de indicação já usado */ }
     const isNew = d.type === 'new';
+    // Compra nova no cartão: usa a MESMA tela de "acesso liberado" do Pix e do teste
+    // (ativar na TV, portal já logado, lojas e ajuda), que fica salva por 24 horas.
+    if (isNew && !d.test && d.credentials && d.credentials.username) {
+      try {
+        localStorage.setItem('wapptv_acesso_liberado', JSON.stringify({ credentials: d.credentials, type: 'new', ref: ref || '', at: Date.now() }));
+        location.replace('/checkout/');
+        return;
+      } catch { /* sem armazenamento: mostra aqui mesmo */ }
+    }
     let creds = '';
     if (d.credentials && d.credentials.username){
       creds = `<div class="creds">

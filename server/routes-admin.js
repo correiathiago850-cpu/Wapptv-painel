@@ -670,6 +670,7 @@ export const adminRoutes = {
     const next = { ...prev };
     next.welcome_enabled = b.enabled !== undefined ? Boolean(b.enabled) : (prev.welcome_enabled !== false);
     next.welcome_subject = str(b.subject, 160, 'Assunto') || '';
+    next.welcome_wa = true; // a partir daqui vale o texto como foi salvo
     next.welcome_msg = str(b.message, 2000, 'Mensagem') || '';
     setSetting('automsg', next);
     const wc = welcomeConfig();

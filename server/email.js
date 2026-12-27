@@ -23,12 +23,13 @@ Sua assinatura Wapp TV foi confirmada com sucesso!
 **Seus dados de acesso:**
 {acesso}
 📅 Seu plano: {plano}
-Para acessar as informações da sua assinatura, realizar renovações ou adicionar novos aparelhos, basta acessar nosso Portal do Cliente.
-{botao_portal}
-📲 Baixe nosso aplicativo oficial Wapp TV diretamente pela Play Store.
+📲 Instale nosso aplicativo Wapp TV e entre com o usuário e a senha acima.
 {botao_app}
+📺 **Quer assistir na TV?** Acesse o Portal do Cliente para ativar na sua TV. Lá você também renova e vê os dados da sua assinatura.
+{botao_portal}
 Agradecemos pela confiança e desejamos uma ótima experiência!
-Equipe Wapp TV 💙`;
+Equipe Wapp TV 💙
+{botao_whatsapp}`;
 export const WELCOME_DEFAULT_SUBJECT = 'Bem-vindo à Wapp TV! 🎉';
 
 // E-mail enviado NA HORA em que o TESTE grátis é criado (texto próprio, editável no painel).
@@ -125,12 +126,12 @@ export function welcomeConfig() {
   return {
     enabled: s.welcome_enabled !== false,
     subject: typeof s.welcome_subject === 'string' && s.welcome_subject.trim() ? s.welcome_subject : WELCOME_DEFAULT_SUBJECT,
-    message: typeof s.welcome_msg === 'string' && s.welcome_msg.trim() ? s.welcome_msg : WELCOME_DEFAULT_MSG,
+    message: typeof s.welcome_msg === 'string' && s.welcome_msg.trim() ? (s.welcome_wa ? s.welcome_msg : withWhatsapp(s.welcome_msg)) : WELCOME_DEFAULT_MSG,
   };
 }
 
 // Configuração do e-mail do TESTE grátis (enviado na hora da criação do teste).
-// Texto do teste salvo ANTES de existirem o aviso da TV e o botão do WhatsApp: ganha o
+// Texto do teste ou da compra salvo ANTES de existirem o aviso da TV e o botão do WhatsApp: ganha o
 // aviso logo acima do botão do portal e o WhatsApp no fim. Depois de salvar de novo no
 // painel, vale exatamente o que está escrito lá.
 function withWhatsapp(msg) {
@@ -476,7 +477,7 @@ export async function sendStageEmail(stageKey, ctx) {
     // Teste grátis usa o texto próprio de TESTE; compra usa o texto de compra.
     const wc = ctx.isTrial ? trialWelcomeConfig() : welcomeConfig();
     if (!wc.enabled) return { ok: false, skipped: true, reason: ctx.isTrial ? 'Mensagem do teste desligada.' : 'Mensagem de compra desligada.' };
-    const tmpl = (ctx.welcomeMsg && ctx.welcomeMsg.trim()) ? (ctx.isTrial ? withWhatsapp(ctx.welcomeMsg) : ctx.welcomeMsg) : wc.message;
+    const tmpl = (ctx.welcomeMsg && ctx.welcomeMsg.trim()) ? withWhatsapp(ctx.welcomeMsg) : wc.message;
     const subject = (ctx.welcomeSubject && ctx.welcomeSubject.trim()) ? ctx.welcomeSubject : wc.subject;
     const html = renderWelcomeTemplate(tmpl, {
       name: ctx.name, username: ctx.username, password: ctx.password,

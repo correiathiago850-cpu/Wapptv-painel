@@ -153,37 +153,39 @@ function showAccessBar(on) {
   if (d) accessBar.replaceChildren(el('span', {}, d.type === 'trial' ? 'Você já tem um teste grátis.' : 'Seu acesso já foi liberado.'), el('button', { class: 'btn', onclick: () => renderSuccess(d) }, 'Ver meus dados'));
 }
 
-
-// Botão de loja: abre o link se houver; se não, mostra "ainda não disponível".
 // Selo oficial da loja. Sem link no painel, aparece só a imagem (sem destino).
 function storeBadge(file, alt, url) {
   const img = el('img', { src: `/assets/${file}`, alt });
   return url ? el('a', { href: url, target: '_blank', rel: 'noopener' }, img) : el('span', {}, img);
 }
 
-// Leva à aba "Apps & TV" do Portal do Cliente, já com o acesso recém-criado.
-function portalHelp(c, noStore) {
-  const url = '/area-cliente/#/aplicativos';
-  const btn = el('a', { class: 'btn btn-green btn-block', href: url }, 'Abrir portal do cliente');
+// Abre o Portal do Cliente já com o acesso recém-criado. Se a entrada automática falhar,
+// o portal pede usuário e senha e depois segue para a mesma página.
+function portalButton(label, url, cls, c) {
+  const btn = el('a', { class: `btn ${cls} btn-block`, href: url }, label);
   btn.addEventListener('click', async (e) => {
     if (!c.username || !c.password) return;
     e.preventDefault();
     if (btn.dataset.busy) return;
     btn.dataset.busy = '1'; btn.textContent = 'Abrindo…';
-    // Já entra com o acesso que acabou de ser criado. Se não der, o portal pede usuário e senha.
     try {
       await fetch('/api/portal/auth/login', {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-requested-with': 'fetch' },
         body: JSON.stringify({ username: c.username, password: c.password }), signal: AbortSignal.timeout?.(8000),
       });
     } catch { /* segue para o portal */ }
-    delete btn.dataset.busy; btn.textContent = 'Abrir portal do cliente';
+    delete btn.dataset.busy; btn.textContent = label;
     location.href = url;
   });
+  return btn;
+}
+// "Ativar na TV" vai à aba dos aplicativos; "Portal do Cliente", à página inicial.
+function portalHelp(c, noStore) {
   return el('div', { class: 'install-help' },
-    el('b', {}, '📺 Quer assistir na TV?'),
-    el('p', {}, noStore ? 'Acesse o Portal do Cliente para ativar na sua TV e ver como instalar no celular.' : 'Acesse o Portal do Cliente para ativar na sua TV.'),
-    btn);
+    el('b', {}, 'Acesse o Portal do Cliente para ativar na sua TV'),
+    noStore ? el('p', {}, 'Lá você também vê como instalar no celular.') : null,
+    portalButton('📺 Ativar na TV', '/area-cliente/#/aplicativos', 'btn-green', c),
+    portalButton('Portal do Cliente', '/area-cliente/#/', 'btn-dark', c));
 }
 
 // Sai da tela de acesso para os planos (limpa o "?trial=1" para não reabrir o teste).
@@ -221,8 +223,8 @@ async function renderSuccess(d) {
       el('p', { class: 'trust', style: 'justify-content:center;font-size:.8rem;color:#9fb0cc' }, '📌 Pode fechar esta tela: seus dados ficam salvos neste aparelho por 24 horas e também foram para o seu e-mail.'),
       isRenew ? el('a', { class: 'btn btn-green btn-block', href: '/area-cliente/', style: 'margin-top:4px' }, 'Abrir portal do cliente') : portalHelp(c, missing.length > 0),
       stores,
-      d.type === 'trial' ? helpButton('Precisa de ajuda para instalar ou entrar?', 'Chamar no WhatsApp',
-        `Olá! Acabei de liberar o teste grátis da Wapp TV${c.username ? ` (usuário ${c.username})` : ''} e preciso de ajuda para começar a assistir.`) : null,
+      isRenew ? null : helpButton('Precisa de ajuda para instalar ou entrar?', 'Chamar no WhatsApp',
+        `Olá! Acabei de ${d.type === 'trial' ? 'liberar o teste grátis da' : 'assinar a'} Wapp TV${c.username ? ` (usuário ${c.username})` : ''} e preciso de ajuda para começar a assistir.`),
       // Saídas claras desta tela: assinar, ou apagar os dados deste aparelho.
       el('button', { class: 'btn btn-dark btn-block', style: 'margin-top:14px', onclick: () => leaveAccess() }, d.type === 'trial' ? 'Gostou? Ver planos e assinar' : 'Ver planos'),
       c.username ? el('button', { class: 'forget', onclick: () => { clearAccess(); leaveAccess(); } }, 'Apagar estes dados do aparelho') : null)));
@@ -357,15 +359,16 @@ function renderPlans(plans) {
   const grid = el('div', { class: 'grid' });
   for (const p of paid) {
     const feats = (p.features || []).map((f) => el('li', {}, el('span', { html: CHECK }), f));
+    const months = Math.round(p.days / 30.4);
     const off = p.oldPriceCents > p.priceCents ? Math.round((1 - p.priceCents / p.oldPriceCents) * 100) : 0;
     grid.append(el('div', { class: 'plan' + (p.badge ? ' pop' : ''), id: 'plan-' + p.id },
       planShowcase(p),
       el('div', { class: 'plan-body' },
         el('h3', {}, p.name),
         el('div', { class: 'price' },
-          (p.oldPriceCents > p.priceCents ? el('s', { style: 'opacity:.55;font-weight:400;margin-right:6px' }, money(p.oldPriceCents)) : null),
-          el('b', {}, money(p.priceCents)), el('span', {}, `/ ${p.days} dias`),
-          (off > 0 ? el('span', { style: 'margin-left:auto;background:#e8f7ee;color:#0a3d20;font-weight:800;font-size:.75rem;padding:3px 9px;border-radius:20px' }, `-${off}%`) : null)),
+          off > 0 ? el('div', { class: 'price-old' }, el('s', {}, money(p.oldPriceCents)), el('span', { class: 'price-off' }, `-${off}%`)) : null,
+          el('div', { class: 'price-now' }, el('b', {}, money(p.priceCents)), el('span', {}, `/ ${p.days} dias`)),
+          months > 1 ? el('div', { class: 'price-month' }, `Sai por ${money(Math.round(p.priceCents / months))} por mês`) : null),
         el('div', { class: 'screens' }, el('span', { html: CHECK }), `${p.screens} ${p.screens > 1 ? 'telas' : 'tela'} inclusa${p.screens > 1 ? 's' : ''}`),
         el('ul', {}, ...feats),
         el('button', { class: 'btn btn-green btn-block', onclick: () => renderCheckout(p) }, 'Assinar agora'))));
