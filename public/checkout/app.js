@@ -658,6 +658,7 @@ function renderCheckout(plan) {
       const bricks = mp.bricks();
       await bricks.create('cardPayment', 'cardBrick_container', {
         initialization: { amount: Math.max(0.5, init.amountCents / 100) },
+        customization: { visual: { style: window.WAPP_CARD_STYLE } },
         callbacks: {
           onReady: () => {},
           onSubmit: async (formData, extra) => {

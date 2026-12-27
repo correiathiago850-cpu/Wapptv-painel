@@ -68,7 +68,7 @@ async function showCard(d, back, plan, toPix) {
     const mp = new window.MercadoPago(d.publicKey, { locale: 'pt-BR' });
     await mp.bricks().create('cardPayment', 'cardBrick', {
       initialization: { amount: Math.max(0.5, d.amountCents / 100), ...(d.email ? { payer: { email: d.email } } : {}) },
-      ...(d.swap ? { customization: { visual: { texts: { formSubmit: 'Salvar cartão' } }, paymentMethods: { maxInstallments: 1 } } } : {}),
+      customization: { visual: { style: window.WAPP_CARD_STYLE, ...(d.swap ? { texts: { formSubmit: 'Salvar cartão' } } : {}) }, ...(d.swap ? { paymentMethods: { maxInstallments: 1 } } : {}) },
       callbacks: {
         onReady: () => { clearTimeout(late); pixInstead.className = 'hidden'; say(''); },
         onSubmit: async (form, extra) => {
