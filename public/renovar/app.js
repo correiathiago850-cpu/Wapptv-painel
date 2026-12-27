@@ -59,16 +59,16 @@ async function showCard(d, back, plan, toPix) {
   const failed = () => { clearTimeout(late); say(d.swap ? 'O formulário do cartão não abriu. Tente de novo em instantes. O cartão atual continua valendo.' : 'O formulário do cartão não abriu. Tente de novo em instantes ou pague com Pix.', true); if (toPix) pixInstead.className = ''; };
   const late = setTimeout(() => failed(), 15000);
   const leave = () => { clearTimeout(late); back(); };
-  card.replaceChildren(...[el('h1', {}, d.swap ? 'Trocar cartão' : 'Pague no cartão'), el('p', { class: 'sub' }, d.swap ? 'Nada é cobrado agora. O novo cartão vale para as próximas renovações.' : `${plan ? `Plano de ${plan} · ` : 'Valor: '}${brl(d.amountCents)}`), d.autoCents ? el('p', { class: 'keepcard' }, `💳 ${brl(d.amountCents)} são cobrados agora e seu acesso renova na hora. Depois, este cartão fica salvo e renova sozinho: ${brl(d.autoCents)} a cada ${d.every}. Você pode desligar no portal quando quiser.`) : null,
+  card.replaceChildren(...[el('h1', {}, d.swap ? 'Trocar cartão' : d.back ? 'Pagar com outro cartão' : 'Pague no cartão'), el('p', { class: 'sub' }, d.swap ? 'Nada é cobrado agora. O novo cartão vale para as próximas renovações.' : `${plan ? `Plano de ${plan} · ` : 'Valor: '}${brl(d.amountCents)}`), d.autoCents ? el('p', { class: 'keepcard' }, `💳 ${brl(d.amountCents)} são cobrados agora e seu acesso renova na hora. Depois, este cartão fica salvo e renova sozinho: ${brl(d.autoCents)} a cada ${d.every}. Você pode desligar no portal quando quiser.`) : null,
     el('div', { id: 'cardBrick' }), msg, pixInstead,
-    el('button', { class: 'link', type: 'button', onclick: leave }, d.swap ? '‹ Voltar' : 'Trocar plano')].filter(Boolean));
+    el('button', { class: 'link', type: 'button', onclick: leave }, d.swap || d.back ? '‹ Voltar' : 'Trocar plano')].filter(Boolean));
   const say = (t, bad) => { msg.className = bad ? 'err' : 'note'; msg.textContent = t; };
   try {
     await loadSdk();
     const mp = new window.MercadoPago(d.publicKey, { locale: 'pt-BR' });
     await mp.bricks().create('cardPayment', 'cardBrick', {
       initialization: { amount: Math.max(0.5, d.amountCents / 100), ...(d.email ? { payer: { email: d.email } } : {}) },
-      customization: { visual: { style: window.WAPP_CARD_STYLE, ...(d.swap ? { texts: { formSubmit: 'Salvar cartão' } } : {}) }, ...(d.swap ? { paymentMethods: { maxInstallments: 1 } } : {}) },
+      customization: { visual: { style: window.WAPP_CARD_STYLE, texts: { formSubmit: d.swap ? 'Salvar cartão' : 'Confirmar pagamento' } }, ...(d.swap ? { paymentMethods: { maxInstallments: 1 } } : {}) },
       callbacks: {
         onReady: () => { clearTimeout(late); pixInstead.className = 'hidden'; say(''); },
         onSubmit: async (form, extra) => {
@@ -113,10 +113,19 @@ function cardConfirm(d, pick) {
     el('div', { class: 'rows' }, ...[row('Cartão', `💳 ${cardName(c)}`), row('Plano', c.plan), row('Valor', brl(c.cents)), row('Cobrança em', c.next ? when : 'Vencimento')].filter(Boolean)),
     pick ? el('p', { class: 'keepcard' }, 'Nada é cobrado agora. O plano novo começa na data acima e depois renova sozinho neste cartão.') : null,
     err, ok,
-    d.publicKey ? el('button', { type: 'button', class: 'second', onclick: () => swapCard(d, () => cardConfirm(d, pick)) }, 'Trocar cartão') : null,
+    d.publicKey ? el('button', { type: 'button', class: 'second', onclick: () => swapCard(d, () => cardConfirm(d, pick), pick, (m) => { err.className = 'err'; err.textContent = m; }) }, 'Trocar cartão') : null,
     el('button', { class: 'link', type: 'button', onclick: () => choose({ ...d, showAll: true }) }, pick ? 'Escolher outro plano' : 'Trocar plano ou pagar com Pix')].filter(Boolean));
 }
-const swapCard = (d, back) => showCard({ swap: true, amountCents: d.savedCard.cents, publicKey: d.publicKey, email: d.email, saved: (n) => { d.savedCard = n; back(); } }, back);
+// Trocar o cartão. Perto do vencimento (7 dias) já paga com o novo; cobrança longe: só guarda.
+async function swapCard(d, back, pick, fail) {
+  const c = d.savedCard; const o = pick || d.plans.find((x) => x.planId === c.planId);
+  const near = o && c.next && Date.parse(c.next) - Date.now() < 7 * 864e5;
+  if (!near) { showCard({ swap: true, amountCents: c.cents, publicKey: d.publicKey, email: d.email, saved: (n) => { d.savedCard = n; back(); } }, back); return; }
+  try {
+    const r = await api('/renew-offer/order', { o: q.get('o'), planId: o.planId, method: 'card' });
+    await showCard({ ...r, every: span(o.days).replace(/^1 /, ''), back: true }, () => { stopPoll(); back(); }, planText(o));
+  } catch (e) { fail(e.message); }
+}
 function choose(d) {
   if (d.savedCard && !d.promos.length && !d.showAll) { cardConfirm(d); return; }
   let saved = d.savedCard;
@@ -143,13 +152,13 @@ function choose(d) {
     card.replaceChildren(...[
       el('h1', {}, 'Renove sua Wapp TV'),
       el('p', { class: 'sub' }, `Acesso: ${d.username}${d.expDate ? ` · ${d.expired ? 'venceu' : 'vence'} em ${day(d.expDate)}` : ''}`),
-      d.refused && !d.promos.length ? el('p', { class: 'warn' }, `O banco recusou seu cartão${d.refused.masked ? ` ${d.refused.masked}` : ''}. Pague agora com Pix ou com um cartão para renovar na hora.`) : null,
+      d.refused && !d.promos.length ? el('p', { class: 'warn' }, `O banco recusou seu cartão${d.refused.masked ? ` ${d.refused.masked}` : ''}. Já liberou no app do banco? Tente de novo com o mesmo cartão. Se preferir, use outro cartão ou o Pix.`) : null,
       d.promos.length ? el('p', { class: 'warn' }, `Promoção só sua, válida até ${day(d.promoUntil)}.`) : d.hadPromo ? el('p', { class: 'warn' }, d.promoUsed ? 'Você já usou esta promoção. Os preços abaixo são os normais.' : 'O prazo desta promoção terminou. Os preços abaixo são os normais.') : null,
       ...d.promos.map(opt), locked ? el('p', { class: 'note' }, 'Seu plano:') : null, d.promos.length && d.plans.length ? el('p', { class: 'note' }, 'Outros planos, sem promoção:') : null, ...(locked ? [sel] : d.plans).map(opt),
       d.pix && d.card ? el('div', { class: 'pays' }, pay('pix', 'Pix'), pay('card', saved?.masked ? `💳 ${saved.masked}` : '💳 Cartão')) : null,
-      method === 'card' && saved && !sel.sameCard ? el('p', { class: 'note' }, 'Neste plano o banco pede para digitar o cartão mais uma vez. Depois ele fica salvo.') : null,
+      method === 'card' && saved && !sel.sameCard ? el('p', { class: 'note' }, `Neste plano o banco pede para digitar o cartão uma vez. Depois ele fica salvo e só cobra a cada ${span(sel.days).replace(/^1 /, '')}.`) : null,
       method === 'pix' && d.needCpf ? cpf : null, err, go,
-      same() && d.publicKey ? el('button', { type: 'button', class: 'second', onclick: () => swapCard(d, () => { saved = d.savedCard; view(); }) }, 'Trocar cartão') : null,
+      same() && d.publicKey ? el('button', { type: 'button', class: 'second', onclick: () => swapCard(d, () => { saved = d.savedCard; view(); }, sel, (m) => { err.className = 'err'; err.textContent = m; }) }, 'Trocar cartão') : null,
       locked ? el('button', { class: 'link', type: 'button', onclick: change }, 'Trocar plano') : null].filter(Boolean));
   };
   go.onclick = async () => {

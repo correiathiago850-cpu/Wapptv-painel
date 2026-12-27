@@ -71,7 +71,7 @@ export function savedCard(lineId) {
   const s = savedCardSub(lineId);
   if (!s) return null;
   const plan = one('SELECT days, name FROM sale_plans WHERE id=?', s.next_plan_id || s.plan_id);
-  const paused = s.status === 'paused' && s.reactivate_at ? new Date(Date.parse(s.reactivate_at) + 2 * 86_400_000).toISOString() : null;
+  const paused = s.status === 'paused' && s.reactivate_at ? new Date(Date.parse(s.reactivate_at) + 12 * 86_400_000).toISOString() : null;
   return { masked: s.card_masked || '', next: paused || s.next_charge_at || cachedLine(lineId)?.expDate || null, paused: Boolean(paused), cents: s.next_cents || s.full_cents || s.amount_cents,
     planId: s.next_plan_id || s.plan_id, plan: plan ? months(plan.days) : '' };
 }

@@ -6,9 +6,9 @@ import { getSetting, setSetting, run, one, all, appSettings, siteWhatsapp, DEFAU
 import { open, seal } from './crypto-box.js';
 import { loginUrl } from './login-link.js';
 import { log, nowIso, daysLeft, DAY } from './util.js';
-import { cachedLines } from './lines.js';
+import { cachedLines, cachedLine } from './lines.js';
 import { couponByCode, grantCoupon, emailKey, paidOrders, usedOnce } from './coupons.js';
-import { createOffer, dropOffer, promoOption, payMethod, autoRenewOk, contact, endOfDayIn } from './offers.js';
+import { createOffer, dropOffer, promoOption, payMethod, autoRenewOk, savedCard, refusedCard, contact, endOfDayIn } from './offers.js';
 
 const RESEND_API = 'https://api.resend.com/emails';
 
@@ -52,6 +52,7 @@ export const AUTO_STAGES = [
   { key: 'before1', label: '1 dia antes de vencer', offset: -1 },
   { key: 'expired0', label: 'No dia em que vence', offset: 0 },
   { key: 'renewed', label: 'Renovação confirmada', offset: null },
+  { key: 'card_notice', label: '3 dias antes de cobrar no cartão', offset: null },
   { key: 'after3', label: '3 dias depois de vencer', offset: 3 },
   { key: 'after7', label: '7 dias depois de vencer', offset: 7 },
   // Mesma data do after7, para quem JÁ usou um cupom de 50%.
@@ -74,6 +75,7 @@ export const AUTO_DEFAULT_MSG = {
   after7b: 'Oi {nome}! Faz 7 dias que seu plano venceu. Que tal voltar com vantagem?\nRenove por 3 meses e ganhe {desconto}: você paga {preco} e assiste por 4 meses.\nVale até {validade}.',
   after15: 'Oi {nome}! Sentimos sua falta: já são 15 dias sem a Wapp TV.\nVolte no plano mensal por {preco}.\nVale até {validade}.',
   after30: 'Oi {nome}! Já faz 30 dias que seu plano venceu. Vamos voltar a assistir?\nRenove o plano mensal por {preco} e ganhe {desconto}: são 45 dias de acesso.\nVale até {validade}.',
+  card_notice: 'Oi {nome}! Em {validade} vamos renovar sua Wapp TV no cartão salvo. Se estiver tudo certo, não precisa fazer nada.\nQuer trocar o cartão, mudar de plano ou pagar com Pix? Toque no botão abaixo.',
   upsell7: 'Oi {nome}! Obrigado por assinar a Wapp TV.\nSeparamos duas vantagens só para você, válidas até {validade}.\nO tempo novo soma ao que você já tem: nada se perde.',
 };
 const DEFAULT_SUBJECT = {
@@ -87,6 +89,7 @@ const DEFAULT_SUBJECT = {
   after7b: 'Renove 3 meses e ganhe {desconto} 🎁',
   after15: 'Volte para a Wapp TV por {preco} no mês 💚',
   after30: 'Volte e ganhe {desconto} na Wapp TV 🎁',
+  card_notice: 'Sua Wapp TV renova em {validade} 💳',
   upsell7: 'Pegue o plano anual pagando só 10 meses 🎁',
 };
 
@@ -578,30 +581,62 @@ export async function sendActionEmail(stageKey, line, extra = {}) {
   } catch (e) { log('sendActionEmail erro:', stageKey, e.message); return { ok: false, reason: e.message }; }
 }
 
-function cardRefusedMail({ name, username, validade, url }) {
-  const subject = 'Seu cartão foi recusado: veja como renovar';
+// Cartão recusado: um e-mail por tentativa do MP (até 4), dizendo o que acontece em seguida.
+function cardRefusedMail({ name, username, validade, url, n = 1, last = false, masked = '' }) {
+  const end = last || n >= 4; const subject = n === 1 ? 'Seu cartão foi recusado: veja como renovar' : end ? 'Última tentativa: seu cartão foi recusado' : 'Seu cartão foi recusado de novo';
   return { subject, html: renderTemplate({
     title: 'Não conseguimos renovar no seu cartão',
-    message: `Oi ${name}! Tentamos renovar sua assinatura no cartão, mas o banco recusou.\nPode ser limite, cartão bloqueado ou vencido. Se você já desbloqueou, é só tentar de novo agora. Também dá para usar outro cartão ou o Pix.`,
+    message: `Oi ${name}! Tentamos renovar sua assinatura no cartão${masked ? ` ${masked}` : ''}, mas o banco recusou.\nÀs vezes é só um bloqueio de segurança. Se você já liberou no app do banco, tente de novo com o mesmo cartão. Também dá para usar outro cartão ou o Pix.\n${end ? 'Esta foi a última tentativa automática. Pague agora para continuar assistindo.' : 'Vamos tentar de novo nos próximos dias, mas você não precisa esperar: pague agora e seu acesso renova na hora.'}`,
     summary: { username, plano: '', vencimento: validade },
-    extra: payButtons(url, 'card', { card: 'Tentar no cartão agora' }),
+    extra: payButtons(url, 'card', { card: 'Pagar no cartão agora' }),
   }) };
 }
-// Cartão recusado: depois de 3 tentativas falhas na assinatura, manda o cliente
-// renovar por Pix (mesmo tema escuro, com o botão de copiar). Uma vez por ciclo.
 export async function sendCardFallbackPix(line, extra = {}) {
   try {
     const prof = profileEmail(line.id);
     const email = extra.email || prof.email;
     if (!email) return { ok: false, skipped: true };
-    const ref = `card_fallback:${line.expDate || ''}`;
+    const ref = `card_fallback:${extra.charge || line.expDate || ''}:${extra.n || 1}`;
     if (alreadySent(line.id, 'card_fallback', ref)) return { ok: false, skipped: true };
     const offer = createOffer(line.id, 'card_fallback');
-    const m = cardRefusedMail({ name: prof.name || line.username, username: line.username, validade: fmtDate(line.expDate), url: renewUrl(offer.token) });
+    const m = cardRefusedMail({ name: prof.name || line.username, username: line.username, validade: fmtDate(line.expDate), url: renewUrl(offer.token), n: extra.n, last: extra.last, masked: extra.masked });
     const r = await sendEmail(email, m.subject, m.html, emailConfig().senderRenewal);
-    if (r.ok) markSent(line.id, 'card_fallback', ref, r.id);
+    if (r.ok) markSent(line.id, 'card_fallback', ref, r.id); else dropOffer(offer.token);
     return r;
   } catch (e) { log('sendCardFallbackPix erro:', e.message); return { ok: false, reason: e.message }; }
+}
+
+function cardNoticeMail(st, { name, username, date, card, url }) {
+  const v = { name, username, validade: date };
+  const subject = fillVars(st.subject, v);
+  const row = (k, val) => (val ? `<tr><td style="padding:7px 0;font-size:13px;color:#9fb0c9">${k}</td><td align="right" style="padding:7px 0;font-size:15px;font-weight:700;color:#e7edf7">${esc(val)}</td></tr>` : '');
+  const box = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:6px 0 16px;background:#0e192e;border:1px solid #1f2d49;border-radius:12px"><tr><td style="padding:6px 16px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${row('Cartão', card.masked || 'Salvo')}${row('Plano', card.plan)}${row('Valor', money(card.cents))}${row('Cobrança em', date)}</table></td></tr></table>`;
+  return { subject, html: renderTemplate({ title: subject, message: fillVars(st.message, v), creds: null, extra: box + btnHtml('Ver ou trocar meu cartão', `${url}&m=card`), footerNote: `Acesso: ${username}` }) };
+}
+/** Aviso 3 dias antes de cobrar o cartão salvo. A data é a do Mercado Pago. */
+let noticeRunning = false;
+export async function runCardNotices() {
+  const st = autoConfig().stages.find((s) => s.key === 'card_notice');
+  if (noticeRunning || !emailConfig().enabled || !st.enabled || !st.channels.includes('email')) return;
+  noticeRunning = true; let sent = 0;
+  try {
+    const { getSubscription } = await import('./mercadopago.js');
+    for (const s of all("SELECT * FROM subscriptions WHERE method='card' AND gateway='mercadopago' AND status='authorized' AND fail_count=0 AND hold_until IS NULL AND line_id>0")) {
+      const l = cachedLine(s.line_id); if (!l || l.trash) continue;
+      const exp = Date.parse(l.expDate || ''); if (exp > Date.now() + 20 * DAY && Date.parse(s.created_at) > Date.now() - 20 * DAY) continue; // acabou de pagar
+      const pre = await getSubscription(s.preapproval_id).catch(() => null);
+      const at = Date.parse(pre?.next_payment_date || '');
+      if (pre?.status !== 'authorized' || !(at > Date.now() + 0.5 * DAY && at <= Date.now() + 3.2 * DAY)) continue;
+      const ref = `card_notice:${new Date(at).toISOString().slice(0, 10)}`;
+      const prof = contactOf(l); const email = prof.email || s.payer_email;
+      if (!email || alreadySent(l.id, 'card_notice', ref)) continue;
+      const offer = createOffer(l.id, 'card_notice');
+      const m = cardNoticeMail(st, { name: prof.name || l.username, username: l.username, date: fmtDate(new Date(at).toISOString()), card: savedCard(l.id), url: renewUrl(offer.token) });
+      const r = await sendEmail(email, m.subject, m.html, emailConfig().senderRenewal);
+      if (r.ok) { markSent(l.id, 'card_notice', ref, r.id); sent++; } else dropOffer(offer.token);
+    }
+  } catch (e) { log('runCardNotices erro:', e.message); }
+  finally { noticeRunning = false; if (sent) log('Avisos de cobrança no cartão enviados:', sent); }
 }
 
 const planNameOf = (id) => (id ? one('SELECT name FROM sale_plans WHERE id=?', id)?.name || '' : '');
@@ -640,7 +675,7 @@ export async function runAutoEmails() {
       const dl = daysLeft(l);
       if (dl == null) continue;
       // Cobrança automática em dia: não pede para pagar antes (o cartão renova sozinho).
-      const auto = dl > -3 && autoRenewOk(l.id);
+      const auto = (dl > -3 && autoRenewOk(l.id)) || (dl > -6 && Boolean(refusedCard(l.id))); // cartão recusado tem e-mails próprios
       for (let s of timeStages) {
         if (dl !== -s.offset || auto) continue;
         const prof = contactOf(l);
@@ -737,7 +772,8 @@ export function emailMap() {
       { title: '4. Vencimento', hint: 'Não vai para quem tem renovação automática em dia.', items: [
         a('before7', 'Vence em 7 dias', '7 dias antes'), a('before3', 'Vence em 3 dias', '3 dias antes'), a('before1', 'Vence amanhã', '1 dia antes'),
         a('expired0', 'Venceu hoje', 'No dia'), a('renewed', 'Renovação confirmada', 'Na hora do pagamento'),
-        row('card_fallback', 'Cartão recusado', 'Depois de 3 recusas na renovação automática', true)] },
+        row('card_fallback', 'Cartão recusado', 'A cada recusa do cartão, até 4', true),
+        a('card_notice', 'Aviso de cobrança no cartão', '3 dias antes de cobrar o cartão salvo')] },
       { title: '5. Retorno', hint: 'Para quem deixou vencer e não renovou.', items: [
         a('after3', 'Sentimos sua falta', '3 dias depois'), a('after7', 'Volte com 50%', '7 dias depois, para quem nunca usou os 50%'),
         a('after7b', '3 meses + 1 grátis', '7 dias depois, para quem já usou os 50%'), a('after15', 'Mensal com desconto', '15 dias depois, para quem já usou os 50%'), a('after30', '1 mês + 15 dias', '30 dias depois')] },
@@ -760,8 +796,9 @@ export function sampleEmail(key) {
   }
   if (key === 'referral_invite') return { ...inviteHtml({ name, username }), from: emCfg.senderRenewal };
   const day = (n) => fmtDate(new Date(Date.now() + n * DAY).toISOString());
-  if (key === 'card_fallback') return { ...cardRefusedMail({ name, username, validade: day(0), url }), from: emCfg.senderRenewal };
+  if (key === 'card_fallback') return { ...cardRefusedMail({ name, username, validade: day(0), url, masked: '•••• 1234' }), from: emCfg.senderRenewal };
   const st = autoConfig().stages.find((s) => s.key === key); if (!st) return null;
+  if (key === 'card_notice') return { ...cardNoticeMail(st, { name, username, date: day(3), url, card: { masked: '•••• 1234', plan: '1 mês', cents: 2500 } }), from: emCfg.senderRenewal };
   const offs = { upsell7: -23, after7b: 7, renewed: -30 };
   const ctx = { name, username, daysLeft: -(offs[key] ?? st.offset), validade: day(-(offs[key] ?? st.offset)), planName: 'Mensal', planPhrase: `1 mês — válido até ${day(30)}` };
   const promos = st.coupons.map(promoOption).filter(Boolean);

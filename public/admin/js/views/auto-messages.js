@@ -26,6 +26,7 @@ export async function renderEmailsOverview() {
 // ---------- 3. VENCIMENTO E RETORNO ----------
 const GROUPS = [
   ['Antes de vencer', 'Não vai para quem tem renovação automática em dia.', ['before7', 'before3', 'before1', 'expired0']],
+  ['Cartão salvo', 'Vai só para quem tem renovação automática no cartão. {validade} é o dia da cobrança.', ['card_notice']],
   ['Ao renovar', '', ['renewed']],
   ['Retorno de quem não renovou', 'Aos 7 dias o sistema escolhe sozinho: quem nunca usou um cupom de 50% recebe o primeiro; quem já usou recebe o de 3 meses. O de 15 dias também só vai para quem já usou.', ['after3', 'after7', 'after7b', 'after15', 'after30']],
 ];

@@ -4,7 +4,7 @@
 // O acesso é liberado NA HORA (quando a assinatura é autorizada); as cobranças
 // seguintes renovam a linha pelo webhook e, se ele falhar, pela conferência periódica.
 import { one, run, all, audit } from './db.js';
-import { createSubscription, getSubscription, cancelSubscription, getAuthorizedPayment, searchAuthorizedPayments, setSubscriptionAmount, pauseSubscription, resumeSubscription } from './mercadopago.js';
+import { createSubscription, getSubscription, cancelSubscription, getAuthorizedPayment, searchAuthorizedPayments, setSubscriptionAmount, pauseSubscription } from './mercadopago.js';
 import { fulfillOrder, orderByRef } from './checkout.js';
 import { addJob, runJob, guardSince } from './extend.js';
 import { cachedLine } from './lines.js';
@@ -89,6 +89,9 @@ export function onJobDone(job, newExp) {
   log('Renovação automática OK', job.key, 'linha=', job.line_id);
 }
 
+// Plano de 3 meses numa assinatura mensal: volta 12 dias antes do vencimento, depois do último
+// dia de cobrança do meio e sem chegar a 90 dias parada.
+const HOLD = 12;
 // Uma cobrança recorrente do MP. O pagamento está em `payment.status`; o `status` da
 // cobrança é outra coisa (scheduled | processed | recycling | cancelled).
 export async function processCharge(ap) {
@@ -119,13 +122,9 @@ export async function processCharge(ap) {
     }
     // O MP cobra a cada base_days: num plano maior, a assinatura fica pausada até perto do vencimento.
     const long = !first && sub.base_days && days > sub.base_days * 1.5;
-    if (long) run('UPDATE subscriptions SET hold_until=? WHERE id=?', new Date(Date.now() + (days - 2) * DAY).toISOString(), sub.id);
+    if (long) run('UPDATE subscriptions SET hold_until=? WHERE id=?', new Date(Date.now() + (days - HOLD) * DAY).toISOString(), sub.id);
     if (!first && !old) await runJob(`mp:${ap.id}`);
-    if (long) {
-      const exp = Date.parse(cachedLine(sub.line_id)?.expDate || '');
-      if (exp > Date.now() + 5 * DAY) run('UPDATE subscriptions SET hold_until=? WHERE id=?', new Date(exp - 2 * DAY).toISOString(), sub.id);
-      await holdLongPlans();
-    }
+    if (long) await holdLongPlans();
     return;
   }
 
@@ -139,13 +138,14 @@ export async function processCharge(ap) {
       addJob({ key: `mp:${ap.id}:unpaid`, lineId: sub.line_id, source: 'unpaid', status: 'review', subId: sub.id, note: 'O cartão foi aceito na assinatura, mas a 1ª cobrança foi recusada: o cliente está com acesso sem ter pago.' });
       audit({ actorType: 'system', actorName: 'Sistema', action: 'sub.first_refused', line: { id: sub.line_id }, ok: false, detail: `Assinatura ${sub.preapproval_id}` });
     }
-    // Depois de 3 tentativas (ou quando o MP desiste), manda o Pix, uma vez por ciclo.
-    if (fails >= 3 && !sub.fallback_sent_at) {
-      const line = cachedLine(sub.line_id);
-      if (line) {
-        run('UPDATE subscriptions SET fallback_sent_at=? WHERE id=?', nowIso(), sub.id);
-        sendCardFallbackPix(line, { email: sub.payer_email }).catch((e) => log('fallback Pix falhou:', e.message));
-      }
+    // Um e-mail por recusa (até 4), para o cliente resolver já na primeira. Quem já renovou de
+    // outro jeito não recebe, mesmo que o MP ainda esteja tentando a cobrança antiga.
+    const line = cachedLine(sub.line_id);
+    const since = new Date(Date.parse(ap.date_created || '') || at).toISOString();
+    const renewed = Boolean(one("SELECT 1 AS x FROM payments WHERE line_id=? AND status='valid' AND created_at>?", sub.line_id, since));
+    if (line && fails <= 4 && (!renewed || first) && !['paused', 'cancelled'].includes(sub.status)) {
+      run('UPDATE subscriptions SET fallback_sent_at=? WHERE id=?', nowIso(), sub.id);
+      sendCardFallbackPix(line, { email: sub.payer_email, charge: ap.id, n: fails, last: over, masked: sub.card_masked }).catch((e) => log('e-mail de cartão recusado falhou:', e.message));
     }
   }
 }
@@ -199,33 +199,15 @@ export async function holdLongPlans() {
     }
   }
 }
-// O MP CANCELA a assinatura que fica 90 dias pausada. Em pausas longas (6 meses, 1 ano), o sistema
-// retoma e pausa de novo a cada 70 dias, longe do dia de cobrança (retomar não cobra na hora:
-// as cobranças só voltam no próximo ciclo).
-export async function refreshPauses() {
-  const due = all(`SELECT * FROM subscriptions WHERE status='paused' AND paused_reason IN ('long_plan','pix_paid') AND gateway='mercadopago' AND method='card'
-    AND reactivate_at>? AND COALESCE(paused_at, updated_at)<? LIMIT 10`, new Date(Date.now() + 5 * DAY).toISOString(), new Date(Date.now() - 70 * DAY).toISOString());
-  for (const s of due) {
-    try {
-      const pre = await getSubscription(s.preapproval_id);
-      if (pre?.status === 'cancelled') { run("UPDATE subscriptions SET status='cancelled', updated_at=? WHERE id=?", nowIso(), s.id); continue; } // volta a receber lembretes
-      const near = Date.parse(pre?.next_payment_date || '');
-      if (Math.abs(near - Date.now()) < 3 * DAY) continue; // perto do dia de cobrança: espera passar
-      await resumeSubscription(s.preapproval_id);
-      // Daqui em diante conta como ativa com pausa pendente: se a pausa falhar, repete a cada 5 min.
-      run("UPDATE subscriptions SET status='authorized', paused_reason=NULL, hold_until=reactivate_at, reactivate_at=NULL, updated_at=? WHERE id=?", nowIso(), s.id);
-      log('Pausa longa renovada', 'linha=', s.line_id);
-    } catch (e) { log('Pausa longa não renovada (vai repetir):', s.preapproval_id, e.message); }
-  }
-  if (due.length) await holdLongPlans();
-}
 async function sendAmount(sub, cents) {
   await setSubscriptionAmount(sub.preapproval_id, cents);
   const now = Math.round((Number((await getSubscription(sub.preapproval_id))?.auto_recurring?.transaction_amount) || 0) * 100);
   if (now !== cents) throw new Error(`o MP ainda mostra ${now} centavos`);
 }
-/** Dá para usar o cartão salvo neste plano? (o período do MP não encurta) */
-export const canKeepCard = (sub, days) => Boolean(sub && !sub.full_cents && Date.parse(sub.created_at) < Date.now() - 3 * DAY && days >= (sub.base_days || sub.frequency_days) * 0.9);
+/** Dá para usar o cartão salvo neste plano? O período do MP não encurta, e ele CANCELA a assinatura
+ *  parada por 90 dias: por isso só o mesmo período ou até 3 meses. 6 meses e 1 ano digitam o cartão
+ *  uma vez e viram uma assinatura própria, cobrada só naquele período. */
+export const canKeepCard = (sub, days) => { const base = sub?.base_days || sub?.frequency_days; return Boolean(sub && !sub.full_cents && Date.parse(sub.created_at) < Date.now() - 3 * DAY && days >= base * 0.9 && (days <= base * 1.5 || days <= 95)); };
 /** Troca o plano mantendo o cartão. Começa na próxima cobrança; nada é cobrado agora. */
 export async function switchPlanSameCard(sub, plan) {
   const back = plan.id === sub.plan_id; const cents = back ? sub.amount_cents : plan.price_cents;
