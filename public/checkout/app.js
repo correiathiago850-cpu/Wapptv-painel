@@ -143,12 +143,37 @@ const IC_PLAY = '<svg width="20" height="20" viewBox="0 0 24 24" fill="#22c55e">
 const IC_APPLE = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="M8 11l4 4 4-4"/><path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg>';
 
 // Botão de loja: abre o link se houver; se não, mostra "ainda não disponível".
-function storeBtn(sub, label, iconHtml, url, msgEl) {
+function storeBtn(sub, label, iconHtml, url) {
   const inner = `<span style="display:flex;align-items:center;gap:9px;justify-content:center">${iconHtml}<span style="text-align:left;line-height:1.15"><small style="display:block;font-size:.62rem;opacity:.75;font-weight:500">${sub}</small><b style="font-size:.92rem">${label}</b></span></span>`;
   const a = el('a', { class: 'btn', style: 'flex:1;min-width:0;background:var(--bg-2);border:1.5px solid var(--line);color:var(--ink);padding:10px', html: inner });
-  if (url) { a.href = url; a.target = '_blank'; a.rel = 'noopener'; }
-  else a.addEventListener('click', (e) => { e.preventDefault(); if (msgEl) msgEl.style.display = 'flex'; });
+  a.href = url; a.target = '_blank'; a.rel = 'noopener';
   return a;
+}
+
+// Enquanto o app não está nas lojas: leva à aba "Apps & TV" do Portal do Cliente, com os
+// aplicativos e o passo a passo. Some sozinho quando os DOIS links das lojas estiverem no painel.
+function installHelp(c) {
+  const url = '/area-cliente/#/aplicativos';
+  const btn = el('a', { class: 'btn btn-green btn-block', href: url }, 'Ver como instalar');
+  btn.addEventListener('click', async (e) => {
+    if (!c.username || !c.password) return;
+    e.preventDefault();
+    if (btn.dataset.busy) return;
+    btn.dataset.busy = '1'; btn.textContent = 'Abrindo…';
+    // Já entra com o acesso que acabou de ser criado. Se não der, o portal pede usuário e senha.
+    try {
+      await fetch('/api/portal/auth/login', {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-requested-with': 'fetch' },
+        body: JSON.stringify({ username: c.username, password: c.password }), signal: AbortSignal.timeout?.(8000),
+      });
+    } catch { /* segue para o portal */ }
+    delete btn.dataset.busy; btn.textContent = 'Ver como instalar';
+    location.href = url;
+  });
+  return el('div', { class: 'install-help' },
+    el('b', {}, '📲 Falta só instalar o aplicativo'),
+    el('p', {}, 'No Portal do Cliente você encontra os aplicativos para celular e TV, com o passo a passo da instalação.'),
+    btn);
 }
 
 // Tela de ACESSO LIBERADO (nível superior, para também restaurar ao recarregar).
@@ -162,10 +187,11 @@ async function renderSuccess(d) {
   const row = (label, val) => el('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-top:1px dashed var(--line)' },
     el('span', { style: 'color:var(--muted);font-size:.85rem' }, label),
     el('b', { style: 'font-size:1.1rem;word-break:break-all;color:var(--ink)' }, val || '—'));
-  const storeMsg = el('p', { class: 'trust', style: 'justify-content:center;font-size:.82rem;color:#9fb0cc;margin-top:8px;display:none' }, '📲 Este app ainda não está disponível. Em breve!');
-  const stores = el('div', { style: 'display:flex;gap:10px;margin-top:10px' },
-    storeBtn('Baixar no', 'Google Play', IC_PLAY, pub.playstoreUrl, storeMsg),
-    storeBtn('Baixar na', 'App Store', IC_APPLE, pub.appstoreUrl, storeMsg));
+  // Só mostra a loja que já tem link; sem as duas, entra a ajuda para instalar.
+  const links = [pub.playstoreUrl ? storeBtn('Baixar no', 'Google Play', IC_PLAY, pub.playstoreUrl) : null,
+    pub.appstoreUrl ? storeBtn('Baixar na', 'App Store', IC_APPLE, pub.appstoreUrl) : null].filter(Boolean);
+  const stores = links.length ? el('div', { style: 'display:flex;gap:10px;margin-top:10px' }, ...links) : null;
+  const help = links.length < 2 && d.type !== 'renew' ? installHelp(c) : null;
   view.replaceChildren(el('div', { class: 'co' },
     el('div', { class: 'panel', style: 'text-align:center' },
       el('div', { style: 'font-size:2.4rem;line-height:1' }, '🎉'),
@@ -174,8 +200,9 @@ async function renderSuccess(d) {
       c.username ? el('div', { style: 'text-align:left;background:var(--bg-2);border:1px solid var(--line);border-radius:12px;padding:12px;margin:12px 0' }, row('Usuário', c.username), row('Senha', c.password)) : null,
       c.username ? el('p', { class: 'trust', style: 'justify-content:center;font-size:.82rem;color:#9fb0cc' }, 'No portal, entre com o usuário e a senha acima.') : null,
       el('p', { class: 'trust', style: 'justify-content:center;font-size:.8rem;color:#9fb0cc' }, '📌 Esta tela fica salva aqui — pode recarregar sem perder seus dados. Ela some quando você fechar a aba.'),
-      el('a', { class: 'btn btn-green btn-block', href: '/area-cliente/', target: '_blank', rel: 'noopener', style: 'margin-top:4px' }, 'Abrir portal do cliente'),
-      stores, storeMsg,
+      help,
+      el('a', { class: `btn ${help ? 'btn-dark' : 'btn-green'} btn-block`, href: '/area-cliente/', target: '_blank', rel: 'noopener', style: 'margin-top:4px' }, 'Abrir portal do cliente'),
+      stores,
       d.type === 'trial' ? helpButton('Precisa de ajuda para instalar ou entrar?', 'Chamar no WhatsApp',
         `Olá! Acabei de liberar o teste grátis da Wapp TV${c.username ? ` (usuário ${c.username})` : ''} e preciso de ajuda para começar a assistir.`) : null)));
 }
