@@ -8,14 +8,15 @@ import { cachedLine } from './lines.js';
 import { trialConfig, autoConfig } from './email.js';
 
 const DAY = 86_400_000; const WINDOW = 7;
-export const GROUPS = { teste: 'Pagamento após o teste', renovacao: 'Pagamento de renovação', vencimento: 'Pagamento depois de vencer' };
+export const GROUPS = { carrinho: 'Pagamento de quem tinha parado', teste: 'Pagamento após o teste', renovacao: 'Pagamento de renovação', vencimento: 'Pagamento depois de vencer' };
 export const STAGES = {
+  cart_1h: ['carrinho', 'Faltou pagar (1 hora)'],
   trial_before1h: ['teste', 'Teste acabando'], trial_expired: ['teste', 'Teste acabou'], trial_after24h: ['teste', 'Convite 24 horas depois'], trial_after7d: ['teste', '50% aos 7 dias'], trial_repeat: ['teste', 'Tentou fazer outro teste'],
   before7: ['renovacao', 'Vence em 7 dias'], before3: ['renovacao', 'Vence em 3 dias'], before1: ['renovacao', 'Vence amanhã'], card_notice: ['renovacao', 'Aviso de cobrança no cartão'], card_fallback: ['renovacao', 'Cartão recusado'], upsell7: ['renovacao', 'Oferta de 3 meses ou 1 ano'],
   expired0: ['vencimento', 'Venceu hoje'], after3: ['vencimento', 'Sentimos sua falta (3 dias)'], after7: ['vencimento', 'Volte com 50% (7 dias)'], after7b: ['vencimento', '3 meses + 1 grátis (7 dias)'], after15: ['vencimento', 'Mensal com desconto (15 dias)'], after30: ['vencimento', '1 mês + 15 dias (30 dias)'],
 };
 /** Marca do e-mail no link do checkout: "trial_after24h.123" (123 = teste). */
-export const cleanSrc = (v) => { const m = /^(trial_[a-z0-9]+)\.(\d{1,12})$/.exec(String(v || '')); return m && STAGES[m[1]] ? m[0] : null; };
+export const cleanSrc = (v) => { const m = /^(trial_[a-z0-9]+|cart_1h)\.(\d{1,12})$/.exec(String(v || '')); return m && STAGES[m[1]] ? m[0] : null; };
 
 const paidAt = (o) => o.paid_at || o.updated_at;
 /** Prepara a busca uma vez e devolve a função que descobre a origem de um pedido. */
@@ -31,12 +32,13 @@ export function attributor() {
     const out = (stage, how, sentAt) => ({ stage, group: STAGES[stage][0], label: STAGES[stage][1], how, sentAt: sentAt || null, paidAt: paid });
     if (o.offer_token) { const f = one('SELECT stage, created_at FROM offers WHERE token=?', o.offer_token); if (f && STAGES[f.stage]) return out(f.stage, 'link', f.created_at); }
     const src = cleanSrc(o.email_src);
-    if (src) { const [st, id] = src.split('.'); return out(st, 'link', one('SELECT sent_at FROM email_log WHERE line_id=0 AND stage=? AND ref=?', st, `ft${id}`)?.sent_at); }
+    if (src) { const [st, id] = src.split('.'); return out(st, 'link', one('SELECT sent_at FROM email_log WHERE line_id=0 AND stage=? AND ref=?', st, `${st === 'cart_1h' ? 'cart' : 'ft'}${id}`)?.sent_at); }
     // E-mails que ESTA pessoa recebeu antes de pagar.
     const e = emailKey(o.payer_email); const p = phoneKey(o.payer_whatsapp); const sent = [];
     const lines = new Set(o.type === 'renew' && o.line_id ? [o.line_id] : profs.filter((x) => (e && x.e === e) || (p && x.p === p)).map((x) => x.line));
     for (const id of lines) sent.push(...all('SELECT stage, sent_at FROM email_log WHERE line_id=? AND sent_at<=? AND sent_at>=?', id, paid, new Date(Date.parse(paid) - 30 * DAY).toISOString()));
     if (o.type !== 'renew') for (const t of trials) if ((e && t.e === e) || (p && t.phone_key === p) || (o.device_id && t.device_id === o.device_id)) sent.push(...all('SELECT stage, sent_at FROM email_log WHERE line_id=0 AND ref=? AND sent_at<=? AND sent_at>=?', `ft${t.id}`, paid, new Date(Date.parse(paid) - 30 * DAY).toISOString()));
+    if (o.type !== 'renew') sent.push(...all("SELECT l.stage, l.sent_at FROM cart_mails c JOIN email_log l ON l.line_id=0 AND l.stage='cart_1h' AND l.ref='cart'||c.id WHERE c.email_key=? AND l.sent_at<=?", e || '-', paid));
     const list = sent.filter((x) => STAGES[x.stage]).sort((a, b) => b.sent_at.localeCompare(a.sent_at));
     const byCoupon = o.coupon_code && list.find((x) => (couponOf[x.stage] || []).includes(o.coupon_code));
     if (byCoupon) return out(byCoupon.stage, 'cupom', byCoupon.sent_at);

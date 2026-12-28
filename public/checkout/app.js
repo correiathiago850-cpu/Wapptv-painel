@@ -174,7 +174,18 @@ async function showAccessBar(on) {
   accessBar.style.display = '';
 }
 // Preenche o que já sabemos de quem está logado (sem apagar o que a pessoa digitou).
+// Etapas do funil (track.js). Quem já é cliente e está só renovando não entra na conta.
+const step = (name, d) => { if (!(me.logged && !me.isTrial)) window.wtvStep?.(name, d); };
 async function prefill(name, email, phone) {
+  const back = new URLSearchParams(location.search).get('volta'); // voltou pelo e-mail "faltou pouco"
+  if (back) {
+    const c = await fetch(`/api/portal/checkout/volta?t=${encodeURIComponent(back)}`).then((x) => x.json()).catch(() => ({}));
+    if (c.ok) {
+      if (!name.value) name.value = c.name;
+      if (!phone.value && c.phone) { phone.value = c.phone.replace(/^\+?55(?=\d{10,11}$)/, ''); phone.dispatchEvent(new Event('input')); }
+      if (!email.value) { email.value = c.email; email.dispatchEvent(new Event('change')); }
+    }
+  }
   const w = await (me.logged ? me : whoAmI()); // sempre depois de a tela estar montada
   if (!w.logged) return;
   if (!name.value) name.value = w.name; if (!email.value && w.email) { email.value = w.email; email.dispatchEvent(new Event('change')); } // aplica o cupom do e-mail
@@ -413,7 +424,7 @@ function renderPlans(plans) {
   highlightPlanFromUrl();
   // Link do e-mail com cupom e plano: abre direto esse plano (uma vez; "Trocar plano" continua valendo).
   const q = new URLSearchParams(location.search);
-  const target = q.get('cupom') && !openedFromEmail ? paid.find((p) => String(p.id) === q.get('plan')) : null;
+  const target = (q.get('cupom') || q.get('volta')) && !openedFromEmail ? paid.find((p) => String(p.id) === q.get('plan')) : null;
   if (target) { openedFromEmail = true; renderCheckout(target); return; }
 
   // Notificação no rodapé, no estilo da faixa de teste (desliza ao abrir).
@@ -461,7 +472,7 @@ function highlightPlanFromUrl() {
 function renderFreeTrial(plan) {
   removeTestToast();
   setDemoBanner(false);
-  subtitle.textContent = 'Teste grátis';
+  subtitle.textContent = 'Teste grátis'; step('teste_abriu');
   const name = el('input', { class: 'input', placeholder: 'Seu nome completo' });
   const email = el('input', { class: 'input', type: 'email', placeholder: 'voce@email.com' });
   const phone = el('input', { class: 'input', type: 'tel', inputmode: 'tel', autocomplete: 'tel', placeholder: '(85) 99999-1234' });
@@ -508,7 +519,7 @@ function renderCheckout(plan) {
   removeTestToast();
   if (plan.isTest && (plan.priceCents || 0) === 0) return renderFreeTrial(plan);
   setDemoBanner(true);
-  subtitle.textContent = 'Finalize sua assinatura';
+  subtitle.textContent = 'Finalize sua assinatura'; step('plano', { planId: plan.id });
   let method = 'pix';
 
   const name = el('input', { class: 'input', placeholder: 'Seu nome completo' });
@@ -611,6 +622,14 @@ function renderCheckout(plan) {
   const apiPost = (path, body) => fetch(path, {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-requested-with': 'fetch' }, body: JSON.stringify(body),
   }).then((x) => x.json());
+  // Preencheu os dados: conta no funil e permite o lembrete por e-mail se não terminar.
+  let lastData = '';
+  const sawData = () => {
+    const d = { planId: plan.id, name: name.value.trim(), email: email.value.trim(), phone: phone.value.trim(), ref: refInput.value.trim() || undefined };
+    if (!d.name || !/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(d.email) || JSON.stringify(d) === lastData) return;
+    lastData = JSON.stringify(d); step('dados', d);
+  };
+  for (const i of [name, email, phone]) i.addEventListener('change', sawData);
   const commonBody = () => ({ em: new URLSearchParams(location.search).get('em') || undefined, planId: plan.id, name: name.value.trim(), email: email.value.trim(), whatsapp: phone.value.trim() || undefined, coupon: couponInput.value.trim() || undefined, ref: refInput.value.trim() || undefined });
 
   // Linha de erro VISÍVEL (em vez de alerta que some): mostra exatamente o que deu.
@@ -629,6 +648,7 @@ function renderCheckout(plan) {
     if (!name.value.trim() || !email.value.trim()) { showErr('Preencha seu nome e e-mail para continuar.'); return; }
     const tel = parsePhone(phone.value);
     if (tel.error) { showErr(tel.error); phone.focus(); return; }
+    sawData();
     finalize.disabled = true;
     const old = finalize.textContent;
     finalize.textContent = method === 'pix' ? 'Gerando PIX…' : method === 'boleto' ? 'Gerando boleto…' : 'Abrindo o pagamento…';
@@ -706,7 +726,8 @@ function renderCheckout(plan) {
       el('div', { class: 'field' }, el('label', {}, 'Nome'), name),
       el('div', { class: 'field' }, el('label', {}, 'E-mail'), email),
       el('div', { class: 'field' }, el('label', {}, 'WhatsApp com DDD'), phone),
-      el('div', { class: 'field' }, el('label', {}, 'CPF'), cpf)),
+      el('div', { class: 'field' }, el('label', {}, 'CPF'), cpf),
+      el('p', { class: 'trust', style: 'display:block;font-size:.78rem;margin-top:8px' }, 'Se você não terminar o pagamento, podemos enviar um lembrete para o seu e-mail.')),
     couponPanel,
     refPanel,
     el('div', { class: 'panel' },
@@ -730,3 +751,4 @@ const fresh = savedAccess && (savedAccess.type !== 'trial' || Date.now() - saved
 if (fresh && !choosing) renderSuccess(savedAccess);
 else if (pendingPix && pendingPix.ref) renderPix(pendingPix, loadPlans);
 else loadPlans();
+if (!fresh || choosing) addEventListener('load', () => step('checkout'));

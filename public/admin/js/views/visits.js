@@ -50,7 +50,7 @@ export async function renderVisits({ navigate }) {
     h('div', { class: 'page-head' }, h('h1', {}, 'Visitas do site'),
       h('div', { class: 'spacer' }),
       h('button', { class: 'btn btn-danger', type: 'button', onclick: async () => {
-        if (!(await confirmModal('Zerar visitas', 'Isso apaga TODAS as visitas registradas (ex.: suas visitas de teste). Não dá para desfazer. Continuar?', { confirmLabel: 'Zerar visitas', danger: true }))) return;
+        if (!(await confirmModal('Zerar visitas', 'Isso apaga TODAS as visitas registradas e o funil de vendas (ex.: suas visitas de teste). Não dá para desfazer. Continuar?', { confirmLabel: 'Zerar visitas', danger: true }))) return;
         try { const r = await post('/visits/reset'); toast(`Visitas zeradas (${r.removed || 0} removidas).`); navigate(location.hash || '#/visitas'); }
         catch (e) { toast(e.message, 'err'); }
       } }, icon('trash', 18), 'Zerar visitas'),

@@ -25,6 +25,7 @@ import { refOwner, refConfig, balance, clientHistory, clientPayouts, getPixKeyMa
 import { activateCardSubscription, cancelCardSubscription, subByLine, handleSubscriptionWebhook, canKeepCard, switchPlanSameCard } from './subscriptions.js';
 import { activatePixAuto, cancelPixAuto, pixAutoByLine, applyPixAutoPayment } from './subscriptions-pix.js';
 import { asaasConfig, getPayment as asaasGetPayment } from './asaas.js';
+import { track, cartOf } from './funnel.js';
 import { createPixForOrder, fetchOrderPayment, pixGateway, pixReady } from './pix.js';
 
 // Confirmação do pagamento em SEGUNDO PLANO: a tela do checkout consulta o pedido
@@ -397,9 +398,15 @@ export const portalRoutes = {
       const v = String(ctx.query.v || 'anon').replace(/[^a-zA-Z0-9]/g, '').slice(0, 40) || 'anon';
       const p = String(ctx.query.p || '/').slice(0, 60);
       run('INSERT INTO visits(ts, visitor, path) VALUES(?,?,?)', nowIso(), v, p);
+      if (ctx.query.e === '1') track(ctx, { v, step: 'entrou', s: ctx.query.s });
     } catch { /* nunca atrapalha o site */ }
     return { ok: 1 };
   },
+
+  // Etapas do funil de vendas (abriu o checkout, escolheu o plano, preencheu os dados...).
+  'POST /checkout/step': (ctx) => { try { ensureDevice(ctx); track(ctx, ctx.body || {}); } catch (e) { log('Funil:', e.message); } return { ok: 1 }; },
+  // Voltou pelo e-mail "faltou pouco": preenche o que a própria pessoa tinha digitado.
+  'GET /checkout/volta': (ctx) => cartOf(ctx.query.t),
 
   // ---------- Checkout com Mercado Pago (Checkout Pro) ----------
   // Base pública do site (para back_urls e webhook do Mercado Pago).

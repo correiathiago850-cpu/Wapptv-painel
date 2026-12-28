@@ -310,9 +310,11 @@ ensureAdmin();
 restoreServerLinkIfMissing(); // se o banco perdeu o link do servidor, restaura do backup em disco
 // E-mails automáticos (régua): varre os clientes a cada 6h e envia os avisos por tempo.
 // Fica ocioso enquanto o envio estiver desligado ou sem chave do Resend.
-import('./email.js').then(({ runAutoEmails, runTrialEmails, runInviteEmails, runUpsellEmails, runCardNotices, setupCampaigns, setupReturnOffers }) => {
+import('./email.js').then(({ runAutoEmails, runTrialEmails, runInviteEmails, runCartEmails, runUpsellEmails, runCardNotices, setupCampaigns, setupReturnOffers }) => {
   try { setupCampaigns(); setupReturnOffers(); } catch (e) { log('Ajuste dos cupons falhou:', e.message); }
   setTimeout(() => runInviteEmails().catch(() => {}), 240_000);
+  setTimeout(() => runCartEmails().catch(() => {}), 200_000);
+  setInterval(() => runCartEmails().catch(() => {}), 10 * 60 * 1000);
   setTimeout(() => runUpsellEmails().catch(() => {}), 270_000);
   setInterval(() => runUpsellEmails().catch(() => {}), 60 * 60 * 1000);
   setTimeout(() => runCardNotices().catch(() => {}), 300_000);

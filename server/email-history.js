@@ -6,7 +6,7 @@ import { cachedLines } from './lines.js';
 import { STAGES } from './conversions.js';
 
 const OTHER = { trial_welcome: 'Teste liberado (usuário e senha)', welcome: 'Compra confirmada (usuário e senha)', renewed: 'Renovação confirmada', referral_invite: 'Indique e ganhe dinheiro' };
-const GROUP = { teste: 'Teste', renovacao: 'Renovação', vencimento: 'Vencido' };
+const GROUP = { carrinho: 'Compra', teste: 'Teste', renovacao: 'Renovação', vencimento: 'Vencido' };
 const labelOf = (s) => STAGES[s]?.[1] || OTHER[s] || s;
 const groupOf = (s) => (STAGES[s] ? GROUP[STAGES[s][0]] : s === 'referral_invite' ? 'Indicação' : 'Acesso');
 // Situação no Resend. bad = precisa de atenção.
@@ -28,6 +28,7 @@ export function emailsOfLine(line) {
     if (t.username === line.username || (key && (t.email_key || emailKey(t.email)) === key)) rows.push(...all('SELECT * FROM email_log WHERE line_id=0 AND ref=?', `ft${t.id}`));
   }
   if (key) rows.push(...all("SELECT * FROM email_log WHERE line_id=0 AND stage='referral_invite' AND ref=?", key));
+  if (key) rows.push(...all("SELECT l.* FROM cart_mails c JOIN email_log l ON l.line_id=0 AND l.stage='cart_1h' AND l.ref='cart'||c.id WHERE c.email_key=?", key));
   const optout = Boolean(key && one('SELECT 1 AS x FROM email_optout WHERE email_key=?', key));
   return { email, optout, items: rows.sort((a, b) => b.sent_at.localeCompare(a.sent_at)).map(view) };
 }
@@ -45,6 +46,7 @@ export function recipientOf() {
     if (r.line_id) { const l = byId.get(r.line_id); const p = prof.get(r.line_id) || {}; const c = chk.get(l?.username) || {}; return { name: p.name || c.name, email: p.email || c.email, phone: p.phone || c.phone || l?.whatsapp, line: l }; }
     const t = byTrial.get(r.ref);
     if (t) return { name: t.name, email: t.email, phone: t.whatsapp, line: byUser.get(t.username) || people.get(t.email_key || emailKey(t.email))?.line, username: t.username };
+    if (r.stage === 'cart_1h') { const c = one('SELECT * FROM cart_mails WHERE id=?', Number(r.ref.slice(4)) || 0); return c ? { name: c.name, email: c.email, phone: c.phone, line: people.get(c.email_key)?.line } : {}; }
     return r.stage === 'referral_invite' ? people.get(r.ref) || { email: r.ref } : {};
   };
 }

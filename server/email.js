@@ -5,6 +5,7 @@ import { repeatsToEmail } from './trial-repeats.js';
 import { getSetting, setSetting, run, one, all, appSettings, siteWhatsapp, DEFAULT_SETTINGS } from './db.js';
 import { open, seal } from './crypto-box.js';
 import { loginUrl } from './login-link.js';
+import { abandoned, newCart, dropCart } from './funnel.js';
 import { log, nowIso, daysLeft, DAY } from './util.js';
 import { cachedLines, cachedLine } from './lines.js';
 import { couponByCode, grantCoupon, emailKey, paidOrders, usedOnce } from './coupons.js';
@@ -764,7 +765,8 @@ export function emailMap() {
         t('trial_before1h', 'Teste acabando', '1 hora antes de acabar'), t('trial_expired', 'Teste acabou', 'Quando acaba'),
         t('trial_after24h', 'Convite para assinar', '24 horas depois'), t('trial_after7d', '50% no primeiro mês', '7 dias depois'),
         t('trial_repeat', 'Tentou fazer outro teste', '1 hora depois da tentativa, uma vez por pessoa')] },
-      { title: '2. Compra', hint: 'Para quem acabou de assinar.', items: [
+      { title: '2. Compra', hint: 'Para quem parou no pagamento e para quem acabou de assinar.', items: [
+        row('cart_1h', 'Faltou pagar', '1 hora depois de gerar o Pix ou digitar os dados e não pagar', cartConfig().enabled, [], 'mensagens-compra'),
         row('welcome', 'Compra confirmada', 'Na hora, com usuário e senha', welcomeConfig().enabled, [], 'mensagens-compra'),
         a('upsell7', 'Oferta de 3 meses ou 1 ano', '7 dias depois de assinar o mensal')] },
       { title: '3. Indicação', hint: 'Para teste e assinante, uma vez por pessoa.', items: [
@@ -794,6 +796,7 @@ export function sampleEmail(key) {
     const c = stageCoupon(st);
     return { ...trialHtml(st, name, c, c && c.valid_days > 0 ? until : null), from: emCfg.senderRenewal };
   }
+  if (key === 'cart_1h') return { ...cartHtml({ name, plan_name: 'Mensal' }), from: emCfg.senderRenewal };
   if (key === 'referral_invite') return { ...inviteHtml({ name, username }), from: emCfg.senderRenewal };
   const day = (n) => fmtDate(new Date(Date.now() + n * DAY).toISOString());
   if (key === 'card_fallback') return { ...cardRefusedMail({ name, username, validade: day(0), url, masked: '•••• 1234' }), from: emCfg.senderRenewal };
@@ -964,6 +967,41 @@ function inviteHtml({ name, username }) {
     footerNote: `Comissão paga quando a pessoa indicada conclui a compra. Saque por Pix a partir de ${brl(s.referral_min_payout_cents)}.`,
   }) };
 }
+
+// ---------- FALTOU PAGAR: gerou o Pix ou digitou os dados e não pagou (1 hora depois) ----------
+const CART_SUBJECT = 'Faltou pouco para você começar a assistir 📺';
+const CART_MSG = 'Oi {nome}! Você escolheu o plano {plano} da Wapp TV, mas o pagamento não foi concluído.\nÉ só tocar no botão abaixo para terminar. Seus dados já estarão preenchidos.\nTeve alguma dificuldade? Fale com o nosso suporte que a gente ajuda você.\nSe você já pagou, pode ignorar esta mensagem.';
+export function cartConfig() {
+  const s = (getSetting('automsg', {}) || {}).cart || {};
+  return { enabled: s.enabled !== false, subject: s.subject || CART_SUBJECT, message: s.message || CART_MSG };
+}
+function cartHtml(x, cart) {
+  const cfg = cartConfig(); const first = String(x.name || '').trim().split(/\s+/)[0] || '';
+  const fill = (t) => String(t).replace(/ ?\{nome\}/gi, first ? ` ${first}` : '').replace(/\{plano\}/gi, x.plan_name || '').trim();
+  const url = new URL(emailLinks().checkout);
+  if (cart) { url.searchParams.set('volta', cart.token); url.searchParams.set('plan', x.plan_id); url.searchParams.set('em', `cart_1h.${cart.id}`); }
+  if (x.coupon) url.searchParams.set('cupom', x.coupon);
+  if (x.ref_code) url.searchParams.set('ref', x.ref_code);
+  const subject = fill(cfg.subject);
+  return { subject, html: renderTemplate({ title: subject, message: fill(cfg.message), creds: null, ctaLabel: 'Terminar minha assinatura', ctaUrl: url.href }) };
+}
+let cartRunning = false;
+export async function runCartEmails() {
+  const emCfg = emailConfig();
+  if (cartRunning || !emCfg.enabled || !cartConfig().enabled) return;
+  cartRunning = true; let sent = 0;
+  try {
+    for (const x of abandoned()) {
+      // Acabou de receber um e-mail do teste: espera a próxima passada para não chegarem juntos.
+      if (all('SELECT id FROM free_trials WHERE email_key=?', x.key).some((t) => sentWithin(`ft${t.id}`, 2))) continue;
+      const cart = newCart(x); const { subject, html } = cartHtml(x, cart);
+      const r = await sendEmail(x.email, subject, html, emCfg.senderRenewal, { promo: true });
+      if (r.ok) { markSent(0, 'cart_1h', `cart${cart.id}`, r.id); sent++; } else dropCart(cart.id);
+    }
+  } catch (e) { log('runCartEmails erro:', e.message); }
+  finally { cartRunning = false; if (sent) log('E-mails de pagamento não concluído enviados:', sent); }
+}
+
 let inviteRunning = false;
 /** Uma vez por pessoa (e-mail). Vale para teste, compra no site e conta criada no painel. */
 export async function runInviteEmails() {

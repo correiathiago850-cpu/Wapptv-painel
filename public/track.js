@@ -8,8 +8,27 @@
     if (!v) { v = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); localStorage.setItem('wtv_v', v); }
   } catch (e) { v = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
   var p = location.pathname || '/';
+  // De onde a pessoa veio (só na primeira vez) e até onde ela foi, para o funil do painel.
+  function origem() {
+    var q = new URLSearchParams(location.search); var h = '';
+    try { h = document.referrer ? new URL(document.referrer).hostname.replace(/^www\./, '') : ''; } catch (e) { h = ''; }
+    if (q.get('em') || q.get('o')) return 'E-mail';
+    if (q.get('ref')) return 'Indicação';
+    if (q.get('gclid') || q.get('gbraid') || q.get('wbraid')) return 'Google (anúncio)';
+    if (q.get('utm_source')) return q.get('utm_source').slice(0, 30);
+    if (!h || h === location.hostname || /wapptv\.tv$/.test(h)) return 'Direto';
+    var m = [[/google\./, 'Google (busca)'], [/instagram/, 'Instagram'], [/facebook|fb\./, 'Facebook'], [/whatsapp|wa\.me/, 'WhatsApp'], [/youtu/, 'YouTube'], [/tiktok/, 'TikTok'], [/bing\./, 'Bing']];
+    for (var i = 0; i < m.length; i++) if (m[i][0].test(h)) return m[i][1];
+    return h.slice(0, 30);
+  }
+  var src; try { src = localStorage.getItem('wtv_src'); if (!src) { src = origem(); localStorage.setItem('wtv_src', src); } } catch (e) { src = 'Direto'; }
+  window.wtvStep = function (step, d) {
+    try { return fetch('/api/portal/checkout/step', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json', 'x-requested-with': 'fetch' }, body: JSON.stringify(Object.assign({ v: v, s: src, step: step }, d || {})) }).catch(function () {}); } catch (e) { /* ignora */ }
+  };
+  var first = p === '/' || p.indexOf('/checkout') === 0 && p.indexOf('retorno') < 0 || p.indexOf('/baixar') === 0;
   function hit() {
-    try { fetch('/api/portal/hit?v=' + encodeURIComponent(v) + '&p=' + encodeURIComponent(p), { cache: 'no-store', keepalive: true }); } catch (e) { /* ignora */ }
+    var e = first ? '&e=1&s=' + encodeURIComponent(src) : ''; first = false;
+    try { fetch('/api/portal/hit?v=' + encodeURIComponent(v) + '&p=' + encodeURIComponent(p) + e, { cache: 'no-store', keepalive: true }); } catch (e) { /* ignora */ }
   }
   hit();
   setInterval(function () { if (document.visibilityState === 'visible') hit(); }, 60000);

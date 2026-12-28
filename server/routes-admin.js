@@ -26,7 +26,8 @@ import { getCover, setCover, resetCover, saveImage } from './site-cover.js';
 import { emailsOfLine, emailHistory } from './email-history.js';
 import { syncDeliveries, trackStatus, saveReadKey } from './email-tracking.js';
 import { resolveClientIp, trialKey } from './client-ip.js';
-import { repeatWaText, repeatWaConfig, autoConfig, emailLinks, emailMap, sampleEmail, sendSample, inviteConfig, catchupList, sendCatchup, sendTestEmail, welcomeConfig, trialWelcomeConfig, TRIAL_WELCOME_DEFAULT_MSG, TRIAL_WELCOME_DEFAULT_SUBJECT, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
+import { funnelReport, resetFunnel } from './funnel.js';
+import { repeatWaText, repeatWaConfig, autoConfig, emailLinks, emailMap, sampleEmail, sendSample, inviteConfig, cartConfig, catchupList, sendCatchup, sendTestEmail, welcomeConfig, trialWelcomeConfig, TRIAL_WELCOME_DEFAULT_MSG, TRIAL_WELCOME_DEFAULT_SUBJECT, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
 import { refConfig, balance as refBalance, verifyCommission, verifyClientCommissions, verifyOwnerCommissions, adminSetCommission, adminAdjustByCode, markPayoutPaid, rejectPayout } from './referrals.js';
 
 // ---------- Visões ----------
@@ -326,9 +327,11 @@ export const adminRoutes = {
       byPath: all("SELECT path, COUNT(*) pv, COUNT(DISTINCT visitor) uv FROM visits WHERE ts >= ? GROUP BY path ORDER BY pv DESC LIMIT 8", ago(30 * 864e5)).map((r) => ({ ...r, name: nameOf(r.path) })),
     };
   },
+  // Funil de vendas: até onde cada pessoa foi.
+  'GET /funnel': (ctx) => funnelReport([1, 7, 30, 90].includes(Number(ctx.query.days)) ? Number(ctx.query.days) : 30, String(ctx.query.step || '')),
   // Zera o contador de visitas do site (ex.: limpar visitas de teste).
   'POST /visits/reset': (ctx) => {
-    const n = run('DELETE FROM visits').changes;
+    const n = run('DELETE FROM visits').changes; resetFunnel();
     audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'visits.reset', ok: true, ip: ctx.ip });
     return { ok: true, removed: n };
   },
@@ -719,6 +722,12 @@ export const adminRoutes = {
     setSetting('automsg', { ...prev, trial_enabled: b.enabled === true, trial_stages: stages });
     const cfg = trialConfig();
     return { ...cfg, catchup: catchupList().items.length, defaults: TRIAL_STAGES.map((s) => ({ key: s.key, label: s.label, subject: TRIAL_DEFAULT_SUBJECT[s.key], message: TRIAL_DEFAULT_MSG[s.key] })) };
+  },
+  'GET /cart-message': () => cartConfig(),
+  'PUT /cart-message': (ctx) => {
+    const b = ctx.body || {}; const prev = getSetting('automsg', {}) || {};
+    setSetting('automsg', { ...prev, cart: { enabled: b.enabled !== false, subject: str(b.subject, 160, 'Assunto') || '', message: str(b.message, 2000, 'Mensagem') || '' } });
+    return cartConfig();
   },
   'GET /invite-message': () => inviteConfig(),
   'PUT /invite-message': (ctx) => {
