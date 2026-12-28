@@ -412,6 +412,13 @@ export function reserveFreeTrial({ ipKey, email, whatsapp, deviceId, ref }) {
     return { id: Number(r.lastInsertRowid) };
   } catch (e) { try { db.exec('ROLLBACK'); } catch { /* já desfeito */ } throw e; }
 }
+/** Quem indicou o teste desta pessoa (até 30 dias). '' se não houve indicação ou se ela já é cliente. */
+export function trialRef({ username, deviceId, email, phone } = {}) {
+  const find = (col, v) => (v ? one(`SELECT ref_code, email, whatsapp FROM free_trials WHERE ${col}=? AND ref_code IS NOT NULL AND username!='' AND created_at>? ORDER BY id DESC LIMIT 1`, v, sinceIso(30)) : null);
+  const t = find('username', username) || find('device_id', deviceId) || find('email_key', emailKey(email)) || find('phone_key', phoneKey(phone));
+  if (!t || !refOwner(t.ref_code) || alreadyCustomer({ email: t.email, phone: t.whatsapp })) return '';
+  return t.ref_code;
+}
 export const releaseFreeTrial = (id) => run('DELETE FROM free_trials WHERE id=?', Number(id));
 
 // Libera um teste GRÁTIS (sem pagamento). Cria a conta de teste no fornecedor,

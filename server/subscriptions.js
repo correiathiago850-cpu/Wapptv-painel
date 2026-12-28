@@ -35,6 +35,8 @@ async function adoptSubscription({ order, plan, pre, payerEmail }) {
   await fulfillOrder(orderByRef(order.ref), { id: pre.id, status: 'approved', transaction_amount: order.amount_cents / 100, payment_type_id: 'credit_card' });
   const lineId = orderByRef(order.ref)?.line_id || 0;
   if (lineId) run('UPDATE subscriptions SET line_id=?, next_charge_at=?, updated_at=? WHERE preapproval_id=? AND line_id=0', lineId, cachedLine(lineId)?.expDate || null, nowIso(), String(pre.id));
+  // Quem já era cliente: o MP cobra de novo daqui a um período (os dias que sobravam ficam somados).
+  if (lineId && order.type === 'renew') run('UPDATE subscriptions SET next_charge_at=? WHERE preapproval_id=? AND next_charge_at IS NULL', new Date(Date.now() + (plan?.days || order.days || 30) * DAY).toISOString(), String(pre.id));
   return lineId;
 }
 

@@ -122,11 +122,13 @@ async function swapCard(d, back, pick, fail) {
   const near = o && c.next && Date.parse(c.next) - Date.now() < 7 * 864e5;
   if (!near) { showCard({ swap: true, amountCents: c.cents, publicKey: d.publicKey, email: d.email, saved: (n) => { d.savedCard = n; back(); } }, back); return; }
   try {
-    const r = await api('/renew-offer/order', { o: q.get('o'), planId: o.planId, method: 'card' });
+    const r = await api('/renew-offer/order', { o: q.get('o'), planId: o.planId, method: 'card', auto: true });
     await showCard({ ...r, every: span(o.days).replace(/^1 /, ''), back: true }, () => { stopPoll(); back(); }, planText(o));
   } catch (e) { fail(e.message); }
 }
+const AUTO = q.get('auto') === '1'; // veio do botão "Ativar renovação automática" do portal
 function choose(d) {
+  if (AUTO) { d.pix = false; if (!d.card) { error('A renovação automática no cartão não está disponível agora. Fale com o suporte.'); return; } }
   if (d.savedCard && !d.promos.length && !d.showAll) { cardConfirm(d); return; }
   let saved = d.savedCard;
   let method = d.showAll ? 'card' : ['card', 'pix'].includes(q.get('m')) ? q.get('m') : d.method;
@@ -150,8 +152,9 @@ function choose(d) {
     go.textContent = same() ? `Continuar com o cartão ${saved.masked || 'salvo'}` : method === 'card' ? `Pagar ${brl(sel.cents)} no cartão` : `Pagar ${brl(sel.cents)} com Pix`;
     const pay = (k, t) => el('button', { type: 'button', class: `pay${method === k ? ' on' : ''}`, onclick: () => { method = k; view(); } }, t);
     card.replaceChildren(...[
-      el('h1', {}, 'Renove sua Wapp TV'),
+      el('h1', {}, AUTO ? 'Ative a renovação automática' : 'Renove sua Wapp TV'),
       el('p', { class: 'sub' }, `Acesso: ${d.username}${d.expDate ? ` · ${d.expired ? 'venceu' : 'vence'} em ${day(d.expDate)}` : ''}`),
+      AUTO ? el('p', { class: 'keepcard' }, `💳 Você paga agora e o cartão fica salvo: a cada ${span(sel.days).replace(/^1 /, '')}, ele renova sozinho.${!d.expired && d.expDate ? ' Os dias que você ainda tem são somados.' : ''} Dá para desligar no portal quando quiser.`) : null,
       d.refused && !d.promos.length ? el('p', { class: 'warn' }, `O banco recusou seu cartão${d.refused.masked ? ` ${d.refused.masked}` : ''}. Já liberou no app do banco? Tente de novo com o mesmo cartão. Se preferir, use outro cartão ou o Pix.`) : null,
       d.promos.length ? el('p', { class: 'warn' }, `Promoção só sua, válida até ${day(d.promoUntil)}.`) : d.hadPromo ? el('p', { class: 'warn' }, d.promoUsed ? 'Você já usou esta promoção. Os preços abaixo são os normais.' : 'O prazo desta promoção terminou. Os preços abaixo são os normais.') : null,
       ...d.promos.map(opt), locked ? el('p', { class: 'note' }, 'Seu plano:') : null, d.promos.length && d.plans.length ? el('p', { class: 'note' }, 'Outros planos, sem promoção:') : null, ...(locked ? [sel] : d.plans).map(opt),
@@ -165,7 +168,7 @@ function choose(d) {
     if (same()) { cardConfirm(d, sel.planId === saved.planId ? null : sel); return; }
     err.className = 'err hidden'; go.disabled = true; const old = go.textContent; go.textContent = 'Aguarde…';
     try {
-      const r = await api('/renew-offer/order', { o: q.get('o'), planId: sel.planId, coupon: sel.coupon || undefined, method, cpf: cpf.value.trim() || undefined });
+      const r = await api('/renew-offer/order', { o: q.get('o'), planId: sel.planId, coupon: sel.coupon || undefined, method, auto: AUTO && method === 'card' ? true : undefined, cpf: cpf.value.trim() || undefined });
       if (method === 'card') await showCard({ ...r, every: span(sel.days).replace(/^1 /, '') }, change, planText(sel), d.pix ? () => { stopPoll(); method = 'pix'; go.disabled = false; view(); if (!d.needCpf) go.click(); } : null); else showPix(r, change, planText(sel));
     } catch (e) { err.className = 'err'; err.textContent = e.message; go.textContent = old; }
     go.disabled = false;

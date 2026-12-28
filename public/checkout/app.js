@@ -150,11 +150,16 @@ const accessBar = el('div', { class: 'access-bar', style: 'display:none' });
 // Logado: o pagamento ativa (teste) ou renova (cliente) ESTE acesso. A faixa deixa isso claro.
 const whoAmI = () => fetch('/api/portal/checkout/me', { cache: 'no-store' }).then((x) => x.json()).catch(() => ({ logged: false }));
 let me = { logged: false };
+// Fez o teste com indicação: o mesmo código continua valendo na assinatura, mesmo em outro
+// navegador. Se a pessoa apagou o código, respeita.
+let refCleared = false;
+const useTrialRef = (code) => { if (!code || getRef() || refCleared) return false; changeRef(code); return true; };
 async function showAccessBar(on) {
   accessBar.style.display = 'none';
   if (!on) { accessBar.dataset.on = ''; return; }
   accessBar.dataset.on = '1';
   me = await whoAmI();
+  useTrialRef(me.trialRef);
   if (!accessBar.dataset.on) return; // já saiu da tela dos planos
   const d = getAccess();
   if (me.logged) {
@@ -578,7 +583,7 @@ function renderCheckout(plan) {
   // Trocou ou apagou o código: vale o que está no campo.
   const applyRef = async () => {
     const code = refInput.value.trim().toUpperCase(); refInput.value = code;
-    if (!code) { changeRef(''); refPercent = 0; refMsg.className = 'coupon-msg'; refMsg.textContent = ''; paintPrice(); return; }
+    if (!code) { changeRef(''); refCleared = true; refPercent = 0; refMsg.className = 'coupon-msg'; refMsg.textContent = ''; paintPrice(); return; }
     refMsg.className = 'coupon-msg'; refMsg.textContent = 'Validando…';
     const r = await checkRef(code, plan);
     if (refInput.value.trim().toUpperCase() !== code) return; // mudou enquanto validava
@@ -594,6 +599,14 @@ function renderCheckout(plan) {
     el('div', { class: 'coupon-row' }, refInput, el('button', { class: 'btn btn-dark', onclick: applyRef }, 'Aplicar')),
     refMsg);
   if (fromLink) applyRef();
+  // O código do teste chegou depois de a tela abrir (logado ou mesmo e-mail/WhatsApp do teste).
+  const fromTrial = (code) => { if (useTrialRef(code) || (getRef() && !refInput.value)) { refInput.value = getRef(); applyRef(); } };
+  const askTrialRef = async () => {
+    if (getRef() || refCleared || !(email.value.trim() || phone.value.trim())) return;
+    const r = await apiPost('/api/portal/checkout/trial-ref', { email: email.value.trim(), whatsapp: phone.value.trim() }).catch(() => ({}));
+    fromTrial(r.code);
+  };
+  if (!fromLink) { fromTrial(me.trialRef); email.addEventListener('change', askTrialRef); phone.addEventListener('change', askTrialRef); }
 
   const apiPost = (path, body) => fetch(path, {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-requested-with': 'fetch' }, body: JSON.stringify(body),

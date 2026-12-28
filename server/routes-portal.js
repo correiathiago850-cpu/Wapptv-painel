@@ -15,11 +15,11 @@ import { seal, open } from './crypto-box.js';
 import { readLoginToken, samePassword } from './login-link.js';
 import { fail, situation, daysLeft, str, wa, nowIso, log, phoneOrFail } from './util.js';
 import { checkCoupon, isFirstOnly, deviceOf, ensureDevice, usedOnce, cpfKey, couponByCode, alreadyCustomer, usedCode } from './coupons.js';
-import { offerBy, planOptions, contact, payMethod, savedCard, savedCardSub, keepsCard, refusedCard } from './offers.js';
+import { createOffer, offerBy, planOptions, contact, payMethod, savedCard, savedCardSub, keepsCard, refusedCard } from './offers.js';
 import { emailLinks, setOptout } from './email.js';
 import { mpConfig, createPreference, createPixPayment, createCardPayment, setSubscriptionCard, getSubscription, getPayment, findPaymentByRef } from './mercadopago.js';
 import { noteRepeat } from './trial-repeats.js';
-import { FINAL, createOrder, fulfillOrder, orderByRef, orderPublic, fulfillFreeTrial, existingTrialCredentials, reserveFreeTrial, releaseFreeTrial } from './checkout.js';
+import { FINAL, createOrder, fulfillOrder, orderByRef, orderPublic, fulfillFreeTrial, existingTrialCredentials, reserveFreeTrial, releaseFreeTrial, trialRef } from './checkout.js';
 import { trialKey } from './client-ip.js';
 import { refOwner, refConfig, balance, clientHistory, clientPayouts, getPixKeyMasked, setPixKey, requestPixPayout, requestDaysPayout, daySwapOptions } from './referrals.js';
 import { activateCardSubscription, cancelCardSubscription, subByLine, handleSubscriptionWebhook, canKeepCard, switchPlanSameCard } from './subscriptions.js';
@@ -408,10 +408,12 @@ export const portalRoutes = {
   // e já preenche os dados da própria pessoa.
   'GET /checkout/me': (ctx) => {
     const l = ctx.session ? cachedLine(ctx.session.subject) : null;
-    if (!l || l.trash) return { logged: false };
+    if (!l || l.trash) return { logged: false, trialRef: trialRef({ deviceId: ensureDevice(ctx) }) };
     const p = contact(l.id);
-    return { logged: true, username: l.username, isTrial: Boolean(l.isTrial), name: p.name || '', email: p.email || '', phone: p.phone || l.whatsapp || '' };
+    return { logged: true, trialRef: l.isTrial ? trialRef({ username: l.username, email: p.email, phone: p.phone }) : '', username: l.username, isTrial: Boolean(l.isTrial), name: p.name || '', email: p.email || '', phone: p.phone || l.whatsapp || '' };
   },
+  // Testou com indicação e voltou por outro navegador ou aparelho: acha o código pelo e-mail ou WhatsApp.
+  'POST /checkout/trial-ref': (ctx) => ({ code: trialRef({ email: str(ctx.body?.email, 160), phone: str(ctx.body?.whatsapp, 40) }) }),
   'POST /checkout/create': async (ctx) => {
     const b = ctx.body || {};
     if (!mpConfig().configured) fail(503, 'O pagamento ainda não está disponível. Fale com o suporte.');
@@ -481,7 +483,8 @@ export const portalRoutes = {
     // Cupom "só no primeiro mês" é cobrado UMA vez: se virasse assinatura, o desconto
     // se repetiria em todas as cobranças.
     // Renovação de quem JÁ tinha cartão salvo: o cartão continua salvo no plano escolhido.
-    if ((order.type === 'new' || keepsCard(order.line_id)) && plan && !plan.is_test && !isFirstOnly(order.coupon_code)) {
+    // Cliente que pediu a renovação automática no portal: idem (viu e aceitou o aviso na tela).
+    if ((order.type === 'new' || order.auto_renew || keepsCard(order.line_id)) && plan && !plan.is_test && !isFirstOnly(order.coupon_code)) {
       try {
         const r = await activateCardSubscription({ order, plan, cardToken: b.token, payerEmail: b.payer?.email || order.payer_email });
         // Final do cartão, para o cliente reconhecer qual está salvo.
@@ -735,8 +738,10 @@ export const portalRoutes = {
       const same = one("SELECT * FROM checkout_orders WHERE offer_token=? AND plan_id=? AND COALESCE(coupon_code,'')=? AND status='pending' AND pix_code IS NULL AND created_at > ? ORDER BY id DESC LIMIT 1", o.token, plan.id, coupon, new Date(Date.now() - 20 * 3600_000).toISOString());
       const ok = same && (!coupon || checkCoupon(coupon, { plan, ...p, lineId: l.id, offer: o, device: deviceId }).ok);
       const order = ok ? same : createOrder({ type: 'renew', lineId: l.id, plan, payer, coupon, offer: o });
+      const auto = b.auto === true && !isFirstOnly(order.coupon_code) ? 1 : 0;
+      run('UPDATE checkout_orders SET auto_renew=? WHERE id=?', auto, order.id);
       return { ref: order.ref, amountCents: order.amount_cents, publicKey: mpConfig().publicKey, email: p.email || '',
-        autoCents: keepsCard(l.id) && !isFirstOnly(order.coupon_code) ? Math.max(order.next_cents || 0, order.amount_cents) : 0 };
+        autoCents: (auto || keepsCard(l.id)) && !isFirstOnly(order.coupon_code) ? Math.max(order.next_cents || 0, order.amount_cents) : 0 };
     }
     if (!pixReady()) fail(503, 'O Pix não está disponível agora.');
     // Voltou à página: devolve o mesmo Pix (criado há menos de 20 h) em vez de gerar outro.
@@ -753,6 +758,14 @@ export const portalRoutes = {
     } catch (e) { fail(e.status || 502, e.needCpf ? e.message : `Não foi possível gerar o Pix: ${e.message}`); }
   },
 
+  // Botão "Ativar renovação automática" do portal: abre a página pessoal já no cartão.
+  'POST /me/auto-renew': (ctx) => {
+    const l = me(ctx);
+    if (l.isTrial) return { url: '/checkout/?ativar=1' }; // ainda no teste: primeiro assina (no cartão já fica automático)
+    if (!mpConfig().configured || !mpConfig().publicKey) fail(503, 'A renovação automática no cartão não está disponível agora. Fale com o suporte.');
+    const old = one("SELECT token FROM offers WHERE line_id=? AND stage='portal' AND codes='[]' ORDER BY created_at DESC LIMIT 1", l.id);
+    return { url: `/renovar/?auto=1&m=card&o=${(old || createOffer(l.id, 'portal')).token}` };
+  },
   // Renovação automática no cartão: status da assinatura do cliente.
   'GET /me/subscription': (ctx) => {
     const l = me(ctx);

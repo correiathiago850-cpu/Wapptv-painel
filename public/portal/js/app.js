@@ -207,6 +207,12 @@ function daysText(d) {
   return [String(Math.abs(d)), Math.abs(d) === 1 ? 'dia vencido' : 'dias vencida'];
 }
 
+// Ativa a renovação automática no cartão (página pessoal /renovar/, com o plano da pessoa).
+const autoRenewBtn = (primary) => { const b = h('button', { class: `btn${primary ? ' btn-primary' : ''}`, type: 'button', onclick: async () => {
+  b.disabled = true;
+  try { location.href = (await post('/me/auto-renew', {})).url; } catch (e) { toast(e.message, 'err'); b.disabled = false; }
+} }, icon('zap', 18), 'Ativar renovação automática'); return b; };
+
 async function pageHome() {
   const me = await freshMe();
   const a = me.account;
@@ -225,11 +231,8 @@ async function pageHome() {
   const renewButton = (label = 'Renovar agora') => (renewUrl
     ? h('a', { class: 'btn btn-primary', href: renewUrl, target: '_blank', rel: 'noopener noreferrer' }, icon('refresh', 18), label)
     : waButton(label, 'Quero renovar minha assinatura.'));
-  // Botão "Ativar renovação automática" (recorrente). Hoje leva ao pagamento;
-  // com o Mercado Pago ligado, é aqui que o cliente salva o cartão p/ renovar sozinho.
-  const autoRenewButton = () => (sub.active ? null : (renewUrl
-    ? h('a', { class: 'btn', href: renewUrl, target: '_blank', rel: 'noopener noreferrer' }, icon('zap', 18), 'Ativar renovação automática')
-    : waButton('Ativar renovação automática', 'Quero ativar a renovação automática da minha assinatura.')));
+  // Botão "Ativar renovação automática": abre a página pessoal já no cartão, com o plano dele.
+  const autoRenewButton = () => (sub.active || pixAuto.active ? null : autoRenewBtn());
 
   // Mostra o QR do Pix Automático (1ª cobrança + autorização das próximas) num modal,
   // com botão que COPIA o código de verdade.
@@ -275,7 +278,9 @@ async function pageHome() {
         h('strong', {}, 'Pix Automático ativo ✅'),
         h('p', { class: 'muted' }, 'Sua renovação acontece sozinha por Pix, sem precisar copiar código toda vez.'),
         h('div', { class: 'btn-row' }, h('button', { class: 'btn btn-sm', onclick: cancelPixAuto }, icon('trash', 16), 'Desligar Pix Automático'))))
-      : null);
+      : (d !== null && d > 7 && code !== 'blocked' && !a.isTrial && code !== 'trial'
+        ? h('section', { class: 'callout' }, icon('zap', 22), h('div', { class: 'grow' }, h('strong', {}, 'Não quer se preocupar com o vencimento?'),
+          h('p', { class: 'muted' }, 'Deixe seu cartão salvo e o acesso renova sozinho.'), h('div', { class: 'btn-row' }, autoRenewBtn()))) : null));
 
   let callout = null;
   if (code === 'blocked') {
@@ -487,12 +492,15 @@ async function pagePayments() {
   const renewUrl = state.me?.settings?.renewUrl || state.me?.settings?.createUrl || '/checkout/';
   const renewExternal = renewUrl.startsWith('http');
   const payBtn = h('a', { class: 'btn btn-primary', href: renewUrl, target: renewExternal ? '_blank' : null, rel: 'noopener noreferrer' }, icon('refresh', 18), 'Renovar / pagar assinatura');
-  const autoBtn = h('a', { class: 'btn', href: renewUrl, target: renewExternal ? '_blank' : null, rel: 'noopener noreferrer' }, icon('zap', 18), 'Ativar renovação automática');
+  const [sub, pixAuto] = await Promise.all([get('/me/subscription').catch(() => ({})), get('/me/pix-auto').catch(() => ({}))]);
+  const autoOn = sub.active ? `Renovação automática ativa ✅ Cartão ${sub.cardMasked || 'salvo'}${sub.nextChargeAt ? `, próxima cobrança em ${fmtDate(sub.nextChargeAt)}` : ''}.` : pixAuto.active ? 'Pix Automático ativo ✅' : '';
+  const autoBtn = autoOn ? null : autoRenewBtn();
   return h('div', { class: 'form-grid' },
     h('h1', {}, 'Pagamentos'),
     h('section', { class: 'panel panel-pad form-grid' },
       h('h2', {}, 'Renovar assinatura'),
       h('p', { class: 'muted' }, 'Renove ou pague sua assinatura Wapp TV com segurança.'),
+      autoOn ? h('p', {}, h('strong', {}, autoOn)) : null,
       h('div', { class: 'btn-row' }, payBtn, autoBtn),
       h('div', { class: 'btn-row' }, waButton('Falar no WhatsApp', 'Quero renovar/pagar minha assinatura.'))),
     h('section', { class: 'panel' },
