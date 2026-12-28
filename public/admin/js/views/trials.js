@@ -1,4 +1,5 @@
 // Contas de teste: POST /lines/test, /lines/nexus/test e /lines/krator/test.
+import { helpButton } from './help.js';
 import { h, icon, pill, displayName, empty, fmtDateTime, debounce, modal, errorBox } from '../ui.js';
 
 // Tempo que falta para o teste acabar, em horas/minutos (testes são curtos: ~4h).
@@ -134,7 +135,8 @@ export async function renderTrials({ navigate }) {
         h('span', { class: 'muted', style: 'font-size:.78rem' }, `Criado: ${c.createdAt ? fmtDateTime(c.createdAt) : '—'} · Acaba: ${c.expDate ? fmtDateTime(c.expDate) : '—'}`)),
       h('div', { style: 'text-align:right' },
         pill(c.situation),
-        h('div', { class: 'muted', style: 'font-size:.82rem;margin-top:4px;font-weight:600' }, remainingShort(c.expDate))));
+        h('div', { class: 'muted', style: 'font-size:.82rem;margin-top:4px;font-weight:600' }, remainingShort(c.expDate)),
+        c.expDate && Date.parse(c.expDate) > Date.now() ? h('div', { style: 'margin-top:6px' }, helpButton({ name: c.profile?.name, phones: [c.whatsapp, c.profile?.phone], trial: true })) : null));
   };
   function show(d) {
     total.textContent = `${d.total} encontrado(s)`;
