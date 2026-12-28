@@ -54,6 +54,11 @@ export function track(ctx, b = {}) {
   return true;
 }
 
+/** Liga o teste liberado ao visitante certo, mesmo que o navegador tenha recebido duas marcas de aparelho ao mesmo tempo. */
+export function linkVisitor(v, o) {
+  run('UPDATE funnel_people SET device_id=COALESCE(NULLIF(?, \'\'), device_id), name=COALESCE(name, ?), email=COALESCE(email, ?), email_key=COALESCE(email_key, ?), phone=COALESCE(phone, ?), phone_key=COALESCE(phone_key, ?) WHERE visitor=?',
+    o.device_id || '', o.payer_name || null, o.payer_email || null, emailKey(o.payer_email) || null, o.payer_whatsapp || null, phoneKey(o.payer_whatsapp) || null, String(v || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 40));
+}
 const PAGE = (p) => (p === '/' ? 'Site' : p.startsWith('/checkout') ? 'Checkout' : 'Baixar o app');
 /** Botão clicado (nome do botão e página). No máximo 300 por pessoa por dia. */
 export function trackClick(ctx, b = {}) {

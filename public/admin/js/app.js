@@ -4,6 +4,7 @@ import { get, post, setUnauthorizedHandler } from './api.js';
 import { renderLogin, renderSetup } from './views/login.js';
 import { renderDashboard } from './views/dashboard.js';
 import { renderVisits } from './views/visits.js';
+import { renderWhatsapp } from './views/whatsapp.js';
 import { renderFunnel } from './views/funnel.js';
 import { renderPromos } from './views/promo.js';
 import { renderCustomers } from './views/customers.js';
@@ -76,6 +77,8 @@ const NAV = [
   { href: '#/mensagens-compra', label: '2. Compra e indicação', icon: 'mail', match: /^\/mensagens-compra/ },
   { href: '#/mensagens-automaticas', label: '3. Vencimento e retorno', icon: 'bell', match: /^\/mensagens-automaticas/ },
   { href: '#/emails-config', label: 'Configuração de envio', icon: 'settings', match: /^\/emails-config/ },
+  { section: 'WhatsApp' },
+  { href: '#/whatsapp', label: 'WhatsApp automático', icon: 'whatsapp', match: /^\/whatsapp/, badge: 'whatsapp' },
   { section: 'Mensagens manuais' },
   { href: '#/enviar-promocao', label: 'Enviar promoção', icon: 'tag', match: /^\/enviar-promocao/ },
   { href: '#/promocoes', label: 'Enviar para um grupo', icon: 'megaphone', match: /^\/promocoes/ },
@@ -90,6 +93,7 @@ const ROUTES = [
   [/^\/$/, renderDashboard],
   [/^\/visitas$/, renderVisits],
   [/^\/funil$/, renderFunnel],
+  [/^\/whatsapp$/, renderWhatsapp],
   [/^\/enviar-promocao$/, renderPromos],
   [/^\/clientes\/novo$/, renderNewCustomer],
   [/^\/clientes\/(\d+)$/, renderCustomer],
@@ -214,6 +218,8 @@ async function refreshBadges() {
     const t = await get('/tickets?status=open');
     const b = document.getElementById('badge-tickets');
     if (b) { b.textContent = t.total; b.classList.toggle('hidden', !t.total); }
+    const w = await get('/whatsapp/unread'); const c = document.getElementById('badge-whatsapp');
+    if (c) { c.textContent = w.total; c.classList.toggle('hidden', !w.total); }
   } catch { /* silencioso */ }
 }
 

@@ -469,6 +469,13 @@ function highlightPlanFromUrl() {
 }
 
 // Tela do TESTE GRÁTIS (plano de teste com preço 0): sem pagamento, libera na hora.
+// Autorização para receber mensagens no WhatsApp. Só aparece se o envio estiver ligado no painel.
+function waCheckbox() {
+  const cb = el('input', { type: 'checkbox', style: 'width:20px;height:20px;flex:none;margin:0;accent-color:#22c55e' });
+  const box = el('label', { style: 'display:none;align-items:center;gap:10px;margin:10px 0 4px;font-size:.9rem;cursor:pointer' }, cb, el('span', {}, 'Aceito receber ajuda e avisos no WhatsApp'));
+  getPublic().then((p) => { if (p.waOptin) box.style.display = 'flex'; });
+  return { box, ok: () => cb.checked || undefined };
+}
 function renderFreeTrial(plan) {
   removeTestToast();
   setDemoBanner(false);
@@ -479,6 +486,7 @@ function renderFreeTrial(plan) {
   maskPhone(phone);
   const err = el('div', { class: 'coupon-msg err', style: 'display:none' });
   const show = (m) => { err.style.display = 'block'; err.textContent = m; };
+  const waCb = waCheckbox();
   const btn = el('button', { class: 'btn btn-green btn-block' }, 'Liberar meu teste grátis');
   btn.addEventListener('click', async () => {
     err.style.display = 'none';
@@ -490,7 +498,7 @@ function renderFreeTrial(plan) {
       const ref = getRef() || undefined;
       const r = await fetch('/api/portal/checkout/free-trial', {
         method: 'POST', headers: { 'content-type': 'application/json', 'x-requested-with': 'fetch' },
-        body: JSON.stringify({ planId: plan.id, name: name.value.trim(), email: email.value.trim(), whatsapp: phone.value.trim() || undefined, ref }),
+        body: JSON.stringify({ planId: plan.id, name: name.value.trim(), email: email.value.trim(), whatsapp: phone.value.trim() || undefined, ref, waOk: waCb.ok(), v: window.wtvV }),
       }).then((x) => x.json());
       if (r.credentials && r.credentials.username) { renderSuccess({ ...r, type: 'trial' }); return; }
       show(r.error || r.note || 'Não foi possível liberar o teste agora. Tente de novo.');
@@ -509,7 +517,7 @@ function renderFreeTrial(plan) {
       el('p', { class: 'trust', style: 'text-align:center;line-height:1.5;margin-top:-4px' }, 'Assim que você confirmar, seu usuário e senha aparecem aqui na hora. Sem cartão e sem pagar nada pelo teste.'),
       el('div', { class: 'field' }, el('label', {}, 'Nome'), name),
       el('div', { class: 'field' }, el('label', {}, 'E-mail'), email),
-      el('div', { class: 'field' }, el('label', {}, 'WhatsApp com DDD'), phone),
+      el('div', { class: 'field' }, el('label', {}, 'WhatsApp com DDD'), phone), waCb.box,
       err, btn,
       el('p', { class: 'trust', style: 'font-size:.78rem;color:#9fb0cc;margin-top:10px;justify-content:center' }, 'Limite de 1 teste grátis por dispositivo.'),
       helpButton('Ficou com alguma dúvida?', 'Pedir ajuda no WhatsApp', 'Olá! Quero fazer o teste grátis da Wapp TV e preciso de ajuda.'))));
@@ -630,7 +638,8 @@ function renderCheckout(plan) {
     lastData = JSON.stringify(d); step('dados', d);
   };
   for (const i of [name, email, phone]) i.addEventListener('change', sawData);
-  const commonBody = () => ({ em: new URLSearchParams(location.search).get('em') || undefined, planId: plan.id, name: name.value.trim(), email: email.value.trim(), whatsapp: phone.value.trim() || undefined, coupon: couponInput.value.trim() || undefined, ref: refInput.value.trim() || undefined });
+  const waCb = waCheckbox();
+  const commonBody = () => ({ waOk: waCb.ok(), em: new URLSearchParams(location.search).get('em') || undefined, planId: plan.id, name: name.value.trim(), email: email.value.trim(), whatsapp: phone.value.trim() || undefined, coupon: couponInput.value.trim() || undefined, ref: refInput.value.trim() || undefined });
 
   // Linha de erro VISÍVEL (em vez de alerta que some): mostra exatamente o que deu.
   const payErr = el('div', { class: 'coupon-msg err', style: 'display:none' });
@@ -727,7 +736,7 @@ function renderCheckout(plan) {
       el('div', { class: 'field' }, el('label', {}, 'E-mail'), email),
       el('div', { class: 'field' }, el('label', {}, 'WhatsApp com DDD'), phone),
       el('div', { class: 'field' }, el('label', {}, 'CPF'), cpf),
-      el('p', { class: 'trust', style: 'display:block;font-size:.78rem;margin-top:8px' }, 'Se você não terminar o pagamento, podemos enviar um lembrete para o seu e-mail.')),
+      waCb.box, el('p', { class: 'trust', style: 'display:block;font-size:.78rem;margin-top:8px' }, 'Se você não terminar o pagamento, podemos enviar um lembrete para o seu e-mail.')),
     couponPanel,
     refPanel,
     el('div', { class: 'panel' },

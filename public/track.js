@@ -22,6 +22,7 @@
     return h.slice(0, 30);
   }
   var src; try { src = localStorage.getItem('wtv_src'); if (!src) { src = origem(); localStorage.setItem('wtv_src', src); } } catch (e) { src = 'Direto'; }
+  window.wtvV = v;
   window.wtvStep = function (step, d) {
     try { return fetch('/api/portal/checkout/step', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json', 'x-requested-with': 'fetch' }, body: JSON.stringify(Object.assign({ v: v, s: src, step: step }, d || {})) }).catch(function () {}); } catch (e) { /* ignora */ }
   };

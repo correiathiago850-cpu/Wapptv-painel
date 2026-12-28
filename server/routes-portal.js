@@ -26,7 +26,8 @@ import { activateCardSubscription, cancelCardSubscription, subByLine, handleSubs
 import { activatePixAuto, cancelPixAuto, pixAutoByLine, applyPixAutoPayment } from './subscriptions-pix.js';
 import { asaasConfig, getPayment as asaasGetPayment } from './asaas.js';
 import { contactAll } from './promos.js';
-import { track, trackClick, cartOf, claimCart } from './funnel.js';
+import { noteConsent, waOptin } from './whatsapp.js';
+import { track, trackClick, linkVisitor, cartOf, claimCart } from './funnel.js';
 import { createPixForOrder, fetchOrderPayment, pixGateway, pixReady } from './pix.js';
 
 // Confirmação do pagamento em SEGUNDO PLANO: a tela do checkout consulta o pedido
@@ -70,7 +71,7 @@ function confirmOrderBg(ref, pid) {
 const pubSettings = () => {
   const s = appSettings();
   // Links do SITE (não os do aplicativo): mudar os botões do app não quebra o portal.
-  return { companyName: s.company_name, supportWhatsapp: siteWhatsapp(), supportHours: s.support_hours, whatsappMessage: s.whatsapp_message, allowPasswordChange: s.allow_client_password_change, allowPackageChange: s.allow_client_package_change, faq: s.faq, createUrl: emailLinks().checkout, renewUrl: emailLinks().checkout, playstoreUrl: s.playstore_url || '', appstoreUrl: s.appstore_url || '', apkDownload: apkOn(), boletoEnabled: mpConfig().configured, pixGateway: pixGateway() };
+  return { waOptin: waOptin(), companyName: s.company_name, supportWhatsapp: siteWhatsapp(), supportHours: s.support_hours, whatsappMessage: s.whatsapp_message, allowPasswordChange: s.allow_client_password_change, allowPackageChange: s.allow_client_package_change, faq: s.faq, createUrl: emailLinks().checkout, renewUrl: emailLinks().checkout, playstoreUrl: s.playstore_url || '', appstoreUrl: s.appstore_url || '', apkDownload: apkOn(), boletoEnabled: mpConfig().configured, pixGateway: pixGateway() };
 };
 const profileOf = (id) => one('SELECT name, email, phone FROM profiles WHERE line_id = ?', id) || {};
 // Completa o perfil com os dados digitados no checkout (compra ou teste), caso ainda
@@ -432,7 +433,7 @@ export const portalRoutes = {
     if (!mpConfig().configured) fail(503, 'O pagamento ainda não está disponível. Fale com o suporte.');
     const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(b.planId));
     if (!plan) fail(400, 'Plano indisponível.');
-    b.whatsapp = phoneOrFail(b.whatsapp);
+    { b.whatsapp = phoneOrFail(b.whatsapp); noteConsent(b); }
     const order = createOrder({ type: 'new', plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), emailSrc: b.em }, coupon: b.coupon, ref: b.ref });
     const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
     try {
@@ -452,7 +453,7 @@ export const portalRoutes = {
     const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(b.planId));
     if (!plan) fail(400, 'Plano indisponível.');
     const lineId = ctx.session ? (cachedLine(ctx.session.subject)?.id ?? null) : null;
-    if (!lineId || b.whatsapp) b.whatsapp = phoneOrFail(b.whatsapp);
+    if (!lineId || b.whatsapp) { b.whatsapp = phoneOrFail(b.whatsapp); noteConsent(b); }
     const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), emailSrc: b.em }, coupon: b.coupon, ref: b.ref });
     const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
     try {
@@ -470,7 +471,7 @@ export const portalRoutes = {
     const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(b.planId));
     if (!plan) fail(400, 'Plano indisponível.');
     const lineId = ctx.session ? (cachedLine(ctx.session.subject)?.id ?? null) : null;
-    if (!lineId || b.whatsapp) b.whatsapp = phoneOrFail(b.whatsapp);
+    if (!lineId || b.whatsapp) { b.whatsapp = phoneOrFail(b.whatsapp); noteConsent(b); }
     const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), emailSrc: b.em }, coupon: b.coupon, ref: b.ref });
     return { ref: order.ref, amountCents: order.amount_cents, nextCents: order.type === 'new' && !isFirstOnly(order.coupon_code) && order.next_cents > order.amount_cents ? order.next_cents : null, days: order.days, publicKey: mpConfig().publicKey };
   },
@@ -535,7 +536,7 @@ export const portalRoutes = {
     const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(b.planId));
     if (!plan) fail(400, 'Plano indisponível.');
     const lineId = ctx.session ? (cachedLine(ctx.session.subject)?.id ?? null) : null;
-    if (!lineId || b.whatsapp) b.whatsapp = phoneOrFail(b.whatsapp);
+    if (!lineId || b.whatsapp) { b.whatsapp = phoneOrFail(b.whatsapp); noteConsent(b); }
     const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), emailSrc: b.em }, coupon: b.coupon, ref: b.ref });
     const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
     try {
@@ -557,7 +558,7 @@ export const portalRoutes = {
     if (!plan) fail(400, 'Plano indisponível.');
     if (!plan.is_test || (plan.price_cents || 0) > 0) fail(400, 'Este plano não é um teste grátis.');
     if (!str(b.name, 120) || !str(b.email, 160)) fail(400, 'Preencha seu nome e e-mail para liberar o teste.');
-    b.whatsapp = phoneOrFail(b.whatsapp);
+    { b.whatsapp = phoneOrFail(b.whatsapp); noteConsent(b); }
     const ipKey = trialKey(ctx.ip);
     if (!ipKey) fail(400, 'Não foi possível identificar sua conexão. Tente de novo.');
     // Limite REAL de teste: por IP (rede /64 no IPv6), por e-mail e por WhatsApp.
@@ -586,6 +587,7 @@ export const portalRoutes = {
     const pub = orderPublic(done);
     // Não liberou (erro no fornecedor): devolve a vaga para a pessoa tentar de novo.
     if (!pub.paid) { releaseFreeTrial(resv.id); fail(502, pub.note || 'Não foi possível liberar o teste agora. Tente de novo ou fale com o suporte.'); }
+    try { linkVisitor(b.v, orderByRef(done.ref)); } catch (e) { log('Funil:', e.message); }
     return { ...pub, freeTrial: true };
   },
 

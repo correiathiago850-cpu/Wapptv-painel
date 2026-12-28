@@ -10,6 +10,7 @@ import { one, appPublicConfig, appSettings, restoreServerLinkIfMissing } from '.
 import { ensureAdmin, readSession } from './auth.js';
 import { open } from './crypto-box.js';
 import { adminRoutes } from './routes-admin.js';
+import { runWhatsapp, verifyWebhook, receive } from './whatsapp.js';
 import { promoTarget } from './promos.js';
 import { portalRoutes } from './routes-portal.js';
 import { affiliateRoutes } from './routes-affiliate.js';
@@ -260,6 +261,17 @@ async function serveFinancePdf(req, res, url) {
   } catch (e) { log('Erro no PDF financeiro:', e?.stack || e); res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end('Erro ao gerar o relatório.'); }
 }
 
+async function serveWaWebhook(req, res, url) {
+  const end = (code, text = '') => { res.writeHead(code, { ...SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(text); };
+  try {
+    if (req.method === 'GET') { const c = verifyWebhook(Object.fromEntries(url.searchParams)); return c === null ? end(403) : end(200, c); }
+    if (req.method !== 'POST') return end(405);
+    const chunks = []; let size = 0;
+    for await (const c of req) { size += c.length; if (size > 3_200_000) return end(413); chunks.push(c); }
+    return end(receive(Buffer.concat(chunks), req.headers['x-hub-signature-256']) ? 200 : 403);
+  } catch (e) { log('Aviso do WhatsApp:', e.message); return end(500); }
+}
+
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   // Proxy de imagem do catálogo (pôsteres). O cliente NUNCA vê o endereço do
@@ -267,6 +279,8 @@ const server = createServer(async (req, res) => {
   if (url.pathname === '/api/portal/content/img' && req.method === 'GET') return serveContentImage(req, res, url);
   if (url.pathname === '/api/admin/finance/report.pdf' && req.method === 'GET') return serveFinancePdf(req, res, url);
   const m = url.pathname.match(/^\/api\/(admin|portal|affiliate)(\/.*)?$/);
+  // Avisos da Meta (WhatsApp): sem cabeçalho do painel, conferidos pela assinatura do corpo original.
+  if (url.pathname === '/api/portal/whatsapp/webhook') return serveWaWebhook(req, res, url);
   if (m) return handleApi(req, res, m[1], m[2] || '/', Object.fromEntries(url.searchParams));
   if (url.pathname.startsWith('/site-img/') && (req.method === 'GET' || req.method === 'HEAD')) {
     const im = imageOf(url.pathname.slice(10));
@@ -315,6 +329,8 @@ const server = createServer(async (req, res) => {
 
 ensureAdmin();
 restoreServerLinkIfMissing(); // se o banco perdeu o link do servidor, restaura do backup em disco
+// WhatsApp automático: confere a fila a cada minuto (desligado, não faz nada).
+setInterval(() => runWhatsapp().catch(() => {}), 60_000);
 // Cópia diária do banco (guarda as 7 últimas).
 import('./backup.js').then(({ dailyBackup }) => { setTimeout(dailyBackup, 60_000); setInterval(dailyBackup, 6 * 60 * 60 * 1000); }).catch((e) => log('Cópia diária:', e.message));
 // E-mails automáticos (régua): varre os clientes a cada 6h e envia os avisos por tempo.

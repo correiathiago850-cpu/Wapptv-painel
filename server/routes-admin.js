@@ -27,6 +27,7 @@ import { emailsOfLine, emailHistory } from './email-history.js';
 import { syncDeliveries, trackStatus, saveReadKey } from './email-tracking.js';
 import { resolveClientIp, trialKey } from './client-ip.js';
 import { promoInfo, createPromo, promoPeople, promoHistory, mailPromo, waSent, GROUPS as PROMO_GROUPS } from './promos.js';
+import { overview as waOverview, waUnread, saveConfig as waSave, checkConnection as waCheck, createTemplates as waTemplates, sendSample as waSample, chat as waChat, reply as waReply } from './whatsapp.js';
 import { makeBackup, backupStatus } from './backup.js';
 import { funnelReport, clicksOf, resetFunnel } from './funnel.js';
 import { repeatWaText, repeatWaConfig, autoConfig, emailLinks, emailMap, sampleEmail, sendSample, inviteConfig, cartConfig, renewConfig, emailConfig, periodName, catchupList, sendCatchup, sendTestEmail, welcomeConfig, trialWelcomeConfig, TRIAL_WELCOME_DEFAULT_MSG, TRIAL_WELCOME_DEFAULT_SUBJECT, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
@@ -275,6 +276,20 @@ export const adminRoutes = {
     audit({ actorType: 'admin', actorId: a.id, actorName: a.username, action: 'auth.password', ok: true, ip: ctx.ip });
     return { ok: true };
   },
+
+  // ---------- WhatsApp automático ----------
+  'GET /whatsapp': () => waOverview(new URL(emailLinks().portal).origin),
+  'GET /whatsapp/unread': () => ({ total: waUnread() }),
+  'PUT /whatsapp': (ctx) => {
+    waSave(ctx.body || {});
+    audit({ actorType: 'admin', actorId: ctx.admin.id, actorName: ctx.adminName, action: 'whatsapp.config', ok: true, ip: ctx.ip });
+    return { ok: true };
+  },
+  'POST /whatsapp/check': () => waCheck(),
+  'POST /whatsapp/templates': () => waTemplates(),
+  'POST /whatsapp/test': (ctx) => waSample(ctx.body?.phone, String(ctx.body?.kind || '')),
+  'GET /whatsapp/chat/:key': (ctx) => waChat(ctx.params.key),
+  'POST /whatsapp/chat/:key': (ctx) => waReply(ctx.params.key, ctx.body?.text),
 
   // ---------- Cópia de segurança ----------
   'GET /backup': () => backupStatus(),
