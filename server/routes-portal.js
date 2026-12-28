@@ -691,6 +691,7 @@ export const portalRoutes = {
     const o = offerBy(ctx.query.o) || fail(404, 'Este link não existe mais. Entre no portal do cliente para renovar.');
     const l = cachedLine(o.line_id);
     if (!l || l.trash) fail(404, 'Não encontramos este acesso. Você pode assinar de novo pelo site.');
+    run('UPDATE offers SET opened_at=? WHERE token=?', nowIso(), o.token);
     const p = contactAll(l); const { promos, normal } = planOptions(o);
     // A data da próxima cobrança é a do Mercado Pago (pode ser antes do vencimento).
     const saved = savedCard(l.id);

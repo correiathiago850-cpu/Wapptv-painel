@@ -397,3 +397,5 @@ export function audit({ actorType, actorId = null, actorName = null, action, lin
   new Date().toISOString(), actorType, actorId === null ? null : String(actorId), actorName, action,
   line?.id ?? null, line?.username ?? null, endpoint, status, ok ? 1 : 0, detail === null ? null : String(detail).slice(0, 500), ip);
 }
+
+try { db.exec('ALTER TABLE offers ADD COLUMN opened_at TEXT'); } catch { /* já existe */ } // última vez que a pessoa abriu o link

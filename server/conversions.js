@@ -13,7 +13,7 @@ export const STAGES = {
   cart_1h: ['carrinho', 'Faltou pagar (1 hora)'],
   trial_before1h: ['teste', 'Teste acabando'], trial_expired: ['teste', 'Teste acabou'], trial_after24h: ['teste', 'Convite 24 horas depois'], trial_after7d: ['teste', '50% aos 7 dias'], trial_repeat: ['teste', 'Tentou fazer outro teste'],
   before7: ['renovacao', 'Vence em 7 dias'], before3: ['renovacao', 'Vence em 3 dias'], before1: ['renovacao', 'Vence amanhã'], card_notice: ['renovacao', 'Aviso de cobrança no cartão'], card_fallback: ['renovacao', 'Cartão recusado'], upsell7: ['renovacao', 'Oferta de 3 meses ou 1 ano'],
-  expired0: ['vencimento', 'Venceu hoje'], after3: ['vencimento', 'Sentimos sua falta (3 dias)'], after7: ['vencimento', 'Volte com 50% (7 dias)'], after7b: ['vencimento', '3 meses + 1 grátis (7 dias)'], after15: ['vencimento', 'Mensal com desconto (15 dias)'], after30: ['vencimento', '1 mês + 15 dias (30 dias)'],
+  renew_1h: ['vencimento', 'Faltou renovar (1 hora)'], expired0: ['vencimento', 'Venceu hoje'], after3: ['vencimento', 'Sentimos sua falta (3 dias)'], after7: ['vencimento', 'Volte com 50% (7 dias)'], after7b: ['vencimento', '3 meses + 1 grátis (7 dias)'], after15: ['vencimento', 'Mensal com desconto (15 dias)'], after30: ['vencimento', '1 mês + 15 dias (30 dias)'],
 };
 /** Marca do e-mail no link do checkout: "trial_after24h.123" (123 = teste). */
 export const cleanSrc = (v) => { const m = /^(trial_[a-z0-9]+|cart_1h)\.(\d{1,12})$/.exec(String(v || '')); return m && STAGES[m[1]] ? m[0] : null; };

@@ -29,7 +29,7 @@ import { resolveClientIp, trialKey } from './client-ip.js';
 import { promoInfo, createPromo, promoPeople, promoHistory, mailPromo, waSent, GROUPS as PROMO_GROUPS } from './promos.js';
 import { makeBackup, backupStatus } from './backup.js';
 import { funnelReport, clicksOf, resetFunnel } from './funnel.js';
-import { repeatWaText, repeatWaConfig, autoConfig, emailLinks, emailMap, sampleEmail, sendSample, inviteConfig, cartConfig, emailConfig, periodName, catchupList, sendCatchup, sendTestEmail, welcomeConfig, trialWelcomeConfig, TRIAL_WELCOME_DEFAULT_MSG, TRIAL_WELCOME_DEFAULT_SUBJECT, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
+import { repeatWaText, repeatWaConfig, autoConfig, emailLinks, emailMap, sampleEmail, sendSample, inviteConfig, cartConfig, renewConfig, emailConfig, periodName, catchupList, sendCatchup, sendTestEmail, welcomeConfig, trialWelcomeConfig, TRIAL_WELCOME_DEFAULT_MSG, TRIAL_WELCOME_DEFAULT_SUBJECT, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
 import { refConfig, balance as refBalance, verifyCommission, verifyClientCommissions, verifyOwnerCommissions, adminSetCommission, adminAdjustByCode, markPayoutPaid, rejectPayout } from './referrals.js';
 
 // ---------- Visões ----------
@@ -756,6 +756,12 @@ export const adminRoutes = {
     const b = ctx.body || {}; const prev = getSetting('automsg', {}) || {};
     setSetting('automsg', { ...prev, cart: { enabled: b.enabled !== false, coupon: (str(Array.isArray(b.coupons) ? b.coupons[0] : '', 40, 'Cupom') || '').toUpperCase(), subject: str(b.subject, 160, 'Assunto') || '', message: str(b.message, 2000, 'Mensagem') || '' } });
     return cartConfig();
+  },
+  'GET /renew-message': () => renewConfig(),
+  'PUT /renew-message': (ctx) => {
+    const b = ctx.body || {}; const prev = getSetting('automsg', {}) || {};
+    setSetting('automsg', { ...prev, renew1h: { enabled: b.enabled !== false, subject: str(b.subject, 160, 'Assunto') || '', message: str(b.message, 2000, 'Mensagem') || '' } });
+    return renewConfig();
   },
   'GET /invite-message': () => inviteConfig(),
   'PUT /invite-message': (ctx) => {

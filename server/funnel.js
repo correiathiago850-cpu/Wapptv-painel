@@ -4,7 +4,7 @@
 import { randomBytes } from 'node:crypto';
 import { db, one, all, run } from './db.js';
 import { emailKey, phoneKey, deviceId, deviceOf } from './coupons.js';
-import { cachedLines } from './lines.js';
+import { cachedLines, cachedLine } from './lines.js';
 import { daysLeft, nowIso, DAY } from './util.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS funnel_people (
@@ -132,7 +132,26 @@ export function abandoned(now = Date.now()) {
   const month = new Date(now - 30 * DAY).toISOString();
   return [...m.values()].filter((x) => now - Date.parse(x.at) >= HOUR && !skipMail.has(x.key) && !(phoneKey(x.phone) && skipPhone.has(phoneKey(x.phone)))
     && one('SELECT 1 AS x FROM sale_plans WHERE id=? AND active=1 AND is_test=0', x.plan_id || 0)
-    && !one('SELECT 1 AS x FROM cart_mails WHERE email_key=? AND at>?', x.key, month));
+    && !one("SELECT 1 AS x FROM cart_mails WHERE email_key=? AND at>? AND via='email'", x.key, month))
+    .map((x) => { // tem uma promoção sua ainda valendo: o lembrete continua com ela
+      const p = one("SELECT * FROM cart_mails WHERE email_key=? AND via='promo' AND until>? ORDER BY id DESC LIMIT 1", x.key, new Date(now).toISOString());
+      return p ? { ...x, plan_id: p.plan_id, plan_name: p.plan_name, coupon: p.coupon, until: p.until } : x;
+    });
+}
+/** Clientes (vencidos, vencendo hoje, ou com promoção) que abriram o link de renovação ou geraram o Pix há 1 a 6 h e não pagaram. */
+export function abandonedRenewals(now = Date.now()) {
+  const from = new Date(now - 6 * HOUR).toISOString(); const m = new Map();
+  const add = (line, at, offer) => { const c = m.get(line); if (!c || at > c.at) m.set(line, { line, at, offer: offer || c?.offer || null }); else if (offer && !c.offer) c.offer = offer; };
+  for (const o of all('SELECT * FROM offers WHERE opened_at>=? AND used_at IS NULL', from)) add(o.line_id, o.opened_at, o);
+  // renew_cycle = Pix que o sistema gera sozinho para os e-mails: não é a pessoa que pediu.
+  for (const o of all("SELECT * FROM checkout_orders WHERE type IN ('renew','new') AND line_id IS NOT NULL AND status='pending' AND amount_cents>0 AND renew_cycle IS NULL AND (type='renew' OR offer_token IS NOT NULL) AND created_at>=?", from)) add(o.line_id, o.created_at, o.offer_token ? one('SELECT * FROM offers WHERE token=? AND used_at IS NULL', o.offer_token) : null);
+  return [...m.values()].filter((x) => {
+    const l = cachedLine(x.line); if (!l || l.trash || now - Date.parse(x.at) < HOUR) return false;
+    const promo = x.offer && x.offer.codes !== '[]' && Date.parse(x.offer.expires_at || 0) > now;
+    if (!promo && (l.isTrial || !(Date.parse(l.expDate) < now + DAY))) return false; // em dia e sem promoção: não cobra
+    if (one("SELECT 1 AS x FROM checkout_orders WHERE line_id=? AND amount_cents>0 AND updated_at>=? AND (status IN ('fulfilled','manual','resolved','error','processing') OR (status='pending' AND (mp_preference_id IS NOT NULL OR mp_status IN ('in_process','authorized','approved'))))", x.line, new Date(now - 2 * DAY).toISOString())) return false;
+    return !one("SELECT 1 AS x FROM email_log WHERE line_id=? AND stage='renew_1h' AND sent_at>?", x.line, new Date(now - 7 * DAY).toISOString());
+  });
 }
 try { db.exec("ALTER TABLE cart_mails ADD COLUMN via TEXT NOT NULL DEFAULT 'email'"); } catch { /* já existe */ }
 for (const c of ['until TEXT', 'claimed INTEGER NOT NULL DEFAULT 0']) try { db.exec(`ALTER TABLE cart_mails ADD COLUMN ${c}`); } catch { /* já existe */ }

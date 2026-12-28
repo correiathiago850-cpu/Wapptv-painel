@@ -65,18 +65,20 @@ export function legendPanel() {
 
 export async function renderCompraMessages() {
   const wrap = h('div', { class: 'view' }, spinner());
-  let compra; let auto; let coupons; let inv; let cart;
-  try { [compra, auto, coupons, inv, cart] = await Promise.all([get('/compra-message'), get('/automessages'), get('/coupons').then((r) => r.items), get('/invite-message'), get('/cart-message')]); } catch (e) { wrap.replaceChildren(errorBox(e.message)); return wrap; }
+  let compra; let auto; let coupons; let inv; let cart; let ren;
+  try { [compra, auto, coupons, inv, cart, ren] = await Promise.all([get('/compra-message'), get('/automessages'), get('/coupons').then((r) => r.items), get('/invite-message'), get('/cart-message'), get('/renew-message')]); } catch (e) { wrap.replaceChildren(errorBox(e.message)); return wrap; }
   const up = auto.stages.find((s) => s.key === 'upsell7');
   const upCard = mailCard({ key: 'upsell7', title: 'Oferta de 3 meses ou 1 ano', hint: 'Sai 7 dias depois de o cliente assinar o plano mensal. Uma vez por acesso. Cada promoção vira uma caixa com preço e botão.', enabled: up.enabled, subject: up.subject, message: up.message, coupons, slots: up.couponSlots, chosen: up.coupons });
   const invCard = mailCard({ key: 'referral_invite', title: 'Indique e ganhe dinheiro', hint: 'Sai 24 horas depois de assinar, ou 3 dias depois do teste para quem não assinou. Uma vez por pessoa. Variáveis: {nome} · {usuario} · {minimo} · {maximo}.', enabled: inv.enabled, subject: inv.subject, message: inv.message, rows: 9 });
   const cartCard = mailCard({ key: 'cart_1h', title: 'Faltou pagar', hint: 'Sai 1 hora depois, para quem gerou o Pix ou digitou os dados no pagamento e não pagou. No máximo uma vez a cada 30 dias por pessoa. Não vai para quem escolheu boleto nem para quem já é cliente. A promoção só aparece quando vale para o plano que a pessoa escolheu. Assunto vazio usa o texto pronto. Variáveis: {nome} · {plano} · {preco}.', coupons, slots: 1, chosen: [cart.coupon], enabled: cart.enabled, subject: cart.subject, message: cart.message, rows: 3 });
   cartCard.node.append(h('div', { class: 'btn-row' }, saveButton(() => put('/cart-message', cartCard.value()))));
+  const renCard = mailCard({ key: 'renew_1h', title: 'Faltou renovar', hint: 'Sai 1 hora depois, para o cliente vencido (ou com uma promoção sua) que abriu o link de renovação ou gerou o Pix e não pagou. No máximo um a cada 7 dias. Se ele tinha uma promoção, ela aparece no e-mail. Variáveis: {nome} · {usuario}.', enabled: ren.enabled, subject: ren.subject, message: ren.message, rows: 3 });
+  renCard.node.append(h('div', { class: 'btn-row' }, saveButton(() => put('/renew-message', renCard.value()))));
   upCard.node.append(h('div', { class: 'btn-row' }, saveButton(() => put('/automessages', { stages: { upsell7: { ...upCard.value(), channels: ['email'] } } }))));
   invCard.node.append(h('div', { class: 'btn-row' }, saveButton(() => put('/invite-message', invCard.value()))));
   wrap.replaceChildren(h('div', { class: 'form-grid' },
     h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'E-mails de compra e indicação'), h('p', { class: 'muted' }, 'Na ordem em que o cliente recebe.'))),
-    cartCard.node,
+    cartCard.node, renCard.node,
     editor({
       cfg: compra, title: 'Compra confirmada', intro: 'Sai na hora em que o cliente paga. Cada plano pode ter o seu próprio texto no editor de Planos.',
       switchLabel: 'Enviar este e-mail', savePath: '/compra-message', testPath: '/compra-message/test', savedMsg: 'Mensagem de compra salva!',

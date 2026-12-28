@@ -5,7 +5,7 @@ import { repeatsToEmail } from './trial-repeats.js';
 import { getSetting, setSetting, run, one, all, appSettings, siteWhatsapp, DEFAULT_SETTINGS } from './db.js';
 import { open, seal } from './crypto-box.js';
 import { loginUrl } from './login-link.js';
-import { abandoned, newCart, dropCart } from './funnel.js';
+import { abandoned, abandonedRenewals, newCart, dropCart } from './funnel.js';
 import { log, nowIso, daysLeft, DAY } from './util.js';
 import { cachedLines, cachedLine } from './lines.js';
 import { couponByCode, applyCoupon, inScope, alreadyCustomer, phoneKey, grantCoupon, emailKey, paidOrders, usedOnce } from './coupons.js';
@@ -777,6 +777,7 @@ export function emailMap() {
         row('card_fallback', 'Cartão recusado', 'A cada recusa do cartão, até 4', true),
         a('card_notice', 'Aviso de cobrança no cartão', '3 dias antes de cobrar o cartão salvo')] },
       { title: '5. Retorno', hint: 'Para quem deixou vencer e não renovou.', items: [
+        row('renew_1h', 'Faltou renovar', '1 hora depois de abrir o link ou gerar o Pix e não pagar', renewConfig().enabled, [], 'mensagens-compra'),
         a('after3', 'Sentimos sua falta', '3 dias depois'), a('after7', 'Volte com 50%', '7 dias depois, para quem nunca usou os 50%'),
         a('after7b', '3 meses + 1 grátis', '7 dias depois, para quem já usou os 50%'), a('after15', 'Mensal com desconto', '15 dias depois, para quem já usou os 50%'), a('after30', '1 mês + 15 dias', '30 dias depois')] },
     ],
@@ -796,6 +797,7 @@ export function sampleEmail(key) {
     const c = stageCoupon(st);
     return { ...trialHtml(st, name, c, c && c.valid_days > 0 ? until : null), from: emCfg.senderRenewal };
   }
+  if (key === 'renew_1h') return { ...renewHtml({ name, username, token: 'exemplo' }), from: emCfg.senderRenewal };
   if (key === 'cart_1h') return { ...(() => { const p = one('SELECT id, name FROM sale_plans WHERE active=1 AND is_test=0 AND days BETWEEN 28 AND 31 ORDER BY sort, id LIMIT 1'); const x = { name, email: 'exemplo@exemplo.com', plan_id: p?.id, plan_name: p?.name || 'Mensal' }; return cartHtml(x, null, cartPromo(x), until); })(), from: emCfg.senderRenewal };
   if (key === 'referral_invite') return { ...inviteHtml({ name, username }), from: emCfg.senderRenewal };
   const day = (n) => fmtDate(new Date(Date.now() + n * DAY).toISOString());
@@ -989,7 +991,9 @@ export function setupCartOffer() {
 }
 /** Promoção deste e-mail para o plano que a pessoa escolheu, ou null. */
 function cartPromo(x) {
-  const c = stageCoupon({ coupon: cartConfig().coupon }); const plan = one('SELECT * FROM sale_plans WHERE id=? AND active=1', x.plan_id || 0);
+  const plan = one('SELECT * FROM sale_plans WHERE id=? AND active=1', x.plan_id || 0);
+  if (x.until && plan && couponByCode(x.coupon)?.active) { const k = couponByCode(x.coupon); return { c: k, plan, cents: applyCoupon(k, plan).cents, own: true }; } // promoção que você enviou e ainda vale
+  const c = stageCoupon({ coupon: cartConfig().coupon });
   if (!c || c.renew_only || !plan || x.coupon) return null; // já tinha um cupom: continua com o dela
   if (x.ref_code) return null; // veio por indicação: já tem o desconto dela, não soma
   if (!inScope(c.scope, plan) || (c.once && usedOnce({ email: x.email, phone: x.phone }))) return null;
@@ -1028,19 +1032,45 @@ function cartHtml(x, cart, promo, until) {
 }
 // Fez o teste por indicação e não digitou o código: o desconto continua sendo o da indicação.
 const trialRefOf = (x) => all("SELECT ref_code, email_key, phone_key FROM free_trials WHERE ref_code IS NOT NULL AND ref_code!='' ORDER BY id DESC").find((t) => t.email_key === x.key || (phoneKey(x.phone) && t.phone_key === phoneKey(x.phone)))?.ref_code || '';
+const RENEW_SUBJECT = 'Faltou só o pagamento 📺';
+const RENEW_MSG = 'Oi {nome}! Você abriu a renovação, mas o pagamento não foi concluído. É só tocar no botão para terminar.';
+export function renewConfig() {
+  const s = (getSetting('automsg', {}) || {}).renew1h || {};
+  return { enabled: s.enabled !== false, subject: s.subject || RENEW_SUBJECT, message: s.message || RENEW_MSG };
+}
+function renewHtml({ name, username, promo, until, token }) {
+  const cfg = renewConfig(); const first = String(name || '').trim().split(/\s+/)[0] || '';
+  const fill = (t) => String(t).replace(/ ?\{nome\}/gi, first ? ` ${first}` : '').replace(/\{usuario\}/gi, username || '').trim(); const subject = fill(cfg.subject);
+  const box = promo && promo.oldCents > promo.cents ? priceBox({ name: promo.planName, price_cents: promo.oldCents }, promo.cents, until) : '';
+  return { subject, html: renderTemplate({ title: subject, message: fill(cfg.message), creds: null, extra: box, ctaLabel: box ? `Quero por ${brl(promo.cents)}` : 'Renovar agora', ctaUrl: `${new URL(emailLinks().portal).origin}/renovar/?o=${token}`,
+    footerNote: username ? `Acesso: ${username}` : '' }) };
+}
 let cartRunning = false;
 export async function runCartEmails() {
   const emCfg = emailConfig();
-  if (cartRunning || !emCfg.enabled || !cartConfig().enabled) return;
+  if (cartRunning || !emCfg.enabled) return;
   cartRunning = true; let sent = 0;
   try {
-    for (const x of abandoned()) {
+    if (cartConfig().enabled) for (const x of abandoned()) {
       // Acabou de receber um e-mail do teste: espera a próxima passada para não chegarem juntos.
       if (all('SELECT id FROM free_trials WHERE email_key=?', x.key).some((t) => sentWithin(`ft${t.id}`, 2))) continue;
       x.ref_code ||= trialRefOf(x); const promo = cartPromo(x); const cart = newCart({ ...x, coupon: promo?.c.code || x.coupon });
-      const { subject, html } = cartHtml(x, cart, promo, promo?.c.valid_days > 0 ? grantCoupon(promo.c, x.email) : null);
+      const { subject, html } = cartHtml(x, cart, promo, promo?.own ? x.until : promo?.c.valid_days > 0 ? grantCoupon(promo.c, x.email) : null);
       const r = await sendEmail(x.email, subject, html, emCfg.senderRenewal, { promo: true });
       if (r.ok) { markSent(0, 'cart_1h', `cart${cart.id}`, r.id); sent++; } else dropCart(cart.id);
+    }
+    if (renewConfig().enabled) for (const x of abandonedRenewals()) {
+      const l = cachedLine(x.line); const c = one('SELECT name, email, phone FROM checkout_profiles WHERE username=?', String(l.username || '')) || {}; const p = contact(l.id);
+      const email = p.email || c.email; const key = emailKey(email);
+      if (!key || autoRenewOk(l.id) || (l.isTrial && all('SELECT id FROM free_trials WHERE email_key=?', key).some((t) => sentWithin(`ft${t.id}`, 2)))) continue;
+      const live = x.offer && x.offer.codes !== '[]' && Date.parse(x.offer.expires_at || 0) > Date.now();
+      // Promoção enviada por você: mesmo link. Nos outros casos, um link novo com as mesmas condições.
+      const made = x.offer?.stage === 'promo' && live ? null : createOffer(l.id, 'renew_1h', live ? JSON.parse(x.offer.codes) : []);
+      if (made && live) run('UPDATE offers SET expires_at=? WHERE token=?', x.offer.expires_at, made.token);
+      const promo = live ? JSON.parse(x.offer.codes).map(promoOption).filter(Boolean) : [];
+      const { subject, html } = renewHtml({ name: p.name || c.name, username: l.username, promo: promo.length === 1 ? promo[0] : null, until: live ? x.offer.expires_at : null, token: (made || x.offer).token });
+      const r = await sendEmail(email, subject, html, emCfg.senderRenewal, { promo: true });
+      if (r.ok) { markSent(l.id, 'renew_1h', (made || x.offer).token + new Date().toISOString().slice(0, 10), r.id); sent++; } else if (made) dropOffer(made.token);
     }
   } catch (e) { log('runCartEmails erro:', e.message); }
   finally { cartRunning = false; if (sent) log('E-mails de pagamento não concluído enviados:', sent); }
