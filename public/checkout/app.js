@@ -240,13 +240,11 @@ async function renderSuccess(d) {
   removeTestToast();
   const copy = el('button', { class: 'copy' }, 'Copiar usuário e senha');
   copy.addEventListener('click', () => { navigator.clipboard?.writeText(`Usuário: ${c.username}\nSenha: ${c.password || ''}`).then(() => { copy.textContent = 'Copiado ✓'; setTimeout(() => { copy.textContent = 'Copiar usuário e senha'; }, 1800); }, () => {}); });
-  const helpText = `Olá! Acabei de ${isTrial ? 'liberar o teste grátis da' : 'assinar a'} Wapp TV${c.username ? ` (usuário ${c.username})` : ''} e preciso de ajuda para começar a assistir.`;
   const step = (title, ...kids) => el('div', { class: 'step' }, el('b', {}, title), ...kids);
   view.replaceChildren(el('div', { class: 'co' }, el('div', { class: 'panel done' },
     el('h4', {}, isTrial ? 'Teste grátis liberado! 🎉' : d.type === 'new' ? 'Assinatura confirmada! 🎉' : isRenew ? 'Renovação confirmada! 🎉' : 'Acesso liberado! 🎉'),
     el('p', { class: 'lead' }, c.username ? (d.note || (isTrial ? 'Este é o seu acesso. Ele vale por 4 horas:' : 'Este é o seu acesso:')) : 'Seu acesso foi liberado com sucesso.'),
     c.username ? el('div', { class: 'creds' }, row('Usuário', c.username), row('Senha', c.password), copy) : null,
-    c.username && !isRenew ? helpLink('Receber ajuda no WhatsApp', helpText, 'btn btn-green btn-block wa-big') : null,
     isRenew ? portalButton('Portal do Cliente', '/area-cliente/#/', 'btn-green', c) : [
       step('📺 Para assistir na TV', portalButton('Ativar na TV', '/area-cliente/#/aplicativos', 'btn-green', c),
         el('p', {}, 'Lá você também vê como instalar no celular.')),
@@ -256,7 +254,7 @@ async function renderSuccess(d) {
         soon.length ? el('p', {}, soon.length === 2 ? 'Em breve nas lojas. ' : `Em breve na ${soon[0]}. `, portalButton('Veja como instalar', '/area-cliente/#/aplicativos', 'as-link', c)) : null),
       isTrial ? step('💚 Gostou? Continue assistindo', portalButton('Assinar com este acesso', '/checkout/?ativar=1', 'wa-btn', c)) : null,
       el('div', { class: 'minis' }, portalButton('Portal do Cliente', '/area-cliente/#/', 'mini', c),
-        c.username ? null : helpLink('Ajuda', helpText)),
+        helpLink('Ajuda', `Olá! Acabei de ${isTrial ? 'liberar o teste grátis da' : 'assinar a'} Wapp TV${c.username ? ` (usuário ${c.username})` : ''} e preciso de ajuda para começar a assistir.`)),
     ],
     c.username ? el('p', { class: 'saved' }, 'Salvo neste aparelho por 24 horas e enviado ao seu e-mail. ', el('button', { class: 'forget', onclick: () => { clearAccess(); leaveAccess(); } }, 'Apagar daqui')) : null,
     isTrial ? null : el('button', { class: 'forget', onclick: () => leaveAccess() }, 'Ver planos'))));
@@ -268,8 +266,8 @@ async function getPublic() { if (_pub) return _pub; try { _pub = await fetch('/a
 
 // Botão de ajuda no WhatsApp, com a mensagem já escrita. Só aparece se houver número.
 const IC_WA = '<svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.6.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.3a.5.5 0 0 0 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 2.9 2.9 0 0 0-.9 2.2 5 5 0 0 0 1.1 2.7 11.6 11.6 0 0 0 4.5 4c1.7.7 2.3.7 3.1.6a2.7 2.7 0 0 0 1.8-1.3 2.2 2.2 0 0 0 .1-1.2c0-.1-.2-.2-.5-.3z"/></svg>';
-function helpLink(label, text, cls = 'btn mini') {
-  const a = el('a', { class: cls, target: '_blank', rel: 'noopener', style: 'display:none' }, el('span', { html: IC_WA, style: 'display:inline-flex' }), label);
+function helpLink(label, text) {
+  const a = el('a', { class: 'btn mini', target: '_blank', rel: 'noopener', style: 'display:none' }, el('span', { html: IC_WA, style: 'display:inline-flex' }), label);
   getPublic().then((pub) => {
     const digits = String(pub.supportWhatsapp || '').replace(/\D/g, '');
     if (digits.length < 10) return;
