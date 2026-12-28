@@ -633,6 +633,7 @@ function renderCheckout(plan) {
     const old = finalize.textContent;
     finalize.textContent = method === 'pix' ? 'Gerando PIX…' : method === 'boleto' ? 'Gerando boleto…' : 'Abrindo o pagamento…';
     try {
+      await askTrialRef(); // garante o código de quem indicou o teste, mesmo se a busca anterior não voltou
       if (method === 'pix') {
         if (!cpf.value.trim()) { showErr('Informe seu CPF para gerar o PIX.'); finalize.disabled = false; finalize.textContent = old; return; }
         const r = await apiPost('/api/portal/checkout/pix', { ...commonBody(), cpf: cpf.value.trim() });

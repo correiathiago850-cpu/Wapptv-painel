@@ -48,6 +48,14 @@ export function planOptions(offer) {
 }
 export const contact = (lineId) => { const p = one('SELECT name, email, phone, cpf, plan_id FROM profiles WHERE line_id=?', Number(lineId)) || {}; return p; };
 
+/** Plano que o cliente usa hoje: o salvo na ficha ou o do último pagamento (pela duração). */
+export function currentPlan(lineId, planId) {
+  if (planId && one('SELECT 1 AS x FROM sale_plans WHERE id=? AND active=1 AND is_test=0 AND price_cents>0', planId)) return planId;
+  const p = one("SELECT period_days, period_months FROM payments WHERE line_id=? AND status='valid' ORDER BY id DESC LIMIT 1", Number(lineId));
+  const days = p?.period_days || (p?.period_months || 0) * 30;
+  return (days && one('SELECT id FROM sale_plans WHERE active=1 AND is_test=0 AND price_cents>0 AND ABS(days-?)<=6 ORDER BY sort, id LIMIT 1', days)?.id) || null;
+}
+
 const cardSub = (lineId) => one("SELECT * FROM subscriptions WHERE line_id=? AND method='card' AND status!='cancelled' ORDER BY id DESC LIMIT 1", Number(lineId));
 /** Como este cliente costuma pagar: 'card' ou 'pix'. */
 export function payMethod(lineId) {

@@ -3,6 +3,7 @@
 //   ?ref=REF  links antigos: só mostra o Pix daquele pedido
 const card = document.getElementById('card');
 const q = new URLSearchParams(location.search);
+const AUTO = q.get('auto') === '1'; // veio do botão "Ativar renovação automática" do portal
 const brl = (c) => `R$ ${(c / 100).toFixed(2).replace('.', ',')}`;
 const day = (iso) => new Date(iso).toLocaleDateString('pt-BR', { timeZone: 'America/Fortaleza' });
 function el(tag, props = {}, ...kids) {
@@ -59,9 +60,10 @@ async function showCard(d, back, plan, toPix) {
   const failed = () => { clearTimeout(late); say(d.swap ? 'O formulário do cartão não abriu. Tente de novo em instantes. O cartão atual continua valendo.' : 'O formulário do cartão não abriu. Tente de novo em instantes ou pague com Pix.', true); if (toPix) pixInstead.className = ''; };
   const late = setTimeout(() => failed(), 15000);
   const leave = () => { clearTimeout(late); back(); };
-  card.replaceChildren(...[el('h1', {}, d.swap ? 'Trocar cartão' : d.back ? 'Pagar com outro cartão' : 'Pague no cartão'), el('p', { class: 'sub' }, d.swap ? 'Nada é cobrado agora. O novo cartão vale para as próximas renovações.' : `${plan ? `Plano de ${plan} · ` : 'Valor: '}${brl(d.amountCents)}`), d.autoCents ? el('p', { class: 'keepcard' }, `💳 ${brl(d.amountCents)} são cobrados agora e seu acesso renova na hora. Depois, este cartão fica salvo e renova sozinho: ${brl(d.autoCents)} a cada ${d.every}. Você pode desligar no portal quando quiser.`) : null,
+  card.replaceChildren(...[el('h1', {}, d.swap ? 'Trocar cartão' : AUTO && !d.back ? 'Ative a renovação automática' : d.back ? 'Pagar com outro cartão' : 'Pague no cartão'), el('p', { class: 'sub' }, d.swap ? 'Nada é cobrado agora. O novo cartão vale para as próximas renovações.' : `${plan ? `Plano de ${plan} · ` : 'Valor: '}${brl(d.amountCents)}`), d.autoCents ? el('p', { class: 'keepcard' }, `💳 ${brl(d.amountCents)} são cobrados agora e seu acesso renova na hora. Depois, este cartão fica salvo e renova sozinho: ${brl(d.autoCents)} a cada ${d.every}. Você pode desligar no portal quando quiser.`) : null,
     el('div', { id: 'cardBrick' }), msg, pixInstead,
-    el('button', { class: 'link', type: 'button', onclick: leave }, d.swap || d.back ? '‹ Voltar' : 'Trocar plano')].filter(Boolean));
+    AUTO && !d.swap && !d.back ? el('button', { class: 'second', type: 'button', onclick: leave }, 'Mudar plano da renovação automática')
+      : el('button', { class: 'link', type: 'button', onclick: leave }, d.swap || d.back ? '‹ Voltar' : 'Trocar plano')].filter(Boolean));
   const say = (t, bad) => { msg.className = bad ? 'err' : 'note'; msg.textContent = t; };
   try {
     await loadSdk();
@@ -126,7 +128,6 @@ async function swapCard(d, back, pick, fail) {
     await showCard({ ...r, every: span(o.days).replace(/^1 /, ''), back: true }, () => { stopPoll(); back(); }, planText(o));
   } catch (e) { fail(e.message); }
 }
-const AUTO = q.get('auto') === '1'; // veio do botão "Ativar renovação automática" do portal
 function choose(d) {
   if (AUTO) { d.pix = false; if (!d.card) { error('A renovação automática no cartão não está disponível agora. Fale com o suporte.'); return; } }
   if (d.savedCard && !d.promos.length && !d.showAll) { cardConfirm(d); return; }
@@ -175,6 +176,8 @@ function choose(d) {
   };
   view();
   // Botão "Pix" ou "Cartão" do e-mail com o plano já definido: abre direto o pagamento.
+  // Ativar a renovação automática: vai direto digitar o cartão, no plano que a pessoa já usa.
+  if (AUTO) { if (!d.showAll && !saved && sel.planId === d.currentPlanId) go.click(); return; }
   const known = d.showAll ? false : want ? String(sel.planId) === want : d.promos.length ? d.promos.length === 1 : locked;
   if (q.get('m') === method && known && !(d.hadPromo && !d.promos.length) && !(method === 'pix' && d.needCpf)) go.click();
 }
