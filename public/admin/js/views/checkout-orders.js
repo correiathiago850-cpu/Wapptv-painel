@@ -78,7 +78,7 @@ export async function renderCheckoutOrders({ navigate }) {
         h('div', { class: 'btn-row' },
           o.customerId ? h('a', { class: 'btn btn-sm btn-primary', href: `#/clientes/${o.customerId}` }, icon('eye', 16), o.isTrial ? 'Abrir ficha do teste' : 'Abrir ficha do cliente') : null,
           waHref(o.phone) ? h('a', { class: 'btn btn-sm', href: waHref(o.phone), target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', 16), 'WhatsApp') : null,
-          o.type === 'new' && o.status === 'fulfilled' ? helpButton({ name: o.payer, phones: [o.phone], trial: !(o.amountCents > 0) }) : null,
+          o.type === 'new' && (o.status === 'fulfilled' || (o.status === 'test_fulfilled' && !o.amountCents)) ? helpButton({ name: o.payer, phones: [o.phone], trial: !(o.amountCents > 0) }) : null,
           btn,
           bad ? h('button', { class: 'btn btn-sm', type: 'button', onclick: () => act(`/checkout-orders/${encodeURIComponent(o.ref)}/resolved`) }, 'Já resolvi') : null),
         o.retryAt ? h('p', { class: 'hint' }, `Próxima tentativa automática: ${fmtDateTime(o.retryAt)}`) : null,

@@ -84,7 +84,8 @@ export function funnelReport(days = 30, step = '') {
   for (const o of all("SELECT * FROM checkout_orders WHERE type='new' AND created_at>=? AND mode!='test' ORDER BY id", since)) {
     const p = find(o); const free = !(o.amount_cents > 0);
     if (!p) { if (!free && paid(o)) outside++; continue; }
-    if (free) { if (paid(o) && o.status !== 'error') p.steps.set('teste_fez', o.created_at); } else {
+    if (free) { if (['test_fulfilled', 'fulfilled'].includes(o.status)) // teste liberado é gravado como "test_fulfilled"
+      p.steps.set('teste_fez', o.created_at); } else {
       p.steps.set('gerou', o.created_at); p.pay = o.mp_preference_id ? 'boleto' : o.pix_code ? 'Pix' : 'cartão'; p.plan_name = o.plan_name || p.plan_name;
       if (paid(o)) { p.steps.set('pagou', o.paid_at || o.updated_at); p.cents = (p.cents || 0) + o.amount_cents; }
     }
