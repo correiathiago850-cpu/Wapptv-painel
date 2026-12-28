@@ -44,16 +44,29 @@ export async function renderCheckoutOrders({ navigate }) {
         j.customerId ? h('a', { class: 'btn btn-sm btn-primary', href: `#/clientes/${j.customerId}` }, icon('eye', 16), 'Abrir ficha') : null,
         j.days ? h('button', { class: 'btn btn-sm', type: 'button', onclick: async () => { if (await confirmModal('Renovar agora', `Adicionar ${j.days} dias a ${j.name}? Confira antes na ficha se isso já não foi feito.`, { confirmLabel: 'Renovar' })) act(`/extend-jobs/${encodeURIComponent(j.key)}/retry`); } }, icon('refresh', 16), 'Renovar agora') : null,
         h('button', { class: 'btn btn-sm', type: 'button', onclick: () => act(`/extend-jobs/${encodeURIComponent(j.key)}/resolved`) }, 'Já resolvi')));
+    // Quem já fez o teste grátis e tentou outro (bloqueado): os 3 mais recentes e o atalho para todos.
+    const rep = await get('/trial-repeats').catch(() => null);
+    const repeats = rep?.items.length ? h('section', { class: 'panel' },
+      h('div', { class: 'panel-head' }, h('h2', {}, `Tentaram repetir o teste (${rep.people})`)),
+      h('div', { class: 'rows' }, rep.items.slice(0, 3).map((g) => {
+        const a = g.attempts[0]; const f = g.sure ? g.first : null; const wa = waHref(g.waPhone);
+        return h('div', { class: 'row', style: 'flex-wrap:wrap;gap:8px' },
+          h('div', { class: 'who', style: 'flex:1;min-width:170px' }, h('strong', {}, f?.name || a.name || f?.email || a.email || 'Sem nome'),
+            h('span', { style: 'white-space:normal;overflow-wrap:anywhere' }, [a.phone, a.email].filter(Boolean).join(' · ') || 'Sem contato anotado'),
+            h('span', { style: 'white-space:normal' }, `Tentou ${g.total} ${g.total === 1 ? 'vez' : 'vezes'} · última em ${fmtDateTime(a.at)}`)),
+          wa ? h('a', { class: 'btn btn-sm', href: `${wa}?text=${encodeURIComponent(g.waText)}`, target: '_blank', rel: 'noopener noreferrer', onclick: () => { post('/trial-repeats/called', { key: g.key }).catch(() => {}); } }, icon('whatsapp', 16), 'WhatsApp') : null);
+      })),
+      h('div', { style: 'padding:12px 14px' }, h('a', { class: 'btn btn-block', href: '#/testes-repetidos' }, 'Ver todas as tentativas'))) : null;
     const act = async (path) => { try { const r = await post(path, {}); toast(r.message || 'Pronto.', r.ok === false ? 'err' : 'ok'); } catch (e) { toast(e.message, 'err'); } load(); };
     const jobs = d.jobs.length ? h('div', { class: 'plan-cards' }, d.jobs.map(jobCard)) : null;
 
     if (!d.items.length && !jobs) {
-      wrap.replaceChildren(h('div', { class: 'form-grid' }, head, intro, empty('Nenhum pedido ainda.')));
+      wrap.replaceChildren(h('div', { class: 'form-grid' }, head, intro, repeats, empty('Nenhum pedido ainda.')));
       return;
     }
 
     const list = h('div', { class: 'plan-cards' }, d.items.map(cardOf));
-    wrap.replaceChildren(h('div', { class: 'form-grid' }, head, intro, jobs, list));
+    wrap.replaceChildren(h('div', { class: 'form-grid' }, head, intro, jobs, repeats, list));
 
     function cardOf(o) {
       const lab = LABEL[o.status] || { t: o.status, c: 'muted' };
