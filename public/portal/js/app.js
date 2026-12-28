@@ -385,7 +385,22 @@ async function pageApps() {
       m.close(); run(app, body, { retry: () => askDevice(app, body) });
     });
   };
-  const onActivate = (app) => (app.loginOnly ? run(app, {}, { retry: () => onActivate(app) }) : askDevice(app));
+  // Zuxo Player: não passa pela ativação. Mostra o código do provedor e o acesso do cliente.
+  const isZuxo = (name) => /zuxo/i.test(String(name || ''));
+  const showZuxo = async (name, logo) => {
+    const m = modal(name, h('div', { class: 'spin-row' }, spinner()));
+    let c;
+    try { c = await get('/me/credentials'); } catch { c = { username: state.me?.account?.username || '', password: '', zuxoCode: '' }; }
+    const row = (label, val) => h('div', { class: 'cred-row' }, h('span', { class: 'muted' }, label), h('strong', {}, val || '—'),
+      val ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'aria-label': `Copiar ${label.toLowerCase()}`, onclick: () => copyText(val) }, icon('copy', 16)) : h('span', {}));
+    m.box.querySelector('.modal-body').replaceChildren(h('div', { class: 'form-grid' },
+      h('div', { style: 'text-align:center' }, h('img', { src: logo || '/assets/zuxo-player.webp', alt: '', style: 'width:84px;height:84px;border-radius:20px;object-fit:cover' })),
+      h('p', { style: 'text-align:center;margin:0' }, 'Abra o aplicativo na TV e digite:'),
+      h('div', { class: 'cred-box' }, row('Código', c.zuxoCode), row('Usuário', c.username), row('Senha', c.password)),
+      h('div', { style: 'text-align:center' }, h('p', { class: 'muted', style: 'margin:0 0 8px' }, 'Precisa de ajuda?'),
+        waButton('Chamar no WhatsApp', `Preciso de ajuda para usar o ${name} na minha TV.`))));
+  };
+  const onActivate = (app) => (isZuxo(app.name) || isZuxo(app.code) ? showZuxo(app.name, app.logo) : app.loginOnly ? run(app, {}, { retry: () => onActivate(app) }) : askDevice(app));
 
   // Pedidos já feitos, com o resultado.
   const mineBox = h('div', {});
@@ -399,6 +414,7 @@ async function pageApps() {
 
   let apps = [];
   try { apps = (await get('/apps-list')).items || []; } catch { apps = []; }
+  for (const a of apps) if (!a.logo && isZuxo(a.name)) a.logo = '/assets/zuxo-player.webp';
   const appsGrid = apps.length
     ? h('div', { class: 'apps-grid' }, apps.map((a) => {
       // A seta aparece SEMPRE: ao tocar, mostra em quais TVs o app funciona.
@@ -417,7 +433,7 @@ async function pageApps() {
           a.logo ? h('img', { class: 'app-ico-img', src: a.logo, alt: '' }) : h('div', { class: 'app-ico' }, icon('tv', 26)),
           h('div', { class: 'app-info' }, h('strong', {}, a.name)),
           chev,
-          h('button', { class: 'btn btn-sm btn-primary', onclick: () => onActivate(a) }, 'Ativar')),
+          h('button', { class: 'btn btn-sm btn-primary', onclick: () => onActivate(a) }, isZuxo(a.name) || isZuxo(a.code) ? 'Ver código' : 'Ativar')),
         tvsBox);
     }))
     : empty('A lista de aplicativos não pôde ser carregada agora. Tente de novo em instantes ou fale com o suporte.');
@@ -427,6 +443,9 @@ async function pageApps() {
   // Aplicativos recomendados (editados pelo lojista). Cada item abre/fecha.
   let recommended = [];
   try { recommended = (await get('/portal-apps')).items || []; } catch { recommended = []; }
+  // O site manda pegar o código do Zuxo aqui: garante que ele sempre apareça na aba.
+  for (const g of recommended) if (!g.logo && isZuxo(g.name)) g.logo = '/assets/zuxo-player.webp';
+  if (![...recommended, ...apps].some((x) => isZuxo(x.name) || isZuxo(x.code))) recommended = [{ name: 'Zuxo Player', logo: '/assets/zuxo-player.webp' }, ...recommended];
   const guides = recommended.length
     ? h('div', { class: 'form-grid' }, recommended.map((g) => {
       const body = h('div', { class: 'guide-steps', hidden: true },
@@ -435,7 +454,7 @@ async function pageApps() {
       const head = h('button', { class: 'guide-head', type: 'button' },
         g.logo ? h('img', { class: 'guide-logo', src: g.logo, alt: '' }) : icon('tv', 18),
         h('span', { class: 'grow' }, g.name), icon('chevron', 16));
-      head.onclick = () => { body.hidden = !body.hidden; head.classList.toggle('open', !body.hidden); };
+      head.onclick = isZuxo(g.name) ? () => showZuxo(g.name, g.logo) : () => { body.hidden = !body.hidden; head.classList.toggle('open', !body.hidden); };
       return h('div', { class: 'guide-item' }, head, body);
     }))
     : h('p', { class: 'muted' }, 'Em breve: recomendações de aplicativos.');

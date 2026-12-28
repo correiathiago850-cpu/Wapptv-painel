@@ -96,6 +96,13 @@ export async function renderPortalApps() {
   };
   (data.items || []).forEach(addRow);
   if (!(data.items || []).length) addRow();
+  // ----- Código do Zuxo Player (o cliente vê no portal, junto do usuário e da senha) -----
+  const zx = h('input', { class: 'input', id: 'zuxo-code', maxlength: 40, autocapitalize: 'none', autocomplete: 'off', spellcheck: 'false', value: (await get('/settings')).settings.zuxo_code || '' });
+  const zxSave = h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
+    zxSave.disabled = true;
+    try { await put('/settings', { zuxo_code: zx.value.trim() }); toast('Código salvo.'); } catch (e) { toast(e.message, 'err'); } finally { zxSave.disabled = false; }
+  } }, 'Salvar código');
+
   const save = h('button', { class: 'btn btn-primary', type: 'button', onclick: async () => {
     const items = [...list.children].map((c) => c._get()).filter((x) => x.name);
     save.disabled = true;
@@ -137,6 +144,10 @@ export async function renderPortalApps() {
       h('p', { class: 'muted' }, 'Estes são os aplicativos que o seu fornecedor oferece (os que aparecem para o cliente ativar). Envie a logo de cada um.'),
       supplierApps.length ? h('div', {}, actList, h('div', { class: 'form-actions' }, saveLogos))
         : empty('Nenhum aplicativo de ativação retornado pela API do fornecedor agora. Tente novamente mais tarde.')),
+    h('section', { class: 'panel panel-pad form-grid', style: 'margin-bottom:16px' },
+      h('h2', {}, 'Zuxo Player'),
+      h('div', { class: 'field' }, h('label', { for: 'zuxo-code' }, 'Código do provedor'), zx, h('span', { class: 'hint' }, 'No portal, o cliente toca no Zuxo Player e vê este código, o usuário e a senha dele.')),
+      h('div', {}, zxSave)),
     h('section', { class: 'panel panel-pad form-grid' },
       h('div', { class: 'page-head' }, h('h2', {}, 'Aplicativos recomendados'), h('div', { class: 'spacer' }),
         h('button', { class: 'btn', type: 'button', onclick: () => addRow() }, icon('plus', 18), 'Adicionar app')),

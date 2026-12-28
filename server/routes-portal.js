@@ -825,7 +825,7 @@ export const portalRoutes = {
     let password = '';
     try { const raw = ctx.session.extra ? open(ctx.session.extra) : null; if (raw) { const u = new URL(raw); password = u.searchParams.get('password') || ''; } } catch { /* sem senha salva */ }
     if (!password) password = (await fetchLineWithPassword(l.username).catch(() => null))?.password || '';
-    return { username: l.username, password };
+    return { username: l.username, password, zuxoCode: appSettings().zuxo_code || '' };
   },
 
   // ---------- Aplicativos (ativação pelo cliente) ----------

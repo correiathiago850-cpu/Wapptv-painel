@@ -1214,6 +1214,7 @@ export const adminRoutes = {
       next.app_buttons = { ...cur.app_buttons };
       for (const k of APP_BUTTONS) if (typeof b.app_buttons[k] === 'boolean') next.app_buttons[k] = b.app_buttons[k];
     }
+    if (b.zuxo_code !== undefined) next.zuxo_code = str(b.zuxo_code, 40, 'Código do Zuxo Player') || '';
     if (typeof b.apk_download === 'boolean') next.apk_download = b.apk_download;
     if (b.app_renew_button_text !== undefined) next.app_renew_button_text = str(b.app_renew_button_text, 30, 'Texto do botão Renovar') || '';
     for (const [k, label] of [['renew_url', 'Link de assinar'], ['renovar_url', 'Link de renovar'], ['site_url', 'Link do site'], ['app_site_url', 'Link do site do app'], ['playstore_url', 'Link da Google Play'], ['appstore_url', 'Link da App Store']]) {
