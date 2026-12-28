@@ -233,6 +233,7 @@ async function renderSuccess(d) {
       step('📺 Para assistir na TV', portalButton('Ativar na TV', '/area-cliente/#/aplicativos', 'btn-green', c),
         el('p', {}, 'Lá você também vê como instalar no celular.')),
       step('📱 Para assistir no celular',
+        pub.apkDownload ? el('a', { class: 'btn btn-green btn-block', href: '/baixar/', style: 'margin-bottom:12px' }, 'Baixar para Android') : null,
         el('div', { class: 'stores-row' }, storeBadge('badge-google-play.png', 'Google Play', pub.playstoreUrl), storeBadge('badge-app-store.png', 'App Store', pub.appstoreUrl)),
         soon.length ? el('p', {}, soon.length === 2 ? 'Em breve nas lojas. ' : `Em breve na ${soon[0]}. `, portalButton('Veja como instalar', '/area-cliente/#/aplicativos', 'as-link', c)) : null),
       isTrial ? step('💚 Gostou? Continue assistindo', portalButton('Assinar com este acesso', '/checkout/?ativar=1', 'wa-btn', c)) : null,
@@ -397,7 +398,9 @@ function renderPlans(plans) {
   }
 
   const invited = el('div', { class: 'panel', style: 'display:none;margin-bottom:14px;border-color:#22c55e' });
-  view.replaceChildren(invited, grid);
+  const getApp = el('a', { class: 'btn btn-block', href: '/baixar/', style: 'display:none;text-align:center;margin-bottom:16px;border:1px solid var(--line);background:var(--card-hi);color:var(--ink)' }, 'Baixar o aplicativo para Android');
+  getPublic().then((pub) => { if (pub.apkDownload) getApp.style.display = 'block'; });
+  view.replaceChildren(invited, getApp, grid);
   // Veio por indicação: avisa já na lista de planos.
   const sample = paid.find((p) => p.days >= 30);
   if (getRef() && sample) checkRef(getRef(), sample).then((r) => {

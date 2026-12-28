@@ -316,7 +316,7 @@ export const adminRoutes = {
     const ago = (ms) => new Date(Date.now() - ms).toISOString();
     const agg = (cut) => { const r = one('SELECT COUNT(DISTINCT visitor) uv, COUNT(*) pv FROM visits WHERE ts >= ?', cut) || {}; return { uniques: r.uv || 0, views: r.pv || 0 }; };
     const todayLocal = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Fortaleza' });
-    const nameOf = (p) => (p === '/' ? 'Site de vendas' : p.startsWith('/checkout') ? 'Checkout' : p.startsWith('/app') ? 'Portal do cliente' : p);
+    const nameOf = (p) => (p === '/' ? 'Site de vendas' : p === '/baixar/instalar' ? 'Baixou o aplicativo' : p.startsWith('/baixar') ? 'Página do aplicativo' : p.startsWith('/checkout') ? 'Checkout' : p.startsWith('/app') ? 'Portal do cliente' : p);
     return {
       online: (one('SELECT COUNT(DISTINCT visitor) c FROM visits WHERE ts >= ?', ago(5 * 60000)) || {}).c || 0,
       today: agg(dayStartIso(todayLocal)),
@@ -1214,6 +1214,7 @@ export const adminRoutes = {
       next.app_buttons = { ...cur.app_buttons };
       for (const k of APP_BUTTONS) if (typeof b.app_buttons[k] === 'boolean') next.app_buttons[k] = b.app_buttons[k];
     }
+    if (typeof b.apk_download === 'boolean') next.apk_download = b.apk_download;
     if (b.app_renew_button_text !== undefined) next.app_renew_button_text = str(b.app_renew_button_text, 30, 'Texto do botão Renovar') || '';
     for (const [k, label] of [['renew_url', 'Link de assinar'], ['renovar_url', 'Link de renovar'], ['site_url', 'Link do site'], ['app_site_url', 'Link do site do app'], ['playstore_url', 'Link da Google Play'], ['appstore_url', 'Link da App Store']]) {
       if (b[k] !== undefined) {

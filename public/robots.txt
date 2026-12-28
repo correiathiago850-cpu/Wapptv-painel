@@ -1,6 +1,7 @@
 User-agent: *
 Allow: /$
 Allow: /checkout
+Allow: /baixar
 Disallow: /admin
 Disallow: /area-cliente
 Disallow: /colaborador

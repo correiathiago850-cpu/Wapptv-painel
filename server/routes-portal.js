@@ -4,6 +4,7 @@
 //      servidor (player_api.php, padrão Xtream) se usuário e senha são válidos.
 //   2) Senão, compara com a senha que GET /lines devolver para essa linha.
 // A senha nunca é gravada em texto: o link pronto do cliente fica criptografado na sessão.
+import { apkOn, apkInfo } from './apk.js';
 import * as CAT from './catalog.js';
 import { api, listFrom } from './supplier.js';
 import { requestActivation, checkActivation, refreshPending, outcome, loginOnly } from './apps.js';
@@ -67,7 +68,7 @@ function confirmOrderBg(ref, pid) {
 const pubSettings = () => {
   const s = appSettings();
   // Links do SITE (não os do aplicativo): mudar os botões do app não quebra o portal.
-  return { companyName: s.company_name, supportWhatsapp: siteWhatsapp(), supportHours: s.support_hours, whatsappMessage: s.whatsapp_message, allowPasswordChange: s.allow_client_password_change, allowPackageChange: s.allow_client_package_change, faq: s.faq, createUrl: emailLinks().checkout, renewUrl: emailLinks().checkout, playstoreUrl: s.playstore_url || '', appstoreUrl: s.appstore_url || '', boletoEnabled: mpConfig().configured, pixGateway: pixGateway() };
+  return { companyName: s.company_name, supportWhatsapp: siteWhatsapp(), supportHours: s.support_hours, whatsappMessage: s.whatsapp_message, allowPasswordChange: s.allow_client_password_change, allowPackageChange: s.allow_client_package_change, faq: s.faq, createUrl: emailLinks().checkout, renewUrl: emailLinks().checkout, playstoreUrl: s.playstore_url || '', appstoreUrl: s.appstore_url || '', apkDownload: apkOn(), boletoEnabled: mpConfig().configured, pixGateway: pixGateway() };
 };
 const profileOf = (id) => one('SELECT name, email, phone FROM profiles WHERE line_id = ?', id) || {};
 // Completa o perfil com os dados digitados no checkout (compra ou teste), caso ainda
@@ -385,6 +386,12 @@ export const portalRoutes = {
 
   // Registro de visita (contador do site). Público, leve e nunca quebra.
   // Guarda só uma marca anônima (gerada no navegador) + a página + o horário.
+  // Página "Baixar o aplicativo" (Android).
+  'GET /app-android': async () => {
+    const base = { enabled: apkOn(), playstoreUrl: appSettings().playstore_url || '' };
+    const v = base.enabled ? await apkInfo() : null;
+    return v ? { ...base, version: v.version, size: v.size, date: v.date, android: v.android, notes: (v.notes || []).slice(0, 8) } : base;
+  },
   'GET /hit': (ctx) => {
     try {
       const v = String(ctx.query.v || 'anon').replace(/[^a-zA-Z0-9]/g, '').slice(0, 40) || 'anon';

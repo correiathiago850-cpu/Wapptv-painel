@@ -165,6 +165,17 @@ function appButtonsPanel(saved = {}) {
     rows, h('div', { class: 'btn-row', style: 'margin-top:12px' }, allBtn));
 }
 
+// Download do Android pelo site, enquanto o app não está na Play Store.
+function apkPanel(on) {
+  const sw = switchBtn('Botão "Baixar para Android"', on, async (v) => {
+    await put('/settings', { apk_download: v });
+    toast(`Download pelo site ${v ? 'ativado' : 'desativado'}.`);
+  });
+  return h('div', { class: 'panel panel-pad' }, h('h3', {}, 'Baixar o app pelo site (Android)'),
+    switchRow('Botão "Baixar para Android"', 'No checkout. Abre a página do aplicativo. Desligue quando o app sair na Play Store.', sw),
+    h('div', { class: 'btn-row', style: 'margin-top:12px' }, h('a', { class: 'btn', href: '/baixar/', target: '_blank', rel: 'noopener' }, 'Ver a página')));
+}
+
 // Conta ADM de teste: entra no app e vê só o catálogo fictício.
 function demoPanel(acc) {
   const user = h('input', { class: 'input', value: acc.username, maxlength: 40, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', required: true });
@@ -245,7 +256,7 @@ export async function renderAppConfig() {
   return h('div', {},
     h('div', { class: 'page-head' }, h('h1', {}, 'Aplicativo Wapp TV')),
     h('p', { class: 'muted' }, 'Configurações lidas pelo aplicativo de celular/TV.'),
-    h('div', { class: 'stack' }, appButtonsPanel(s.app_buttons), demoPanel(demo), form));
+    h('div', { class: 'stack' }, apkPanel(s.apk_download !== false), appButtonsPanel(s.app_buttons), demoPanel(demo), form));
 }
 
 // ---------- Sistema: conexão com a API + senha do painel ----------

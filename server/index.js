@@ -14,6 +14,7 @@ import { portalRoutes } from './routes-portal.js';
 import { affiliateRoutes } from './routes-affiliate.js';
 import { HttpError, log } from './util.js';
 import { serveDemo } from './demo.js';
+import { serveApk } from './apk.js';
 import { apiConfigured } from './supplier.js';
 import { syncLines, startAutoSync } from './lines.js';
 import { resolveClientIp } from './client-ip.js';
@@ -272,6 +273,8 @@ const server = createServer(async (req, res) => {
     res.writeHead(200, { ...SECURITY_HEADERS, 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox", 'Content-Type': im.mime, 'Cache-Control': 'public, max-age=31536000, immutable' });
     return res.end(req.method === 'HEAD' ? undefined : Buffer.from(im.data));
   }
+  if (url.pathname === '/baixar') { res.writeHead(301, { Location: '/baixar/' }); return res.end(); }
+  if (url.pathname === '/baixar/wapptv.apk' && (req.method === 'GET' || req.method === 'HEAD')) return serveApk(req, res).catch((e) => { log('Download do aplicativo:', e?.message || e); if (!res.headersSent) res.writeHead(500); res.end(); });
   if (url.pathname === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
   // Conta ADM de teste do app (catálogo fictício no formato do Xtream).
   if (url.pathname.startsWith('/demo/')) {

@@ -348,6 +348,7 @@ export const DEFAULT_SETTINGS = {
   renovar_url: '', // link de renovação (Renovar conta) — destino DIFERENTE do "Assinar"
   site_url: '',    // link da área do cliente
   app_site_url: '', // link do site (botão "Nosso site" no app)
+  apk_download: true, // botão "Baixar para Android" no checkout (desligar quando sair na Play Store)
   playstore_url: '', // link do app na Google Play (botão "Baixar")
   appstore_url: '',  // link do app na App Store (Apple)
   // Botões do app que podem ser desligados no painel (false = some do app).
