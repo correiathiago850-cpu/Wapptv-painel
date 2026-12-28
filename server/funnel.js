@@ -12,6 +12,9 @@ db.exec(`CREATE TABLE IF NOT EXISTS funnel_people (
   device_id TEXT, name TEXT, email TEXT, email_key TEXT, phone TEXT, phone_key TEXT, plan_id INTEGER, plan_name TEXT, ref_code TEXT, data_at TEXT);
 CREATE TABLE IF NOT EXISTS funnel_steps (visitor TEXT NOT NULL, step TEXT NOT NULL, first_at TEXT NOT NULL, last_at TEXT NOT NULL, PRIMARY KEY(visitor, step));
 CREATE INDEX IF NOT EXISTS funnel_steps_last ON funnel_steps(last_at);
+CREATE TABLE IF NOT EXISTS funnel_clicks (id INTEGER PRIMARY KEY, visitor TEXT NOT NULL, at TEXT NOT NULL, page TEXT NOT NULL, label TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS funnel_clicks_v ON funnel_clicks(visitor, at);
+CREATE INDEX IF NOT EXISTS funnel_clicks_at ON funnel_clicks(at);
 CREATE TABLE IF NOT EXISTS cart_mails (id INTEGER PRIMARY KEY, token TEXT NOT NULL UNIQUE, email TEXT NOT NULL, email_key TEXT NOT NULL,
   name TEXT, phone TEXT, plan_id INTEGER, plan_name TEXT, ref_code TEXT, coupon TEXT, at TEXT NOT NULL);`);
 
@@ -51,6 +54,18 @@ export function track(ctx, b = {}) {
   return true;
 }
 
+const PAGE = (p) => (p === '/' ? 'Site' : p.startsWith('/checkout') ? 'Checkout' : 'Baixar o app');
+/** Botão clicado (nome do botão e página). No máximo 300 por pessoa por dia. */
+export function trackClick(ctx, b = {}) {
+  const v = String(b.v || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 40); const page = String(b.p || ''); const label = cut(String(b.b || '').replace(/\s+/g, ' '), 95);
+  if (v.length < 8 || !label || !(page === '/' || /^\/(checkout|baixar)/.test(page)) || BOT.test(ctx.req.headers['user-agent'] || '')) return false;
+  if (one('SELECT COUNT(*) n FROM funnel_clicks WHERE visitor=? AND at>?', v, new Date(Date.now() - DAY).toISOString()).n >= 300) return false;
+  run('INSERT INTO funnel_clicks(visitor, at, page, label) VALUES(?,?,?,?)', v, nowIso(), PAGE(page), label);
+  return true;
+}
+/** Tudo em que esta pessoa clicou, do mais antigo para o mais novo. */
+export const clicksOf = (v) => all('SELECT at, page, label FROM funnel_clicks WHERE visitor=? ORDER BY id DESC LIMIT 100', String(v || '')).reverse();
+
 const PAID = ['fulfilled', 'manual', 'resolved', 'error', 'processing'];
 const paid = (o) => PAID.includes(o.status);
 /** O funil do período: etapas, teste grátis, origens e pessoas. */
@@ -58,6 +73,8 @@ export function funnelReport(days = 30, step = '') {
   const since = new Date(Date.now() - days * DAY).toISOString();
   run('DELETE FROM funnel_steps WHERE last_at<?', new Date(Date.now() - 180 * DAY).toISOString());
   run('DELETE FROM funnel_people WHERE last_at<?', new Date(Date.now() - 180 * DAY).toISOString());
+  run('DELETE FROM funnel_clicks WHERE at<?', new Date(Date.now() - 180 * DAY).toISOString());
+  const nClicks = new Map(all('SELECT visitor, COUNT(*) n FROM funnel_clicks GROUP BY visitor').map((c) => [c.visitor, c.n]));
   const ppl = new Map(all('SELECT * FROM funnel_people WHERE last_at>=? ORDER BY last_at DESC', since).map((p) => [p.visitor, { ...p, steps: new Map() }]));
   for (const s of all('SELECT * FROM funnel_steps WHERE last_at>=?', since)) ppl.get(s.visitor)?.steps.set(s.step, s.last_at);
   const idx = (k) => { const m = new Map(); for (const p of ppl.values()) if (p[k] && !m.has(p[k])) m.set(p[k], p); return m; };
@@ -89,8 +106,9 @@ export function funnelReport(days = 30, step = '') {
   const rows = list.filter(want);
   return {
     days, startedAt: one('SELECT MIN(first_at) a FROM funnel_people').a, outside, steps, trial, total: rows.length,
+    buttons: all('SELECT page, label, COUNT(*) clicks, COUNT(DISTINCT visitor) people FROM funnel_clicks WHERE at>=? GROUP BY page, label ORDER BY people DESC, clicks DESC LIMIT 60', since),
     sources: Object.values(src).sort((a, b) => b.pagou - a.pagou || b.entrou - a.entrou).slice(0, 12),
-    people: rows.slice(0, 200).map(({ p, far, trial: t }) => ({ name: p.name || '', email: p.email || '', phone: p.phone || '', source: p.source, device: p.device, lastAt: p.last_at, far, step: far === 4 && p.pay ? `Gerou ${p.pay} e não pagou` : STEPS[far][1],
+    people: rows.slice(0, 200).map(({ p, far, trial: t }) => ({ id: p.visitor, clicks: nClicks.get(p.visitor) || 0, name: p.name || '', email: p.email || '', phone: p.phone || '', source: p.source, device: p.device, lastAt: p.last_at, far, step: far === 4 && p.pay ? `Gerou ${p.pay} e não pagou` : STEPS[far][1],
       trial: t === 2 ? 'Fez o teste' : t === 1 ? 'Abriu o teste e não fez' : '', plan: far >= 2 ? p.plan_name || '' : '', cents: p.cents || 0, mailedAt: (p.email && mailed.get(emailKey(p.email))) || null })),
   };
 }
@@ -127,4 +145,4 @@ export function cartOf(token) {
   const c = /^[a-f0-9]{36}$/.test(String(token || '')) ? one('SELECT * FROM cart_mails WHERE token=? AND at>?', token, new Date(Date.now() - 7 * DAY).toISOString()) : null;
   return c ? { ok: true, name: c.name || '', email: c.email, phone: c.phone || '' } : { ok: false };
 }
-export const resetFunnel = () => { run('DELETE FROM funnel_steps'); run('DELETE FROM funnel_people'); };
+export const resetFunnel = () => { run('DELETE FROM funnel_clicks'); run('DELETE FROM funnel_steps'); run('DELETE FROM funnel_people'); };

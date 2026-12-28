@@ -26,7 +26,7 @@ import { getCover, setCover, resetCover, saveImage } from './site-cover.js';
 import { emailsOfLine, emailHistory } from './email-history.js';
 import { syncDeliveries, trackStatus, saveReadKey } from './email-tracking.js';
 import { resolveClientIp, trialKey } from './client-ip.js';
-import { funnelReport, resetFunnel } from './funnel.js';
+import { funnelReport, clicksOf, resetFunnel } from './funnel.js';
 import { repeatWaText, repeatWaConfig, autoConfig, emailLinks, emailMap, sampleEmail, sendSample, inviteConfig, cartConfig, catchupList, sendCatchup, sendTestEmail, welcomeConfig, trialWelcomeConfig, TRIAL_WELCOME_DEFAULT_MSG, TRIAL_WELCOME_DEFAULT_SUBJECT, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
 import { refConfig, balance as refBalance, verifyCommission, verifyClientCommissions, verifyOwnerCommissions, adminSetCommission, adminAdjustByCode, markPayoutPaid, rejectPayout } from './referrals.js';
 
@@ -329,6 +329,7 @@ export const adminRoutes = {
   },
   // Funil de vendas: até onde cada pessoa foi.
   'GET /funnel': (ctx) => funnelReport([1, 7, 30, 90].includes(Number(ctx.query.days)) ? Number(ctx.query.days) : 30, String(ctx.query.step || '')),
+  'GET /funnel/clicks': (ctx) => ({ items: clicksOf(ctx.query.v) }),
   // Zera o contador de visitas do site (ex.: limpar visitas de teste).
   'POST /visits/reset': (ctx) => {
     const n = run('DELETE FROM visits').changes; resetFunnel();

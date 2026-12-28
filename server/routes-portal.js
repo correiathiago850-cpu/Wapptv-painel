@@ -25,7 +25,7 @@ import { refOwner, refConfig, balance, clientHistory, clientPayouts, getPixKeyMa
 import { activateCardSubscription, cancelCardSubscription, subByLine, handleSubscriptionWebhook, canKeepCard, switchPlanSameCard } from './subscriptions.js';
 import { activatePixAuto, cancelPixAuto, pixAutoByLine, applyPixAutoPayment } from './subscriptions-pix.js';
 import { asaasConfig, getPayment as asaasGetPayment } from './asaas.js';
-import { track, cartOf } from './funnel.js';
+import { track, trackClick, cartOf } from './funnel.js';
 import { createPixForOrder, fetchOrderPayment, pixGateway, pixReady } from './pix.js';
 
 // Confirmação do pagamento em SEGUNDO PLANO: a tela do checkout consulta o pedido
@@ -405,6 +405,7 @@ export const portalRoutes = {
 
   // Etapas do funil de vendas (abriu o checkout, escolheu o plano, preencheu os dados...).
   'POST /checkout/step': (ctx) => { try { ensureDevice(ctx); track(ctx, ctx.body || {}); } catch (e) { log('Funil:', e.message); } return { ok: 1 }; },
+  'POST /click': (ctx) => { try { trackClick(ctx, ctx.body || {}); } catch (e) { log('Funil:', e.message); } return { ok: 1 }; },
   // Voltou pelo e-mail "faltou pouco": preenche o que a própria pessoa tinha digitado.
   'GET /checkout/volta': (ctx) => cartOf(ctx.query.t),
 

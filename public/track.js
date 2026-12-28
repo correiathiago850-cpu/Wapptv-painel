@@ -25,6 +25,19 @@
   window.wtvStep = function (step, d) {
     try { return fetch('/api/portal/checkout/step', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json', 'x-requested-with': 'fetch' }, body: JSON.stringify(Object.assign({ v: v, s: src, step: step }, d || {})) }).catch(function () {}); } catch (e) { /* ignora */ }
   };
+  // Em quais botões a pessoa clicou (só o nome do botão; nunca o que ela digita).
+  var site = p === '/' || p.indexOf('/checkout') === 0 || p.indexOf('/baixar') === 0;
+  if (site) document.addEventListener('click', function (e) {
+    try {
+      var b = e.isTrusted && e.target && e.target.closest ? e.target.closest('a,button,[role="button"],summary,.pay') : null;
+      if (!b) return;
+      var name = (b.getAttribute('aria-label') || b.innerText || b.getAttribute('title') || (b.querySelector('img') || {}).alt || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      if (!name) return;
+      var plan = b.closest('.plan'); var h = plan && plan.querySelector('h3');
+      if (h) name += ' (' + h.innerText.trim().slice(0, 30) + ')';
+      fetch('/api/portal/click', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json', 'x-requested-with': 'fetch' }, body: JSON.stringify({ v: v, p: p, b: name }) }).catch(function () {});
+    } catch (x) { /* ignora */ }
+  }, true);
   var first = p === '/' || p.indexOf('/checkout') === 0 && p.indexOf('retorno') < 0 || p.indexOf('/baixar') === 0;
   function hit() {
     var e = first ? '&e=1&s=' + encodeURIComponent(src) : ''; first = false;

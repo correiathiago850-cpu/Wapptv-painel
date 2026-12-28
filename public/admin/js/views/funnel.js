@@ -1,5 +1,5 @@
 // Funil de vendas: quantas pessoas chegaram em cada etapa, de onde vieram e onde pararam.
-import { h, fmtInt, fmtMoney, fmtDate, fmtDateTime, empty } from '../ui.js';
+import { h, fmtInt, fmtMoney, fmtDate, fmtDateTime, empty, toast } from '../ui.js';
 import { get } from '../api.js';
 
 const PERIODS = [[1, '24 horas'], [7, '7 dias'], [30, '30 dias'], [90, '90 dias']];
@@ -26,6 +26,19 @@ export async function renderFunnel({ query, navigate }) {
     h('div', { style: 'height:12px;border-radius:6px;background:rgba(127,127,127,.18);margin-top:5px;overflow:hidden' }, h('div', { style: `height:100%;border-radius:6px;background:#22c55e;width:${base ? Math.max(s.count ? 1.5 : 0, s.count / base * 100) : 0}%` })),
     i && prev.count > s.count ? h('span', { class: 'hint' }, `${people(prev.count - s.count)} parou${prev.count - s.count === 1 ? '' : 'aram'} antes desta etapa`.replace('parouaram', 'pararam')) : null);
 
+  // Os botões em que esta pessoa clicou, na ordem (abre ali mesmo).
+  const clickList = (p) => {
+    const list = h('ol', { hidden: true, style: 'margin:8px 0 0;padding-left:20px;width:100%;line-height:1.6;overflow-wrap:anywhere' });
+    const label = () => (list.hidden ? `Ver cliques (${fmtInt(p.clicks)})` : 'Esconder cliques');
+    const btn = h('button', { class: 'btn btn-sm', type: 'button', style: 'margin-top:8px', onclick: async () => {
+      if (!list.childElementCount) {
+        btn.disabled = true;
+        try { list.append(...(await get(`/funnel/clicks?v=${encodeURIComponent(p.id)}`)).items.map((c) => h('li', {}, h('strong', {}, c.label), h('span', { class: 'muted' }, ` · ${c.page} · ${fmtDateTime(c.at)}`)))); } catch (e) { toast(e.message, 'err'); return; } finally { btn.disabled = false; }
+      }
+      list.hidden = !list.hidden; btn.textContent = label();
+    } }, label());
+    return [btn, list];
+  };
   const person = (p) => {
     const paid = p.far === 5; const n = wa(p.phone);
     return h('div', { class: 'row', style: 'align-items:flex-start;flex-wrap:wrap;gap:8px' },
@@ -35,7 +48,8 @@ export async function renderFunnel({ query, navigate }) {
         p.trial ? h('span', { style: 'white-space:normal' }, p.trial) : null,
         p.mailedAt ? h('span', { style: 'white-space:normal' }, `Lembrete enviado em ${fmtDateTime(p.mailedAt)}`) : null),
       h('div', { style: 'text-align:right' }, h('span', { class: `pill ${paid ? 'active' : p.far >= 3 ? 'expiring' : ''}` }, p.step), p.plan ? h('div', { class: 'muted', style: 'margin-top:4px' }, `${p.plan}${paid && p.cents ? ` · ${fmtMoney(p.cents)}` : ''}`) : null,
-        n && !paid ? h('a', { class: 'btn btn-sm', style: 'margin-top:6px', href: `https://wa.me/${n}`, target: '_blank', rel: 'noopener' }, 'WhatsApp') : null));
+        n && !paid ? h('a', { class: 'btn btn-sm', style: 'margin-top:6px', href: `https://wa.me/${n}`, target: '_blank', rel: 'noopener' }, 'WhatsApp') : null),
+      p.clicks ? h('div', { style: 'width:100%' }, clickList(p)) : null);
   };
 
   // 30 por vez, para a tela não ficar enorme no celular.
@@ -43,6 +57,12 @@ export async function renderFunnel({ query, navigate }) {
   const more = h('button', { class: 'btn btn-block', type: 'button', onclick: () => next() }, 'Ver mais');
   const next = () => { rows.append(...d.people.slice(shown, shown + 30).map(person)); shown += 30; more.hidden = shown >= d.people.length; };
   next();
+
+  // Botões mais clicados: 10 primeiro, o resto ao tocar.
+  const btnRow = (b) => h('div', { class: 'row' }, h('div', { class: 'who' }, h('strong', { style: 'white-space:normal;overflow-wrap:anywhere' }, b.label), h('span', {}, b.page)),
+    h('div', { style: 'text-align:right;flex:none' }, h('strong', { class: 'num' }, people(b.people)), h('div', { class: 'muted num' }, `${fmtInt(b.clicks)} clique${b.clicks === 1 ? '' : 's'}`)));
+  const btns = h('div', { class: 'rows' }, d.buttons.slice(0, 10).map(btnRow));
+  const allBtns = d.buttons.length > 10 ? h('div', { style: 'padding:12px 14px' }, h('button', { class: 'btn btn-block', type: 'button', onclick: (e) => { btns.append(...d.buttons.slice(10).map(btnRow)); e.currentTarget.parentElement.remove(); } }, 'Ver todos os botões')) : null;
 
   const base = d.steps[0].count;
   return h('div', { class: 'form-grid' },
@@ -57,6 +77,7 @@ export async function renderFunnel({ query, navigate }) {
       h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h2', {}, 'De onde vieram')),
         h('div', { class: 'rows' }, d.sources.map((s) => h('div', { class: 'row' }, h('div', { class: 'who' }, h('strong', {}, s.source), h('span', { style: 'white-space:normal' }, `${people(s.entrou)} · ${fmtInt(s.teste)} teste${s.teste === 1 ? '' : 's'} · ${fmtInt(s.gerou)} gerou pagamento`.replace(/(\d+) gerou/, (m, n) => (n === '1' ? m : `${n} geraram`)))),
           h('div', { style: 'text-align:right' }, h('strong', { class: 'num' }, `${fmtInt(s.pagou)} pagou`.replace(/(\d+) pagou/, (m, n) => (n === '1' ? m : `${n} pagaram`))), s.cents ? h('div', { class: 'muted num' }, fmtMoney(s.cents)) : null))))),
+      h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h2', {}, 'Botões mais clicados')), d.buttons.length ? [btns, allBtns] : h('p', { class: 'muted', style: 'padding:0 14px 14px' }, 'Nenhum clique ainda.')),
       h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h2', {}, `Pessoas (${fmtInt(d.total)})`)),
         h('div', { style: 'padding:0 14px 12px' }, seg('Filtro', FILTERS, step, (v) => go(days, v))),
         d.people.length ? [rows, h('div', { style: 'padding:12px 14px' }, more)] : h('p', { class: 'muted', style: 'padding:0 14px 14px' }, 'Ninguém nesta etapa.'),
