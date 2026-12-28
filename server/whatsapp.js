@@ -81,6 +81,13 @@ export async function checkConnection() {
     patch(out); return { ok: true };
   } catch (e) { patch({ problem: e.message }); fail(400, e.message); }
 }
+/** Número próprio: depois de confirmado na Meta, precisa ser ativado na API com um PIN escolhido pelo dono (não fica salvo aqui). */
+export async function registerNumber(pin) {
+  const c = cfg(); if (!ready(c)) fail(400, 'Preencha a chave e o ID do número primeiro.');
+  if (!/^\d{6}$/.test(String(pin || ''))) fail(400, 'O PIN precisa ter 6 números.');
+  try { await call('POST', `${c.phoneId}/register`, { messaging_product: 'whatsapp', pin: String(pin) }); } catch (e) { fail(400, e.message); }
+  return checkConnection();
+}
 export async function createTemplates() {
   const c = cfg(); if (!c.wabaId || !c.token) fail(400, 'Preencha o ID da conta do WhatsApp e a chave primeiro.');
   await checkConnection(); const done = cfg().approved || {}; const errs = [];
