@@ -17,7 +17,7 @@ import { financeStats, dayStartIso, dayEndIso } from './finance.js';
 import { seal, open } from './crypto-box.js';
 import { testConnection as mpTestConnection } from './mercadopago.js';
 import { testConnection as asaasTestConnection } from './asaas.js';
-import { trialRef, fulfillOrder, orderByRef } from './checkout.js';
+import { fulfillOrder, orderByRef } from './checkout.js';
 import { approvedPayment, problemCount } from './reconcile.js';
 import { runJob, jobByKey } from './extend.js';
 import { conversionReport, attributor } from './conversions.js';
@@ -26,10 +26,10 @@ import { getCover, setCover, resetCover, saveImage } from './site-cover.js';
 import { emailsOfLine, emailHistory } from './email-history.js';
 import { syncDeliveries, trackStatus, saveReadKey } from './email-tracking.js';
 import { resolveClientIp, trialKey } from './client-ip.js';
-import { promoInfo, createPromo } from './promos.js';
+import { promoInfo, createPromo, promoPeople, promoHistory, mailPromo, waSent, GROUPS as PROMO_GROUPS } from './promos.js';
 import { makeBackup, backupStatus } from './backup.js';
 import { funnelReport, clicksOf, resetFunnel } from './funnel.js';
-import { repeatWaText, repeatWaConfig, autoConfig, emailLinks, emailMap, sampleEmail, sendSample, inviteConfig, cartConfig, catchupList, sendCatchup, sendTestEmail, welcomeConfig, trialWelcomeConfig, TRIAL_WELCOME_DEFAULT_MSG, TRIAL_WELCOME_DEFAULT_SUBJECT, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
+import { repeatWaText, repeatWaConfig, autoConfig, emailLinks, emailMap, sampleEmail, sendSample, inviteConfig, cartConfig, emailConfig, periodName, catchupList, sendCatchup, sendTestEmail, welcomeConfig, trialWelcomeConfig, TRIAL_WELCOME_DEFAULT_MSG, TRIAL_WELCOME_DEFAULT_SUBJECT, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
 import { refConfig, balance as refBalance, verifyCommission, verifyClientCommissions, verifyOwnerCommissions, adminSetCommission, adminAdjustByCode, markPayoutPaid, rejectPayout } from './referrals.js';
 
 // ---------- Visões ----------
@@ -344,17 +344,19 @@ export const adminRoutes = {
   // Funil de vendas: até onde cada pessoa foi.
   'GET /funnel': (ctx) => funnelReport([1, 7, 30, 90].includes(Number(ctx.query.days)) ? Number(ctx.query.days) : 30, String(ctx.query.step || '')),
   'GET /funnel/clicks': (ctx) => ({ items: clicksOf(ctx.query.v) }),
-  // Promoção pelo WhatsApp: link pessoal com o preço escolhido.
-  'GET /promo': (ctx) => {
-    const { line, person, ...info } = promoInfo(ctx.query);
-    const ref = !line ? person.ref_code : line.isTrial ? trialRef({ username: line.username, email: info.email, phone: info.phone }) : '';
-    return { ...info, refCommission: ref ? Number(appSettings().referral_commission_cents) || 0 : 0, plans: all('SELECT id, name, price_cents FROM sale_plans WHERE active=1 AND is_test=0 AND price_cents>0 ORDER BY sort, id').map((p) => ({ id: p.id, name: p.name, cents: p.price_cents })) };
-  },
+  // Promoção com preço escolhido: uma pessoa, um grupo ou alguém fora da lista.
+  'GET /promo': (ctx) => ({ ...(ctx.query.who ? promoInfo(ctx.query) : {}), groups: PROMO_GROUPS, history: ctx.query.who ? undefined : promoHistory(), mailOn: emailConfig().enabled,
+    plans: all('SELECT id, name, days, price_cents FROM sale_plans WHERE active=1 AND is_test=0 AND price_cents>0 ORDER BY sort, id').map((p) => ({ id: p.id, name: p.name, period: periodName(p.days), cents: p.price_cents })) }),
+  'GET /promo/people': (ctx) => ({ items: promoPeople(String(ctx.query.group || '')) }),
+  // Cria os links (até 50 por vez). Enviar é outro passo: e-mail abaixo, WhatsApp no aparelho do dono.
   'POST /promo': (ctx) => {
-    const r = createPromo(ctx.body || {}, new URL(emailLinks().portal).origin);
-    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'promo.link', ok: true, detail: `R$ ${(Number(ctx.body.cents) / 100).toFixed(2)}`, ip: ctx.ip });
-    return r;
+    const b = ctx.body || {}; const origin = new URL(emailLinks().portal).origin; const list = Array.isArray(b.people) ? b.people.slice(0, 50) : null;
+    const items = list ? list.map((who) => { try { return { who, ...createPromo({ ...b, who }, origin) }; } catch (e) { if (list.length === 1 || /preço|plano/i.test(e.message)) throw e; return { who, error: e.message }; } }) : [createPromo(b, origin)];
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'promo.link', ok: true, detail: `R$ ${(Number(b.cents) / 100).toFixed(2)} · ${items.length} pessoa(s)`, ip: ctx.ip });
+    return { items };
   },
+  'POST /promo/email': (ctx) => mailPromo(ctx.body?.token, new URL(emailLinks().portal).origin),
+  'POST /promo/whatsapp': (ctx) => { waSent(ctx.body?.token); return { ok: true }; },
   // Zera o contador de visitas do site (ex.: limpar visitas de teste).
   'POST /visits/reset': (ctx) => {
     const n = run('DELETE FROM visits').changes; resetFunnel();

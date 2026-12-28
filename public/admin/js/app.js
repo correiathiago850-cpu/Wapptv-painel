@@ -5,6 +5,7 @@ import { renderLogin, renderSetup } from './views/login.js';
 import { renderDashboard } from './views/dashboard.js';
 import { renderVisits } from './views/visits.js';
 import { renderFunnel } from './views/funnel.js';
+import { renderPromos } from './views/promo.js';
 import { renderCustomers } from './views/customers.js';
 import { renderCustomer } from './views/customer.js';
 import { renderNewCustomer } from './views/new-customer.js';
@@ -76,6 +77,7 @@ const NAV = [
   { href: '#/mensagens-automaticas', label: '3. Vencimento e retorno', icon: 'bell', match: /^\/mensagens-automaticas/ },
   { href: '#/emails-config', label: 'Configuração de envio', icon: 'settings', match: /^\/emails-config/ },
   { section: 'Mensagens manuais' },
+  { href: '#/enviar-promocao', label: 'Enviar promoção', icon: 'tag', match: /^\/enviar-promocao/ },
   { href: '#/promocoes', label: 'Enviar para um grupo', icon: 'megaphone', match: /^\/promocoes/ },
   { section: 'Sistema' },
   { href: '#/revendedores', label: 'Revendedores', icon: 'users', match: /^\/revendedores/ },
@@ -88,6 +90,7 @@ const ROUTES = [
   [/^\/$/, renderDashboard],
   [/^\/visitas$/, renderVisits],
   [/^\/funil$/, renderFunnel],
+  [/^\/enviar-promocao$/, renderPromos],
   [/^\/clientes\/novo$/, renderNewCustomer],
   [/^\/clientes\/(\d+)$/, renderCustomer],
   [/^\/clientes$/, renderCustomers],

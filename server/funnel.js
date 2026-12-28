@@ -126,7 +126,7 @@ export function abandoned(now = Date.now()) {
   // Não incomoda: quem pagou, quem espera o boleto ou a análise do cartão, e quem já é cliente em dia.
   const skipMail = new Set(); const skipPhone = new Set();
   for (const o of orders) if (paid(o) || o.mp_preference_id || ['in_process', 'authorized', 'approved'].includes(o.mp_status)) { skipMail.add(emailKey(o.payer_email)); if (phoneKey(o.payer_whatsapp)) skipPhone.add(phoneKey(o.payer_whatsapp)); }
-  const active = new Map(cachedLines().filter((l) => !l.trash && !l.isTrial && daysLeft(l.expDate) >= 0).map((l) => [l.username, l.id])); const ids = new Set(active.values());
+  const active = new Map(cachedLines().filter((l) => !l.trash && !l.isTrial && daysLeft(l) >= 0).map((l) => [l.username, l.id])); const ids = new Set(active.values());
   for (const p of all('SELECT line_id, email, phone FROM profiles')) if (ids.has(p.line_id)) { skipMail.add(emailKey(p.email)); if (phoneKey(p.phone)) skipPhone.add(phoneKey(p.phone)); }
   for (const p of all('SELECT username, email, phone FROM checkout_profiles')) if (active.has(p.username)) { skipMail.add(emailKey(p.email)); if (phoneKey(p.phone)) skipPhone.add(phoneKey(p.phone)); }
   const month = new Date(now - 30 * DAY).toISOString();
@@ -135,15 +135,25 @@ export function abandoned(now = Date.now()) {
     && !one('SELECT 1 AS x FROM cart_mails WHERE email_key=? AND at>?', x.key, month));
 }
 try { db.exec("ALTER TABLE cart_mails ADD COLUMN via TEXT NOT NULL DEFAULT 'email'"); } catch { /* já existe */ }
-export function newCart(x, via = 'email') {
+for (const c of ['until TEXT', 'claimed INTEGER NOT NULL DEFAULT 0']) try { db.exec(`ALTER TABLE cart_mails ADD COLUMN ${c}`); } catch { /* já existe */ }
+export function newCart(x, via = 'email', until = null) {
   const token = randomBytes(18).toString('hex');
-  const r = run('INSERT INTO cart_mails(token, email, email_key, name, phone, plan_id, plan_name, ref_code, coupon, at, via) VALUES(?,?,?,?,?,?,?,?,?,?,?)', token, x.email, x.key, x.name || null, x.phone || null, x.plan_id, x.plan_name || null, x.ref_code || null, x.coupon || null, nowIso(), via);
+  const r = run('INSERT INTO cart_mails(token, email, email_key, name, phone, plan_id, plan_name, ref_code, coupon, at, via, until) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', token, x.email, x.key, x.name || null, x.phone || null, x.plan_id, x.plan_name || null, x.ref_code || null, x.coupon || null, nowIso(), via, until);
   return { id: Number(r.lastInsertRowid), token };
 }
 export const dropCart = (id) => run('DELETE FROM cart_mails WHERE id=?', id);
+/** Promoção para quem não tinha e-mail salvo: vale para o e-mail digitado na hora (um só; trocar o e-mail leva a promoção junto). */
+export function claimCart(token, email) {
+  const c = /^[a-f0-9]{36}$/.test(String(token || '')) ? one("SELECT * FROM cart_mails WHERE token=? AND via='promo'", token) : null; const k = emailKey(email);
+  if (!c || c.email_key === k || !k || !MAIL.test(String(email).trim()) || !c.until || Date.parse(c.until) < Date.now() || (c.email && !c.claimed)) return;
+  if (c.email_key && one('SELECT 1 AS x FROM coupon_uses WHERE code=? AND email_key=?', c.coupon, c.email_key)) return; // já foi usada
+  if (c.email_key) run('DELETE FROM coupon_grants WHERE code=? AND email_key=?', c.coupon, c.email_key);
+  run('INSERT INTO coupon_grants(code, email_key, granted_at, expires_at) VALUES(?,?,?,?) ON CONFLICT(code, email_key) DO UPDATE SET granted_at=excluded.granted_at, expires_at=excluded.expires_at', c.coupon, k, nowIso(), c.until);
+  run('UPDATE cart_mails SET email=?, email_key=?, claimed=1 WHERE id=?', String(email).trim(), k, c.id);
+}
 /** Link do e-mail: devolve os dados que a própria pessoa tinha digitado (vale 7 dias). */
 export function cartOf(token) {
   const c = /^[a-f0-9]{36}$/.test(String(token || '')) ? one('SELECT * FROM cart_mails WHERE token=? AND at>?', token, new Date(Date.now() - 7 * DAY).toISOString()) : null;
-  return c ? { ok: true, name: c.name || '', email: c.email, phone: c.phone || '' } : { ok: false };
+  return c ? { ok: true, name: c.name || '', email: c.claimed ? '' : c.email, phone: c.phone || '' } : { ok: false };
 }
 export const resetFunnel = () => { run('DELETE FROM funnel_clicks'); run('DELETE FROM funnel_steps'); run('DELETE FROM funnel_people'); };

@@ -50,7 +50,7 @@ export async function renderFunnel({ query, navigate }) {
         p.mailedAt ? h('span', { style: 'white-space:normal' }, `Lembrete enviado em ${fmtDateTime(p.mailedAt)}`) : null),
       h('div', { style: 'text-align:right' }, h('span', { class: `pill ${paid ? 'active' : p.far >= 3 ? 'expiring' : ''}` }, p.step), p.plan ? h('div', { class: 'muted', style: 'margin-top:4px' }, `${p.plan}${paid && p.cents ? ` · ${fmtMoney(p.cents)}` : ''}`) : null,
         n && !paid ? h('a', { class: 'btn btn-sm', style: 'margin-top:6px', href: `https://wa.me/${n}`, target: '_blank', rel: 'noopener' }, 'WhatsApp') : null,
-        p.email && !paid ? h('div', {}, h('button', { class: 'btn btn-sm', type: 'button', style: 'margin-top:6px', onclick: () => openPromo({ visitor: p.id }) }, 'Enviar promoção')) : null),
+        (p.email || n) && !paid ? h('div', {}, h('button', { class: 'btn btn-sm', type: 'button', style: 'margin-top:6px', onclick: () => openPromo(`v${p.id}`) }, 'Enviar promoção')) : null),
       p.clicks ? h('div', { style: 'width:100%' }, clickList(p)) : null);
   };
 

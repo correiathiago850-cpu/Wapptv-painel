@@ -8,7 +8,7 @@ import { loginUrl } from './login-link.js';
 import { abandoned, newCart, dropCart } from './funnel.js';
 import { log, nowIso, daysLeft, DAY } from './util.js';
 import { cachedLines, cachedLine } from './lines.js';
-import { couponByCode, applyCoupon, inScope, grantCoupon, emailKey, paidOrders, usedOnce } from './coupons.js';
+import { couponByCode, applyCoupon, inScope, alreadyCustomer, phoneKey, grantCoupon, emailKey, paidOrders, usedOnce } from './coupons.js';
 import { createOffer, dropOffer, promoOption, payMethod, autoRenewOk, savedCard, refusedCard, contact, endOfDayIn } from './offers.js';
 
 const RESEND_API = 'https://api.resend.com/emails';
@@ -979,19 +979,37 @@ export function cartConfig() {
 }
 // Ajuste único: cria o cupom "1 mês por R$ 19,90". Pessoal, vale 3 dias, uma vez na vida.
 export function setupCartOffer() {
+  // A 1ª versão criou como "desconto em reais", que somava com a indicação: vira preço final.
+  if (one("SELECT 1 AS x FROM coupons WHERE code=? AND type='amount'", CART_CODE) && !getSetting('campaign_cart_1990', {})?.price) run("UPDATE coupons SET type='price', value=1990 WHERE code=?", CART_CODE);
   if (getSetting('campaign_cart_1990', null)) return;
   const p = one('SELECT price_cents FROM sale_plans WHERE active=1 AND is_test=0 AND days BETWEEN 28 AND 31 ORDER BY sort, id LIMIT 1');
   if (!p || p.price_cents <= 1990) return;
-  if (!couponByCode(CART_CODE)) run('INSERT INTO coupons(code, type, value, active, max_uses, used_count, expires_at, scope, valid_days, first_only, bonus_days, renew_only, once, created_at) VALUES(?,?,?,1,0,0,NULL,?,3,0,0,0,1,?)', CART_CODE, 'amount', p.price_cents - 1990, 'days:30', nowIso());
-  setSetting('campaign_cart_1990', { at: nowIso() });
+  if (!couponByCode(CART_CODE)) run('INSERT INTO coupons(code, type, value, active, max_uses, used_count, expires_at, scope, valid_days, first_only, bonus_days, renew_only, once, created_at) VALUES(?,?,?,1,0,0,NULL,?,3,0,0,0,1,?)', CART_CODE, 'price', 1990, 'days:30', nowIso());
+  setSetting('campaign_cart_1990', { at: nowIso(), price: true });
 }
 /** Promoção deste e-mail para o plano que a pessoa escolheu, ou null. */
 function cartPromo(x) {
   const c = stageCoupon({ coupon: cartConfig().coupon }); const plan = one('SELECT * FROM sale_plans WHERE id=? AND active=1', x.plan_id || 0);
   if (!c || c.renew_only || !plan || x.coupon) return null; // já tinha um cupom: continua com o dela
+  if (x.ref_code) return null; // veio por indicação: já tem o desconto dela, não soma
   if (!inScope(c.scope, plan) || (c.once && usedOnce({ email: x.email, phone: x.phone }))) return null;
   const { cents } = applyCoupon(c, plan);
   return cents < plan.price_cents ? { c, plan, cents } : null;
+}
+const priceBox = (plan, cents, until) => `<div style="background:#0c2a1b;border:2px solid #22c55e;border-radius:14px;padding:18px 12px;text-align:center;margin:4px 0 18px">
+    <div style="font-size:15px;color:#cdd8ea">Plano ${esc(plan.name)}</div>
+    <div style="margin:4px 0"><span style="font-size:18px;color:#8294ad;text-decoration:line-through">${brl(plan.price_cents)}</span> <span style="font-size:34px;font-weight:800;color:#4ade80">${brl(cents)}</span></div>
+    ${until ? `<div style="font-size:14px;color:#cdd8ea">Só até ${fmtDay(until)}</div>` : ''}</div>`;
+export const periodName = (d) => { const m = Math.round(d / 30.4); return m === 1 ? '1 mês' : m === 12 ? '1 ano' : `${m} meses`; };
+/** Promoção enviada pelo dono (uma pessoa ou um grupo). */
+export async function sendPromoEmail({ name, email, phrase, plan, cents, until, url, lineId, token }) {
+  const first = String(name || '').trim().split(/\s+/)[0] || ''; const offer = `${periodName(plan.days)} por ${brl(cents)}`;
+  const subject = first ? `${first}, ${offer} 📺` : `${offer[0].toUpperCase()}${offer.slice(1)} na Wapp TV 📺`;
+  const html = renderTemplate({ title: subject, message: phrase || 'Temos um preço especial para você na Wapp TV.', creds: null, extra: priceBox(plan, cents, until), ctaLabel: `Quero por ${brl(cents)}`, ctaUrl: url,
+    footerNote: 'Preço deste pagamento. As próximas renovações têm o valor normal do plano.' });
+  const r = await sendEmail(email, subject, html, emailConfig().senderRenewal, { promo: true });
+  if (r.ok) markSent(lineId || 0, 'promo', `promo:${token}`, r.id);
+  return r;
 }
 function cartHtml(x, cart, promo, until) {
   const cfg = cartConfig(); const first = String(x.name || '').trim().split(/\s+/)[0] || ''; const preco = promo ? brl(promo.cents) : '';
@@ -1001,13 +1019,15 @@ function cartHtml(x, cart, promo, until) {
   if (promo || x.coupon) url.searchParams.set('cupom', promo ? promo.c.code : x.coupon);
   if (x.ref_code) url.searchParams.set('ref', x.ref_code);
   const subject = fill(cfg.subject || (promo ? CART_SUBJECT_PROMO : CART_SUBJECT));
-  const box = promo ? `<div style="background:#0c2a1b;border:2px solid #22c55e;border-radius:14px;padding:18px 12px;text-align:center;margin:4px 0 18px">
-    <div style="font-size:15px;color:#cdd8ea">Plano ${esc(promo.plan.name)}</div>
-    <div style="margin:4px 0"><span style="font-size:18px;color:#8294ad;text-decoration:line-through">${brl(promo.plan.price_cents)}</span> <span style="font-size:34px;font-weight:800;color:#4ade80">${preco}</span></div>
-    ${until ? `<div style="font-size:14px;color:#cdd8ea">Só até ${fmtDay(until)}, com este e-mail</div>` : ''}</div>` : '';
-  return { subject, html: renderTemplate({ title: subject, message: fill(cfg.message), creds: null, extra: box, ctaLabel: promo ? `Quero por ${preco}` : 'Terminar agora', ctaUrl: url.href,
+  const box = promo ? priceBox(promo.plan, promo.cents, until) : '';
+  // Veio por indicação: e-mail comum, só com o desconto que ela já tem (as promoções não se somam).
+  const pct = !promo && x.ref_code && !alreadyCustomer({ email: x.email, phone: x.phone }) ? Number(appSettings().referral_discount_percent) || 0 : 0;
+  const msg = fill(cfg.message) + (pct ? `\nSeu desconto de ${pct}% por indicação continua valendo.` : '');
+  return { subject, html: renderTemplate({ title: subject, message: msg, creds: null, extra: box, ctaLabel: promo ? `Quero por ${preco}` : 'Terminar agora', ctaUrl: url.href,
     footerNote: promo ? 'Preço deste pagamento. As próximas renovações têm o valor normal do plano.' : '' }) };
 }
+// Fez o teste por indicação e não digitou o código: o desconto continua sendo o da indicação.
+const trialRefOf = (x) => all("SELECT ref_code, email_key, phone_key FROM free_trials WHERE ref_code IS NOT NULL AND ref_code!='' ORDER BY id DESC").find((t) => t.email_key === x.key || (phoneKey(x.phone) && t.phone_key === phoneKey(x.phone)))?.ref_code || '';
 let cartRunning = false;
 export async function runCartEmails() {
   const emCfg = emailConfig();
@@ -1017,7 +1037,7 @@ export async function runCartEmails() {
     for (const x of abandoned()) {
       // Acabou de receber um e-mail do teste: espera a próxima passada para não chegarem juntos.
       if (all('SELECT id FROM free_trials WHERE email_key=?', x.key).some((t) => sentWithin(`ft${t.id}`, 2))) continue;
-      const promo = cartPromo(x); const cart = newCart({ ...x, coupon: promo?.c.code || x.coupon });
+      x.ref_code ||= trialRefOf(x); const promo = cartPromo(x); const cart = newCart({ ...x, coupon: promo?.c.code || x.coupon });
       const { subject, html } = cartHtml(x, cart, promo, promo?.c.valid_days > 0 ? grantCoupon(promo.c, x.email) : null);
       const r = await sendEmail(x.email, subject, html, emCfg.senderRenewal, { promo: true });
       if (r.ok) { markSent(0, 'cart_1h', `cart${cart.id}`, r.id); sent++; } else dropCart(cart.id);

@@ -26,7 +26,7 @@ import { activateCardSubscription, cancelCardSubscription, subByLine, handleSubs
 import { activatePixAuto, cancelPixAuto, pixAutoByLine, applyPixAutoPayment } from './subscriptions-pix.js';
 import { asaasConfig, getPayment as asaasGetPayment } from './asaas.js';
 import { contactAll } from './promos.js';
-import { track, trackClick, cartOf } from './funnel.js';
+import { track, trackClick, cartOf, claimCart } from './funnel.js';
 import { createPixForOrder, fetchOrderPayment, pixGateway, pixReady } from './pix.js';
 
 // Confirmação do pagamento em SEGUNDO PLANO: a tela do checkout consulta o pedido
@@ -378,6 +378,7 @@ export const portalRoutes = {
   // o uso é contado quando o pagamento for confirmado (fase do Mercado Pago).
   'GET /validate-coupon': (ctx) => {
     const price = Math.max(0, Number(ctx.query.priceCents) || 0);
+    if (ctx.query.volta && ctx.query.email) claimCart(ctx.query.volta, ctx.query.email);
     const plan = ctx.query.planId ? one('SELECT * FROM sale_plans WHERE id=? AND active=1', Number(ctx.query.planId)) : null;
     const r = checkCoupon(ctx.query.code, { plan, email: ctx.query.email, priceCents: price, device: ensureDevice(ctx), lineId: ctx.session ? cachedLine(ctx.session.subject)?.id : null });
     if (!r.ok) return { valid: false, message: r.message };

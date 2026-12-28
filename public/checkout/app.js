@@ -183,7 +183,7 @@ async function prefill(name, email, phone) {
     if (c.ok) {
       if (!name.value) name.value = c.name;
       if (!phone.value && c.phone) { phone.value = c.phone.replace(/^\+?55(?=\d{10,11}$)/, ''); phone.dispatchEvent(new Event('input')); }
-      if (!email.value) { email.value = c.email; email.dispatchEvent(new Event('change')); }
+      if (!email.value && c.email) { email.value = c.email; email.dispatchEvent(new Event('change')); }
     }
   }
   const w = await (me.logged ? me : whoAmI()); // sempre depois de a tela estar montada
@@ -566,7 +566,7 @@ function renderCheckout(plan) {
     if (!code) return;
     couponMsg.className = 'coupon-msg'; couponMsg.textContent = 'Validando…';
     try {
-      const r = await fetch(`/api/portal/validate-coupon?code=${encodeURIComponent(code)}&priceCents=${plan.priceCents}&planId=${plan.id}&email=${encodeURIComponent(email.value.trim())}`).then((x) => x.json());
+      const r = await fetch(`/api/portal/validate-coupon?code=${encodeURIComponent(code)}&priceCents=${plan.priceCents}&planId=${plan.id}&email=${encodeURIComponent(email.value.trim())}&volta=${encodeURIComponent(new URLSearchParams(location.search).get('volta') || '')}`).then((x) => x.json());
       if (r.valid) {
         couponCents = r.finalCents; closed = Boolean(r.closed); // preço fechado: a indicação não desconta de novo
         couponMsg.className = 'coupon-msg ok'; couponMsg.textContent = `✓ ${r.label} aplicado`;
@@ -579,7 +579,7 @@ function renderCheckout(plan) {
   };
   // Cupom vindo do link do e-mail (?cupom=): já preenche e aplica ao digitar o e-mail.
   const couponParam = (new URLSearchParams(location.search).get('cupom') || '').toUpperCase().slice(0, 40);
-  if (couponParam) { couponInput.value = couponParam; couponMsg.textContent = 'Digite acima o e-mail em que você recebeu o cupom.'; }
+  if (couponParam) { couponInput.value = couponParam; couponMsg.textContent = new URLSearchParams(location.search).get('volta') ? 'Preencha seu e-mail acima para aplicar o preço da promoção.' : 'Digite acima o e-mail em que você recebeu o cupom.'; }
   email.addEventListener('change', () => { if (couponInput.value.trim()) applyCoupon(); });
   const couponPanel = el('div', { class: 'panel' },
     el('h4', {}, 'Cupom de desconto'),
