@@ -172,7 +172,7 @@ function apkPanel(on) {
     toast(`Download pelo site ${v ? 'ativado' : 'desativado'}.`);
   });
   return h('div', { class: 'panel panel-pad' }, h('h3', {}, 'Baixar o app pelo site (Android)'),
-    switchRow('Botão "Baixar para Android"', 'No checkout. Abre a página do aplicativo. Desligue quando o app sair na Play Store.', sw),
+    switchRow('Botão "Baixar para Android"', 'Aparece depois da compra ou do teste, no site (Como baixar → Celular) e no portal (Apps & TV). Desligue quando o app sair na Play Store.', sw),
     h('div', { class: 'btn-row', style: 'margin-top:12px' }, h('a', { class: 'btn', href: '/baixar/', target: '_blank', rel: 'noopener' }, 'Ver a página')));
 }
 

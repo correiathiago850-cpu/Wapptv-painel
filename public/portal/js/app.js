@@ -440,8 +440,14 @@ async function pageApps() {
     }))
     : h('p', { class: 'muted' }, 'Em breve: recomendações de aplicativos.');
 
+  // Aplicativo da Wapp TV para o celular Android (some quando o download é desligado no painel).
+  const phone = state.me?.settings?.apkDownload ? h('section', { class: 'panel panel-pad form-grid' },
+    h('h2', {}, 'Instale no celular'),
+    h('p', { class: 'muted' }, 'Aplicativo Wapp TV para Android. Entre com seu usuário e senha.'),
+    h('div', { class: 'btn-row' }, h('a', { class: 'btn btn-primary', href: '/baixar/' }, 'Baixar para Android'))) : null;
   return h('div', { class: 'form-grid' },
     h('h1', {}, 'Aplicativos e TVs'),
+    phone,
     h('section', { class: 'panel panel-pad form-grid' },
       h('h2', {}, 'Ative nos seus aparelhos'),
       h('p', { class: 'muted' }, 'Escolha o aplicativo da sua TV e solicite a ativação. Toque na seta (›) de cada app para ver em quais TVs ele funciona.'),

@@ -398,9 +398,7 @@ function renderPlans(plans) {
   }
 
   const invited = el('div', { class: 'panel', style: 'display:none;margin-bottom:14px;border-color:#22c55e' });
-  const getApp = el('a', { class: 'btn btn-block', href: '/baixar/', style: 'display:none;text-align:center;margin-bottom:16px;border:1px solid var(--line);background:var(--card-hi);color:var(--ink)' }, 'Baixar o aplicativo para Android');
-  getPublic().then((pub) => { if (pub.apkDownload) getApp.style.display = 'block'; });
-  view.replaceChildren(invited, getApp, grid);
+  view.replaceChildren(invited, grid);
   // Veio por indicação: avisa já na lista de planos.
   const sample = paid.find((p) => p.days >= 30);
   if (getRef() && sample) checkRef(getRef(), sample).then((r) => {
