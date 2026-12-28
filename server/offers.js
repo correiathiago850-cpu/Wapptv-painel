@@ -29,6 +29,7 @@ export function promoOption(code) {
   const c = usable(code); const plan = c && planFor(c);
   if (!plan) return null;
   const a = applyCoupon(c, plan); const benefit = benefitText(c, plan);
+  if (c.type === 'price') return { coupon: c.code, planId: plan.id, planName: plan.name, days: plan.days, bonusDays: 0, cents: a.cents, oldCents: plan.price_cents, title: months(plan.days), benefit };
   const extra = a.bonusDays ? ` + ${benefit}` : '';
   return {
     coupon: c.code, planId: plan.id, planName: plan.name, days: plan.days, bonusDays: a.bonusDays,

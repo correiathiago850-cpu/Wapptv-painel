@@ -153,7 +153,7 @@ function choose(d) {
     go.textContent = same() ? `Continuar com o cartão ${saved.masked || 'salvo'}` : method === 'card' ? `Pagar ${brl(sel.cents)} no cartão` : `Pagar ${brl(sel.cents)} com Pix`;
     const pay = (k, t) => el('button', { type: 'button', class: `pay${method === k ? ' on' : ''}`, onclick: () => { method = k; view(); } }, t);
     card.replaceChildren(...[
-      el('h1', {}, AUTO ? 'Ative a renovação automática' : 'Renove sua Wapp TV'),
+      el('h1', {}, AUTO ? 'Ative a renovação automática' : d.isTrial ? 'Assine sua Wapp TV' : 'Renove sua Wapp TV'),
       el('p', { class: 'sub' }, `Acesso: ${d.username}${d.expDate ? ` · ${d.expired ? 'venceu' : 'vence'} em ${day(d.expDate)}` : ''}`),
       AUTO ? el('p', { class: 'keepcard' }, `💳 Você paga agora e o cartão fica salvo: a cada ${span(sel.days).replace(/^1 /, '')}, ele renova sozinho.${!d.expired && d.expDate ? ' Os dias que você ainda tem são somados.' : ''} Dá para desligar no portal quando quiser.`) : null,
       d.refused && !d.promos.length ? el('p', { class: 'warn' }, `O banco recusou seu cartão${d.refused.masked ? ` ${d.refused.masked}` : ''}. Já liberou no app do banco? Tente de novo com o mesmo cartão. Se preferir, use outro cartão ou o Pix.`) : null,

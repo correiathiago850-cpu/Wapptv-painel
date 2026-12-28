@@ -1,6 +1,7 @@
 // Funil de vendas: quantas pessoas chegaram em cada etapa, de onde vieram e onde pararam.
 import { h, fmtInt, fmtMoney, fmtDate, fmtDateTime, empty, toast } from '../ui.js';
 import { get } from '../api.js';
+import { openPromo } from './promo.js';
 
 const PERIODS = [[1, '24 horas'], [7, '7 dias'], [30, '30 dias'], [90, '90 dias']];
 const FILTERS = [['', 'Todas'], ['parou', 'Pararam no pagamento'], ['teste', 'Fizeram o teste'], ['pagou', 'Pagaram']];
@@ -48,7 +49,8 @@ export async function renderFunnel({ query, navigate }) {
         p.trial ? h('span', { style: 'white-space:normal' }, p.trial) : null,
         p.mailedAt ? h('span', { style: 'white-space:normal' }, `Lembrete enviado em ${fmtDateTime(p.mailedAt)}`) : null),
       h('div', { style: 'text-align:right' }, h('span', { class: `pill ${paid ? 'active' : p.far >= 3 ? 'expiring' : ''}` }, p.step), p.plan ? h('div', { class: 'muted', style: 'margin-top:4px' }, `${p.plan}${paid && p.cents ? ` · ${fmtMoney(p.cents)}` : ''}`) : null,
-        n && !paid ? h('a', { class: 'btn btn-sm', style: 'margin-top:6px', href: `https://wa.me/${n}`, target: '_blank', rel: 'noopener' }, 'WhatsApp') : null),
+        n && !paid ? h('a', { class: 'btn btn-sm', style: 'margin-top:6px', href: `https://wa.me/${n}`, target: '_blank', rel: 'noopener' }, 'WhatsApp') : null,
+        p.email && !paid ? h('div', {}, h('button', { class: 'btn btn-sm', type: 'button', style: 'margin-top:6px', onclick: () => openPromo({ visitor: p.id }) }, 'Enviar promoção')) : null),
       p.clicks ? h('div', { style: 'width:100%' }, clickList(p)) : null);
   };
 

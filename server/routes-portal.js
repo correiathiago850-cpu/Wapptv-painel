@@ -25,6 +25,7 @@ import { refOwner, refConfig, balance, clientHistory, clientPayouts, getPixKeyMa
 import { activateCardSubscription, cancelCardSubscription, subByLine, handleSubscriptionWebhook, canKeepCard, switchPlanSameCard } from './subscriptions.js';
 import { activatePixAuto, cancelPixAuto, pixAutoByLine, applyPixAutoPayment } from './subscriptions-pix.js';
 import { asaasConfig, getPayment as asaasGetPayment } from './asaas.js';
+import { contactAll } from './promos.js';
 import { track, trackClick, cartOf } from './funnel.js';
 import { createPixForOrder, fetchOrderPayment, pixGateway, pixReady } from './pix.js';
 
@@ -209,6 +210,8 @@ function openPortal(ctx, line, username, password) {
 // Cache em memória da lista de aplicativos do fornecedor (acelera a aba "Aplicativos").
 let _appsListCache = { at: 0, raw: [] };
 
+// Teste que veio por indicação e assina pelo link pessoal: a comissão de quem indicou continua valendo.
+const promoRef = (l, p) => (l.isTrial && !alreadyCustomer({ email: p.email, phone: p.whatsapp, cpf: p.cpf }) ? trialRef({ username: l.username, email: p.email, phone: p.whatsapp }) || undefined : undefined);
 export const portalRoutes = {
   'GET /public': () => pubSettings(),
 
@@ -381,6 +384,7 @@ export const portalRoutes = {
     const c = r.coupon; const discount = r.discount;
     if (!discount && r.bonusDays) return { valid: true, code: c.code, discountCents: 0, finalCents: plan ? plan.price_cents : price, label: `+${r.bonusDays} dias grátis` };
     const finalCents = Math.max(0, (plan ? plan.price_cents : price) - discount);
+    if (c.type === 'price') return { valid: true, code: c.code, discountCents: discount, finalCents, closed: true, label: 'Preço da promoção' };
     const label = c.type === 'months' ? `Pague só ${c.value} meses` : c.type === 'percent' ? `${c.value}% de desconto` : `R$ ${(c.value / 100).toFixed(2).replace('.', ',')} de desconto`;
     return { valid: true, code: c.code, discountCents: discount, finalCents, label };
   },
@@ -686,7 +690,7 @@ export const portalRoutes = {
     const o = offerBy(ctx.query.o) || fail(404, 'Este link não existe mais. Entre no portal do cliente para renovar.');
     const l = cachedLine(o.line_id);
     if (!l || l.trash) fail(404, 'Não encontramos este acesso. Você pode assinar de novo pelo site.');
-    const p = contact(l.id); const { promos, normal } = planOptions(o);
+    const p = contactAll(l); const { promos, normal } = planOptions(o);
     // A data da próxima cobrança é a do Mercado Pago (pode ser antes do vencimento).
     const saved = savedCard(l.id);
     if (saved) {
@@ -695,7 +699,7 @@ export const portalRoutes = {
       const sub = savedCardSub(l.id); for (const x of normal) x.sameCard = canKeepCard(sub, x.days);
     }
     return {
-      username: l.username, expDate: l.expDate || null, expired: Boolean(l.expDate && Date.parse(l.expDate) < Date.now()),
+      isTrial: Boolean(l.isTrial), username: l.username, expDate: l.expDate || null, expired: Boolean(l.expDate && Date.parse(l.expDate) < Date.now()),
       hadPromo: o.codes !== '[]', promoUsed: Boolean(o.used_at), promoUntil: promos.length ? o.expires_at : null,
       promos, plans: normal, currentPlanId: currentPlan(l.id, p.plan_id), method: payMethod(l.id), savedCard: saved, refused: refusedCard(l.id), publicKey: mpConfig().publicKey || '', email: p.email || '',
       pix: pixReady(), card: mpConfig().configured && Boolean(mpConfig().publicKey), needCpf: pixGateway() === 'asaas' && String(p.cpf || '').replace(/\D/g, '').length !== 11,
@@ -736,7 +740,7 @@ export const portalRoutes = {
     const l = cachedLine(o.line_id);
     if (!l || l.trash) fail(404, 'Não encontramos este acesso. Fale com o suporte.');
     const plan = one('SELECT * FROM sale_plans WHERE id=? AND active=1 AND is_test=0 AND price_cents>0', Number(b.planId)) || fail(400, 'Plano indisponível.');
-    const p = contact(l.id); const cpf = String(b.cpf || p.cpf || '').replace(/\D/g, '');
+    const p = contactAll(l); const cpf = String(b.cpf || p.cpf || '').replace(/\D/g, '');
     const deviceId = ensureDevice(ctx);
     const coupon = b.coupon ? String(b.coupon).toUpperCase() : '';
     const payer = { name: p.name || l.username, email: p.email, whatsapp: p.phone || l.whatsapp, cpf, device: deviceOf(ctx.req), deviceId };
@@ -745,7 +749,7 @@ export const portalRoutes = {
       // Abriu de novo o mesmo link: continua no mesmo pedido em vez de criar outro.
       const same = one("SELECT * FROM checkout_orders WHERE offer_token=? AND plan_id=? AND COALESCE(coupon_code,'')=? AND status='pending' AND pix_code IS NULL AND created_at > ? ORDER BY id DESC LIMIT 1", o.token, plan.id, coupon, new Date(Date.now() - 20 * 3600_000).toISOString());
       const ok = same && (!coupon || checkCoupon(coupon, { plan, ...p, lineId: l.id, offer: o, device: deviceId }).ok);
-      const order = ok ? same : createOrder({ type: 'renew', lineId: l.id, plan, payer, coupon, offer: o });
+      const order = ok ? same : createOrder({ type: 'renew', lineId: l.id, plan, payer, coupon, offer: o, ref: promoRef(l, payer) });
       const auto = b.auto === true && !isFirstOnly(order.coupon_code) ? 1 : 0;
       run('UPDATE checkout_orders SET auto_renew=? WHERE id=?', auto, order.id);
       return { ref: order.ref, amountCents: order.amount_cents, publicKey: mpConfig().publicKey, email: p.email || '',
@@ -756,7 +760,7 @@ export const portalRoutes = {
     const old = one("SELECT * FROM checkout_orders WHERE offer_token=? AND plan_id=? AND COALESCE(coupon_code,'')=? AND status='pending' AND pix_code != '' AND created_at > ? ORDER BY id DESC LIMIT 1",
       o.token, plan.id, coupon, new Date(Date.now() - 20 * 3600_000).toISOString());
     if (old && (!coupon || checkCoupon(coupon, { plan, ...p, lineId: l.id, offer: o, device: deviceId }).ok)) return { ref: old.ref, amountCents: old.amount_cents, qrBase64: old.pix_qr || '', qrCode: old.pix_code };
-    const order = createOrder({ type: 'renew', lineId: l.id, plan, payer, coupon, offer: o });
+    const order = createOrder({ type: 'renew', lineId: l.id, plan, payer, coupon, offer: o, ref: promoRef(l, payer) });
     const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
     try {
       const pix = await createPixForOrder({ ...order, plan_name: `Renovação ${plan.name}` }, { name: payer.name, email: p.email, cpf, whatsapp: payer.whatsapp }, baseUrl);

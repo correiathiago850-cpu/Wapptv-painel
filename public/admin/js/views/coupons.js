@@ -4,7 +4,7 @@ import { get, post, put, del } from '../api.js';
 
 const toReais = (c) => (c / 100).toFixed(2).replace('.', ',');
 const parseReais = (s) => Math.round((parseFloat(String(s).replace(/\./g, '').replace(',', '.')) || 0) * 100);
-const discountText = (c) => (c.type === 'percent' ? `${c.value}% OFF` : c.type === 'months' ? `Paga só ${c.value} meses` : c.type === 'bonus' ? `+${c.bonusDays} dias grátis` : `R$ ${toReais(c.value)} OFF`);
+const discountText = (c) => (c.type === 'price' ? `Por R$ ${toReais(c.value)}` : c.type === 'percent' ? `${c.value}% OFF` : c.type === 'months' ? `Paga só ${c.value} meses` : c.type === 'bonus' ? `+${c.bonusDays} dias grátis` : `R$ ${toReais(c.value)} OFF`);
 
 export async function renderCoupons() {
   const wrap = h('div', { class: 'view' });
@@ -53,9 +53,9 @@ export async function renderCoupons() {
       formModal(c ? 'Editar cupom' : 'Novo cupom', [
         { name: 'code', label: 'Código', value: c?.code, required: true, placeholder: 'Ex.: PROMO10' },
         { name: 'type', label: 'Tipo de desconto', type: 'select', value: c?.type || 'percent',
-          options: [{ value: 'percent', label: 'Porcentagem (%)' }, { value: 'amount', label: 'Valor fixo (R$)' }, { value: 'months', label: 'Paga só N meses do plano' }, { value: 'bonus', label: 'Só dias de bônus' }] },
+          options: [{ value: 'percent', label: 'Porcentagem (%)' }, { value: 'amount', label: 'Valor fixo (R$)' }, { value: 'price', label: 'Preço final (R$)' }, { value: 'months', label: 'Paga só N meses do plano' }, { value: 'bonus', label: 'Só dias de bônus' }] },
         { name: 'value', label: 'Desconto', type: 'text', inputmode: 'decimal',
-          value: c ? (c.type === 'amount' ? toReais(c.value) : String(c.value)) : '',
+          value: c ? (['amount', 'price'].includes(c.type) ? toReais(c.value) : String(c.value)) : '',
           hint: 'Porcentagem: 10 (= 10%). Valor fixo: 5,00 (= R$ 5). Meses: 10 (paga 10 dos 12). Dias de bônus: deixe 0.' },
         { name: 'bonusDays', label: 'Dias de bônus', type: 'select', value: String(c?.bonusDays || 0), options: [0, 15, 30, 60, 90].map((n) => ({ value: String(n), label: n ? `+${n} dias` : 'Nenhum' })) },
         { name: 'renewOnly', type: 'checkbox', label: 'Só para renovar pelo e-mail (preso ao acesso do cliente)', value: c ? c.renewOnly : false },
@@ -70,7 +70,7 @@ export async function renderCoupons() {
         submitLabel: c ? 'Salvar' : 'Criar cupom',
         onSubmit: async (v, m) => {
           const type = v.type;
-          const value = type === 'amount' ? parseReais(v.value) : (parseInt(v.value, 10) || 0);
+          const value = ['amount', 'price'].includes(type) ? parseReais(v.value) : (parseInt(v.value, 10) || 0);
           const body = { code: v.code, type, value, maxUses: Number(v.maxUses) || 0, expiresAt: v.expires || null, active: v.active, scope: v.scope || '', bonusDays: Number(v.bonusDays) || 0, renewOnly: Boolean(v.renewOnly), once: Boolean(v.once), firstOnly: Boolean(v.firstOnly), validDays: Number(v.validDays) || 0 };
           if (c) await put(`/coupons/${c.id}`, body); else await post('/coupons', body);
           m.close(); toast(c ? 'Cupom atualizado.' : 'Cupom criado.'); load();

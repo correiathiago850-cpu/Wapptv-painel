@@ -39,10 +39,10 @@ const newRef = () => 'WT' + Date.now().toString(36).toUpperCase() + randomBytes(
 // Preço final de um plano com cupom e/ou indicação aplicados (validação central).
 export function priceFor(plan, { coupon, ref, ...who } = {}) {
   let price = plan.price_cents; let bonusDays = 0;
-  let couponCode = null; let refCode = null;
+  let couponCode = null; let refCode = null; let closed = false; // closed: preço final fechado, a indicação não desconta de novo
   if (coupon) {
     const r = checkCoupon(coupon, { plan, ...who });
-    if (r.ok) { bonusDays = r.bonusDays; price = Math.max(0, price - r.discount); couponCode = r.coupon.code; }
+    if (r.ok) { bonusDays = r.bonusDays; price = Math.max(0, price - r.discount); couponCode = r.coupon.code; closed = r.coupon.type === 'price'; }
     // Cupom com regra (plano, prazo, 1ª compra): avisa em vez de cobrar o preço cheio calado.
     else if (r.used || isRestricted(r.coupon)) fail(400, r.message);
   }
@@ -51,7 +51,7 @@ export function priceFor(plan, { coupon, ref, ...who } = {}) {
     if (own) {
       // Só na primeira assinatura da pessoa. Avisa em vez de cobrar o preço cheio calado.
       if (alreadyCustomer(who)) fail(400, 'O código de indicação vale só na primeira assinatura, e você já é cliente.');
-      const pct = Math.max(0, Math.min(100, Number(appSettings().referral_discount_percent) || 0));
+      const pct = closed ? 0 : Math.max(0, Math.min(100, Number(appSettings().referral_discount_percent) || 0));
       price = Math.max(0, price - Math.round((price * pct) / 100)); refCode = own.code;
     }
   }

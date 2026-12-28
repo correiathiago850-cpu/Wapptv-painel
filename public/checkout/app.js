@@ -552,10 +552,10 @@ function renderCheckout(plan) {
   setMethod('pix');
 
   // Cupom de desconto
-  let couponCents = plan.priceCents; let refPercent = 0; // cupom primeiro, depois a indicação (igual ao servidor)
+  let couponCents = plan.priceCents; let refPercent = 0; let closed = false; // cupom primeiro, depois a indicação (igual ao servidor)
   const priceEl = el('div', { class: 's-price' }, money(plan.priceCents));
   const paintPrice = () => {
-    const final = Math.max(0, couponCents - Math.round((couponCents * refPercent) / 100));
+    const final = Math.max(0, couponCents - (closed ? 0 : Math.round((couponCents * refPercent) / 100)));
     if (final < plan.priceCents) priceEl.replaceChildren(el('span', { class: 'old-price' }, money(plan.priceCents)), el('span', {}, money(final)));
     else priceEl.replaceChildren(document.createTextNode(money(plan.priceCents)));
   };
@@ -568,10 +568,10 @@ function renderCheckout(plan) {
     try {
       const r = await fetch(`/api/portal/validate-coupon?code=${encodeURIComponent(code)}&priceCents=${plan.priceCents}&planId=${plan.id}&email=${encodeURIComponent(email.value.trim())}`).then((x) => x.json());
       if (r.valid) {
-        couponCents = r.finalCents;
+        couponCents = r.finalCents; closed = Boolean(r.closed); // preço fechado: a indicação não desconta de novo
         couponMsg.className = 'coupon-msg ok'; couponMsg.textContent = `✓ ${r.label} aplicado`;
       } else {
-        couponCents = plan.priceCents;
+        couponCents = plan.priceCents; closed = false;
         couponMsg.className = 'coupon-msg err'; couponMsg.textContent = r.message || 'Cupom inválido.';
       }
       paintPrice();

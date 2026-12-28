@@ -78,6 +78,7 @@ export function applyCoupon(c, plan) {
   let cents = price;
   if (c.type === 'percent') cents = price - Math.round((price * c.value) / 100);
   else if (c.type === 'amount') cents = price - c.value;
+  else if (c.type === 'price') cents = Math.min(price, c.value); // preço final fechado
   // "months": paga só N meses do plano (ex.: 10 dos 12). Arredonda para baixo, em dezenas de centavos.
   else if (c.type === 'months' && c.value < months) cents = Math.floor((price * c.value) / months / 10) * 10;
   return { cents: Math.max(0, cents), bonusDays: c.bonus_days || 0, months };
@@ -87,6 +88,7 @@ const monthsTxt = (n) => (n === 1 ? '1 mês' : `${n} meses`);
 export function benefitText(c, plan) {
   if (c.type === 'percent' && c.value) return `${c.value}% de desconto`;
   if (c.type === 'amount' && c.value) return `R$ ${(c.value / 100).toFixed(2).replace('.', ',')} de desconto`;
+  if (c.type === 'price') return 'Promoção';
   if (c.type === 'months') return `${monthsTxt(Math.max(1, Math.round((plan?.days || 365) / 30.4) - c.value))} grátis`;
   if (c.bonus_days) return c.bonus_days % 30 === 0 ? `${monthsTxt(c.bonus_days / 30)} grátis` : `${c.bonus_days} dias de bônus`;
   return 'uma condição especial';

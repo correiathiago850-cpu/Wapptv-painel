@@ -10,6 +10,7 @@ import { one, appPublicConfig, appSettings, restoreServerLinkIfMissing } from '.
 import { ensureAdmin, readSession } from './auth.js';
 import { open } from './crypto-box.js';
 import { adminRoutes } from './routes-admin.js';
+import { promoTarget } from './promos.js';
 import { portalRoutes } from './routes-portal.js';
 import { affiliateRoutes } from './routes-affiliate.js';
 import { HttpError, log } from './util.js';
@@ -303,6 +304,12 @@ const server = createServer(async (req, res) => {
     return res.end(req.method === 'HEAD' ? undefined : body);
   }
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); return res.end(); }
+  // Link curto da promoção do WhatsApp. O robô que monta a prévia da mensagem não conta como abertura.
+  if (url.pathname.startsWith('/p/')) {
+    const bot = /whatsapp|facebookexternalhit|bot|preview/i.test(req.headers['user-agent'] || '');
+    res.writeHead(302, { ...SECURITY_HEADERS, Location: promoTarget(url.pathname.slice(3), !bot && req.method === 'GET'), 'Cache-Control': 'no-store' });
+    return res.end();
+  }
   return serveStatic(req, res, url.pathname);
 });
 

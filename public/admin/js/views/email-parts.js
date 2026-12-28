@@ -7,6 +7,7 @@ export function couponText(c) {
   if (c.type === 'percent') return `${c.value}% OFF`;
   if (c.type === 'months') return `paga só ${c.value} meses`;
   if (c.type === 'bonus') return `+${c.bonusDays} dias`;
+  if (c.type === 'price') return `por R$ ${(c.value / 100).toFixed(2).replace('.', ',')}`;
   return `R$ ${(c.value / 100).toFixed(2).replace('.', ',')} OFF`;
 }
 export function couponSelect(coupons, value) {

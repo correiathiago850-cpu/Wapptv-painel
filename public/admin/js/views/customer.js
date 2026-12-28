@@ -7,6 +7,7 @@ import {
   planOptions, iptvOptions, p2pOptions, periodFields, periodFrom, paymentFields, paymentFrom, methodOptions, DEFAULT_IPTV, DEFAULT_P2P,
 } from './forms.js';
 import { actionLabel } from './history.js';
+import { openPromo } from './promo.js';
 
 export async function renderCustomer({ params, navigate }) {
   const id = Number(params[0]);
@@ -258,6 +259,7 @@ export async function renderCustomer({ params, navigate }) {
         isTrial
           ? h('button', { class: 'btn btn-primary', onclick: activateTrial }, icon('zap', 18), 'Converter em cliente')
           : h('button', { class: 'btn btn-primary', onclick: renew }, icon('refresh', 18), 'Renovar'),
+        h('button', { class: 'btn', onclick: () => openPromo({ lineId: c.id }) }, icon('whatsapp', 18), 'Enviar promoção'),
         h('button', { class: 'btn', onclick: bonus }, icon('clock', 18), '+48 horas'),
         h('button', { class: `btn ${c.status === 1 ? 'btn-danger' : ''}`, onclick: toggleBlock }, icon(c.status === 1 ? 'lock' : 'unlock', 18), c.status === 1 ? 'Bloquear' : 'Desbloquear'),
         h('button', { class: 'btn', onclick: addPayment }, icon('wallet', 18), 'Registrar pagamento'),

@@ -90,7 +90,7 @@ export function funnelReport(days = 30, step = '') {
     }
     p.name ||= o.payer_name; p.email ||= o.payer_email; p.phone ||= o.payer_whatsapp;
   }
-  const mailed = new Map(all('SELECT email_key, at FROM cart_mails').map((m) => [m.email_key, m.at]));
+  const mailed = new Map(all("SELECT email_key, at FROM cart_mails WHERE via='email'").map((m) => [m.email_key, m.at]));
   const list = [...ppl.values()].map((p) => {
     // Quem chegou numa etapa passou pelas anteriores, mesmo vindo direto pelo link.
     const far = Math.max(0, ...[...p.steps.keys()].map((k) => (k.startsWith('teste') ? 1 : ORDER.indexOf(k))));
@@ -134,9 +134,10 @@ export function abandoned(now = Date.now()) {
     && one('SELECT 1 AS x FROM sale_plans WHERE id=? AND active=1 AND is_test=0', x.plan_id || 0)
     && !one('SELECT 1 AS x FROM cart_mails WHERE email_key=? AND at>?', x.key, month));
 }
-export function newCart(x) {
+try { db.exec("ALTER TABLE cart_mails ADD COLUMN via TEXT NOT NULL DEFAULT 'email'"); } catch { /* já existe */ }
+export function newCart(x, via = 'email') {
   const token = randomBytes(18).toString('hex');
-  const r = run('INSERT INTO cart_mails(token, email, email_key, name, phone, plan_id, plan_name, ref_code, coupon, at) VALUES(?,?,?,?,?,?,?,?,?,?)', token, x.email, x.key, x.name || null, x.phone || null, x.plan_id, x.plan_name || null, x.ref_code || null, x.coupon || null, nowIso());
+  const r = run('INSERT INTO cart_mails(token, email, email_key, name, phone, plan_id, plan_name, ref_code, coupon, at, via) VALUES(?,?,?,?,?,?,?,?,?,?,?)', token, x.email, x.key, x.name || null, x.phone || null, x.plan_id, x.plan_name || null, x.ref_code || null, x.coupon || null, nowIso(), via);
   return { id: Number(r.lastInsertRowid), token };
 }
 export const dropCart = (id) => run('DELETE FROM cart_mails WHERE id=?', id);

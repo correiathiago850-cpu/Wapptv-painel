@@ -17,7 +17,7 @@ import { financeStats, dayStartIso, dayEndIso } from './finance.js';
 import { seal, open } from './crypto-box.js';
 import { testConnection as mpTestConnection } from './mercadopago.js';
 import { testConnection as asaasTestConnection } from './asaas.js';
-import { fulfillOrder, orderByRef } from './checkout.js';
+import { trialRef, fulfillOrder, orderByRef } from './checkout.js';
 import { approvedPayment, problemCount } from './reconcile.js';
 import { runJob, jobByKey } from './extend.js';
 import { conversionReport, attributor } from './conversions.js';
@@ -26,6 +26,7 @@ import { getCover, setCover, resetCover, saveImage } from './site-cover.js';
 import { emailsOfLine, emailHistory } from './email-history.js';
 import { syncDeliveries, trackStatus, saveReadKey } from './email-tracking.js';
 import { resolveClientIp, trialKey } from './client-ip.js';
+import { promoInfo, createPromo } from './promos.js';
 import { makeBackup, backupStatus } from './backup.js';
 import { funnelReport, clicksOf, resetFunnel } from './funnel.js';
 import { repeatWaText, repeatWaConfig, autoConfig, emailLinks, emailMap, sampleEmail, sendSample, inviteConfig, cartConfig, catchupList, sendCatchup, sendTestEmail, welcomeConfig, trialWelcomeConfig, TRIAL_WELCOME_DEFAULT_MSG, TRIAL_WELCOME_DEFAULT_SUBJECT, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
@@ -189,7 +190,7 @@ function couponView(r) {
 function couponInput(b) {
   const code = (str(b.code, 40, 'Código') || '').toUpperCase().replace(/\s+/g, '');
   if (!code) fail(400, 'Informe o código do cupom.');
-  const type = ['amount', 'months', 'bonus'].includes(b.type) ? b.type : 'percent';
+  const type = ['amount', 'months', 'bonus', 'price'].includes(b.type) ? b.type : 'percent';
   const value = type === 'bonus' ? 0 : type === 'percent' ? intIn(b.value, 1, 100, 'Percentual') : type === 'months' ? intIn(b.value, 1, 11, 'Meses pagos') : intIn(b.value, 1, 100000000, 'Valor');
   const bonus = Number(b.bonusDays) || 0;
   if (![0, 15, 30, 60, 90].includes(bonus)) fail(400, 'Dias de bônus: use 0, 15, 30, 60 ou 90.');
@@ -343,6 +344,17 @@ export const adminRoutes = {
   // Funil de vendas: até onde cada pessoa foi.
   'GET /funnel': (ctx) => funnelReport([1, 7, 30, 90].includes(Number(ctx.query.days)) ? Number(ctx.query.days) : 30, String(ctx.query.step || '')),
   'GET /funnel/clicks': (ctx) => ({ items: clicksOf(ctx.query.v) }),
+  // Promoção pelo WhatsApp: link pessoal com o preço escolhido.
+  'GET /promo': (ctx) => {
+    const { line, person, ...info } = promoInfo(ctx.query);
+    const ref = !line ? person.ref_code : line.isTrial ? trialRef({ username: line.username, email: info.email, phone: info.phone }) : '';
+    return { ...info, refCommission: ref ? Number(appSettings().referral_commission_cents) || 0 : 0, plans: all('SELECT id, name, price_cents FROM sale_plans WHERE active=1 AND is_test=0 AND price_cents>0 ORDER BY sort, id').map((p) => ({ id: p.id, name: p.name, cents: p.price_cents })) };
+  },
+  'POST /promo': (ctx) => {
+    const r = createPromo(ctx.body || {}, new URL(emailLinks().portal).origin);
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'promo.link', ok: true, detail: `R$ ${(Number(ctx.body.cents) / 100).toFixed(2)}`, ip: ctx.ip });
+    return r;
+  },
   // Zera o contador de visitas do site (ex.: limpar visitas de teste).
   'POST /visits/reset': (ctx) => {
     const n = run('DELETE FROM visits').changes; resetFunnel();
