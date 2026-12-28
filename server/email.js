@@ -8,7 +8,7 @@ import { loginUrl } from './login-link.js';
 import { abandoned, newCart, dropCart } from './funnel.js';
 import { log, nowIso, daysLeft, DAY } from './util.js';
 import { cachedLines, cachedLine } from './lines.js';
-import { couponByCode, grantCoupon, emailKey, paidOrders, usedOnce } from './coupons.js';
+import { couponByCode, applyCoupon, inScope, grantCoupon, emailKey, paidOrders, usedOnce } from './coupons.js';
 import { createOffer, dropOffer, promoOption, payMethod, autoRenewOk, savedCard, refusedCard, contact, endOfDayIn } from './offers.js';
 
 const RESEND_API = 'https://api.resend.com/emails';
@@ -766,7 +766,7 @@ export function emailMap() {
         t('trial_after24h', 'Convite para assinar', '24 horas depois'), t('trial_after7d', '50% no primeiro mês', '7 dias depois'),
         t('trial_repeat', 'Tentou fazer outro teste', '1 hora depois da tentativa, uma vez por pessoa')] },
       { title: '2. Compra', hint: 'Para quem parou no pagamento e para quem acabou de assinar.', items: [
-        row('cart_1h', 'Faltou pagar', '1 hora depois de gerar o Pix ou digitar os dados e não pagar', cartConfig().enabled, [], 'mensagens-compra'),
+        row('cart_1h', 'Faltou pagar', '1 hora depois de gerar o Pix ou digitar os dados e não pagar', cartConfig().enabled, [cartConfig().coupon], 'mensagens-compra'),
         row('welcome', 'Compra confirmada', 'Na hora, com usuário e senha', welcomeConfig().enabled, [], 'mensagens-compra'),
         a('upsell7', 'Oferta de 3 meses ou 1 ano', '7 dias depois de assinar o mensal')] },
       { title: '3. Indicação', hint: 'Para teste e assinante, uma vez por pessoa.', items: [
@@ -796,7 +796,7 @@ export function sampleEmail(key) {
     const c = stageCoupon(st);
     return { ...trialHtml(st, name, c, c && c.valid_days > 0 ? until : null), from: emCfg.senderRenewal };
   }
-  if (key === 'cart_1h') return { ...cartHtml({ name, plan_name: 'Mensal' }), from: emCfg.senderRenewal };
+  if (key === 'cart_1h') return { ...(() => { const p = one('SELECT id, name FROM sale_plans WHERE active=1 AND is_test=0 AND days BETWEEN 28 AND 31 ORDER BY sort, id LIMIT 1'); const x = { name, email: 'exemplo@exemplo.com', plan_id: p?.id, plan_name: p?.name || 'Mensal' }; return cartHtml(x, null, cartPromo(x), until); })(), from: emCfg.senderRenewal };
   if (key === 'referral_invite') return { ...inviteHtml({ name, username }), from: emCfg.senderRenewal };
   const day = (n) => fmtDate(new Date(Date.now() + n * DAY).toISOString());
   if (key === 'card_fallback') return { ...cardRefusedMail({ name, username, validade: day(0), url, masked: '•••• 1234' }), from: emCfg.senderRenewal };
@@ -969,21 +969,44 @@ function inviteHtml({ name, username }) {
 }
 
 // ---------- FALTOU PAGAR: gerou o Pix ou digitou os dados e não pagou (1 hora depois) ----------
-const CART_SUBJECT = 'Faltou pouco para você começar a assistir 📺';
-const CART_MSG = 'Oi {nome}! Você escolheu o plano {plano} da Wapp TV, mas o pagamento não foi concluído.\nÉ só tocar no botão abaixo para terminar. Seus dados já estarão preenchidos.\nTeve alguma dificuldade? Fale com o nosso suporte que a gente ajuda você.\nSe você já pagou, pode ignorar esta mensagem.';
+const CART_CODE = 'MENSAL1990';
+const CART_SUBJECT = 'Faltou só o pagamento 📺';
+const CART_SUBJECT_PROMO = 'Liberamos 1 mês por {preco} para você 📺';
+const CART_MSG = 'Oi {nome}! Faltou só o pagamento. Seus dados já estão preenchidos.';
 export function cartConfig() {
   const s = (getSetting('automsg', {}) || {}).cart || {};
-  return { enabled: s.enabled !== false, subject: s.subject || CART_SUBJECT, message: s.message || CART_MSG };
+  return { enabled: s.enabled !== false, subject: s.subject || '', message: s.message || CART_MSG, coupon: typeof s.coupon === 'string' ? s.coupon : CART_CODE };
 }
-function cartHtml(x, cart) {
-  const cfg = cartConfig(); const first = String(x.name || '').trim().split(/\s+/)[0] || '';
-  const fill = (t) => String(t).replace(/ ?\{nome\}/gi, first ? ` ${first}` : '').replace(/\{plano\}/gi, x.plan_name || '').trim();
+// Ajuste único: cria o cupom "1 mês por R$ 19,90". Pessoal, vale 3 dias, uma vez na vida.
+export function setupCartOffer() {
+  if (getSetting('campaign_cart_1990', null)) return;
+  const p = one('SELECT price_cents FROM sale_plans WHERE active=1 AND is_test=0 AND days BETWEEN 28 AND 31 ORDER BY sort, id LIMIT 1');
+  if (!p || p.price_cents <= 1990) return;
+  if (!couponByCode(CART_CODE)) run('INSERT INTO coupons(code, type, value, active, max_uses, used_count, expires_at, scope, valid_days, first_only, bonus_days, renew_only, once, created_at) VALUES(?,?,?,1,0,0,NULL,?,3,0,0,0,1,?)', CART_CODE, 'amount', p.price_cents - 1990, 'days:30', nowIso());
+  setSetting('campaign_cart_1990', { at: nowIso() });
+}
+/** Promoção deste e-mail para o plano que a pessoa escolheu, ou null. */
+function cartPromo(x) {
+  const c = stageCoupon({ coupon: cartConfig().coupon }); const plan = one('SELECT * FROM sale_plans WHERE id=? AND active=1', x.plan_id || 0);
+  if (!c || c.renew_only || !plan || x.coupon) return null; // já tinha um cupom: continua com o dela
+  if (!inScope(c.scope, plan) || (c.once && usedOnce({ email: x.email, phone: x.phone }))) return null;
+  const { cents } = applyCoupon(c, plan);
+  return cents < plan.price_cents ? { c, plan, cents } : null;
+}
+function cartHtml(x, cart, promo, until) {
+  const cfg = cartConfig(); const first = String(x.name || '').trim().split(/\s+/)[0] || ''; const preco = promo ? brl(promo.cents) : '';
+  const fill = (t) => String(t).replace(/ ?\{nome\}/gi, first ? ` ${first}` : '').replace(/\{plano\}/gi, x.plan_name || '').replace(/\{preco\}/gi, preco || brl(x.price_cents || 0)).trim();
   const url = new URL(emailLinks().checkout);
   if (cart) { url.searchParams.set('volta', cart.token); url.searchParams.set('plan', x.plan_id); url.searchParams.set('em', `cart_1h.${cart.id}`); }
-  if (x.coupon) url.searchParams.set('cupom', x.coupon);
+  if (promo || x.coupon) url.searchParams.set('cupom', promo ? promo.c.code : x.coupon);
   if (x.ref_code) url.searchParams.set('ref', x.ref_code);
-  const subject = fill(cfg.subject);
-  return { subject, html: renderTemplate({ title: subject, message: fill(cfg.message), creds: null, ctaLabel: 'Terminar minha assinatura', ctaUrl: url.href }) };
+  const subject = fill(cfg.subject || (promo ? CART_SUBJECT_PROMO : CART_SUBJECT));
+  const box = promo ? `<div style="background:#0c2a1b;border:2px solid #22c55e;border-radius:14px;padding:18px 12px;text-align:center;margin:4px 0 18px">
+    <div style="font-size:15px;color:#cdd8ea">Plano ${esc(promo.plan.name)}</div>
+    <div style="margin:4px 0"><span style="font-size:18px;color:#8294ad;text-decoration:line-through">${brl(promo.plan.price_cents)}</span> <span style="font-size:34px;font-weight:800;color:#4ade80">${preco}</span></div>
+    ${until ? `<div style="font-size:14px;color:#cdd8ea">Só até ${fmtDay(until)}, com este e-mail</div>` : ''}</div>` : '';
+  return { subject, html: renderTemplate({ title: subject, message: fill(cfg.message), creds: null, extra: box, ctaLabel: promo ? `Quero por ${preco}` : 'Terminar agora', ctaUrl: url.href,
+    footerNote: promo ? 'Preço deste pagamento. As próximas renovações têm o valor normal do plano.' : '' }) };
 }
 let cartRunning = false;
 export async function runCartEmails() {
@@ -994,7 +1017,8 @@ export async function runCartEmails() {
     for (const x of abandoned()) {
       // Acabou de receber um e-mail do teste: espera a próxima passada para não chegarem juntos.
       if (all('SELECT id FROM free_trials WHERE email_key=?', x.key).some((t) => sentWithin(`ft${t.id}`, 2))) continue;
-      const cart = newCart(x); const { subject, html } = cartHtml(x, cart);
+      const promo = cartPromo(x); const cart = newCart({ ...x, coupon: promo?.c.code || x.coupon });
+      const { subject, html } = cartHtml(x, cart, promo, promo?.c.valid_days > 0 ? grantCoupon(promo.c, x.email) : null);
       const r = await sendEmail(x.email, subject, html, emCfg.senderRenewal, { promo: true });
       if (r.ok) { markSent(0, 'cart_1h', `cart${cart.id}`, r.id); sent++; } else dropCart(cart.id);
     }

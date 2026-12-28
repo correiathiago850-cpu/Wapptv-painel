@@ -1,7 +1,7 @@
 // Configurações divididas em 3 telas: Portal do cliente, Aplicativo Wapp TV e
 // Sistema (API + senha do painel). Cada tela salva só os seus campos (o backend
 // atualiza apenas o que recebe).
-import { h, icon, toast, copyText } from '../ui.js';
+import { h, icon, toast, copyText, fmtDate, fmtDateTime } from '../ui.js';
 import { get, put, post } from '../api.js';
 
 const field = (id, label, el, hint) => { el.id = id; return h('div', { class: 'field' }, h('label', { for: id }, label), el, hint ? h('span', { class: 'hint' }, hint) : null); };
@@ -281,7 +281,30 @@ export async function renderSettings() {
 
   return h('div', {},
     h('div', { class: 'page-head' }, h('h1', {}, 'Configurações do sistema')),
-    h('div', { class: 'grid grid-main' }, apiPanel(apiCfg), h('div', {}, pwForm)));
+    h('div', { class: 'grid grid-main' }, h('div', { class: 'form-grid' }, backupPanel(await get('/backup')), apiPanel(apiCfg)), h('div', {}, pwForm)));
+}
+
+// Cópia de segurança: o dono baixa quando quiser.
+function backupPanel(st) {
+  const pw = h('input', { class: 'input', type: 'password', autocomplete: 'current-password', required: true });
+  const btn = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Baixar cópia de segurança');
+  const last = h('p', { class: st.last ? 'muted' : 'note-box' }, st.last ? `Última cópia baixada: ${fmtDateTime(st.last)}.` : 'Você ainda não baixou nenhuma cópia.');
+  const form = h('form', { class: 'panel' },
+    h('div', { class: 'form-section' }, h('h3', {}, 'Cópia de segurança'),
+      h('p', { class: 'muted' }, 'Clientes, pedidos, comissões, cupons e ajustes em um arquivo só, protegido pela sua senha. Guarde fora deste celular, como no Google Drive.'), last,
+      field('b-pw', 'Senha do painel', pw, 'Anote esta senha: só com ela dá para abrir a cópia depois, mesmo que você troque a senha do painel.'),
+      st.daily.length ? h('p', { class: 'muted' }, `Cópias diárias guardadas no servidor: ${st.daily.length} (a última de ${fmtDate(st.daily[0])}).`) : null),
+    h('div', { class: 'form-actions' }, btn));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault(); btn.disabled = true; btn.textContent = 'Preparando…';
+    try {
+      const r = await post('/backup', { password: pw.value });
+      const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(r.data), (c) => c.charCodeAt(0))], { type: 'application/octet-stream' }));
+      const a = h('a', { href: url, download: r.name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      form.reset(); last.className = 'muted'; last.textContent = 'Cópia baixada agora. Guarde o arquivo em um lugar seguro.'; toast('Cópia baixada.');
+    } catch (ex) { toast(ex.message, 'err'); } finally { btn.disabled = false; btn.textContent = 'Baixar cópia de segurança'; }
+  });
+  return form;
 }
 
 // Conexão com a API do fornecedor.

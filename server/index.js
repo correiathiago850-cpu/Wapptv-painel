@@ -308,10 +308,12 @@ const server = createServer(async (req, res) => {
 
 ensureAdmin();
 restoreServerLinkIfMissing(); // se o banco perdeu o link do servidor, restaura do backup em disco
+// Cópia diária do banco (guarda as 7 últimas).
+import('./backup.js').then(({ dailyBackup }) => { setTimeout(dailyBackup, 60_000); setInterval(dailyBackup, 6 * 60 * 60 * 1000); }).catch((e) => log('Cópia diária:', e.message));
 // E-mails automáticos (régua): varre os clientes a cada 6h e envia os avisos por tempo.
 // Fica ocioso enquanto o envio estiver desligado ou sem chave do Resend.
-import('./email.js').then(({ runAutoEmails, runTrialEmails, runInviteEmails, runCartEmails, runUpsellEmails, runCardNotices, setupCampaigns, setupReturnOffers }) => {
-  try { setupCampaigns(); setupReturnOffers(); } catch (e) { log('Ajuste dos cupons falhou:', e.message); }
+import('./email.js').then(({ runAutoEmails, runTrialEmails, runInviteEmails, runCartEmails, runUpsellEmails, runCardNotices, setupCampaigns, setupReturnOffers, setupCartOffer }) => {
+  try { setupCampaigns(); setupReturnOffers(); setupCartOffer(); } catch (e) { log('Ajuste dos cupons falhou:', e.message); }
   setTimeout(() => runInviteEmails().catch(() => {}), 240_000);
   setTimeout(() => runCartEmails().catch(() => {}), 200_000);
   setInterval(() => runCartEmails().catch(() => {}), 10 * 60 * 1000);

@@ -13,6 +13,8 @@ function loadKey() {
   return Buffer.from(readFileSync(file, 'utf8').trim(), 'base64');
 }
 const KEY = loadKey();
+/** Só para a cópia de segurança (vai dentro do arquivo cifrado). */
+export const masterKey = () => KEY.toString('base64');
 
 export function seal(text) {
   const iv = randomBytes(12);

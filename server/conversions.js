@@ -2,7 +2,7 @@
 //   link   = pagou pelo botão do e-mail          (certeza)
 //   cupom  = usou o cupom que veio no e-mail     (certeza)
 //   depois = pagou por outro caminho até 7 dias depois de receber (provável)
-import { one, all } from './db.js';
+import { one, all, getSetting } from './db.js';
 import { emailKey, phoneKey } from './coupons.js';
 import { cachedLine } from './lines.js';
 import { trialConfig, autoConfig } from './email.js';
@@ -26,6 +26,7 @@ export function attributor() {
   const couponOf = {};
   for (const s of trialConfig().stages) if (s.coupon) couponOf[s.key] = [String(s.coupon).toUpperCase()];
   for (const s of autoConfig().stages) if (s.coupons?.length) couponOf[s.key] = s.coupons;
+  { const k = (getSetting('automsg', {}) || {}).cart?.coupon ?? 'MENSAL1990'; if (k) couponOf.cart_1h = [k]; }
   return (o) => {
     if (o.status !== 'fulfilled' || !(o.amount_cents > 0) || o.mode === 'test') return null;
     const paid = paidAt(o);

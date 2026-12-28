@@ -114,7 +114,7 @@ export function paidOrders(email) {
     .filter((o) => emailKey(o.payer_email) === key);
 }
 
-function inScope(scope, plan) {
+export function inScope(scope, plan) {
   if (!scope) return true;
   if (!plan) return false;
   const d = /^days:(30|90|180|365)$/.exec(scope);

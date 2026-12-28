@@ -26,6 +26,7 @@ import { getCover, setCover, resetCover, saveImage } from './site-cover.js';
 import { emailsOfLine, emailHistory } from './email-history.js';
 import { syncDeliveries, trackStatus, saveReadKey } from './email-tracking.js';
 import { resolveClientIp, trialKey } from './client-ip.js';
+import { makeBackup, backupStatus } from './backup.js';
 import { funnelReport, clicksOf, resetFunnel } from './funnel.js';
 import { repeatWaText, repeatWaConfig, autoConfig, emailLinks, emailMap, sampleEmail, sendSample, inviteConfig, cartConfig, catchupList, sendCatchup, sendTestEmail, welcomeConfig, trialWelcomeConfig, TRIAL_WELCOME_DEFAULT_MSG, TRIAL_WELCOME_DEFAULT_SUBJECT, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
 import { refConfig, balance as refBalance, verifyCommission, verifyClientCommissions, verifyOwnerCommissions, adminSetCommission, adminAdjustByCode, markPayoutPaid, rejectPayout } from './referrals.js';
@@ -272,6 +273,18 @@ export const adminRoutes = {
     ctx.setCookie(sessionCookie('admin', createSession('admin', a.id, ctx.ip), ctx.secure));
     audit({ actorType: 'admin', actorId: a.id, actorName: a.username, action: 'auth.password', ok: true, ip: ctx.ip });
     return { ok: true };
+  },
+
+  // ---------- Cópia de segurança ----------
+  'GET /backup': () => backupStatus(),
+  'POST /backup': (ctx) => {
+    const key = `backup:${ctx.admin.id}`; const pw = String(ctx.body?.password || '');
+    if (!loginAllowed(key)) fail(429, 'Muitas tentativas. Aguarde 15 minutos.');
+    if (!verifyPassword(pw, one('SELECT pass_hash FROM admins WHERE id=?', ctx.admin.id).pass_hash)) { loginFailed(key); fail(400, 'Senha do painel incorreta.'); }
+    loginOk(key);
+    const b = makeBackup(pw);
+    audit({ actorType: 'admin', actorId: ctx.admin.id, actorName: ctx.adminName, action: 'backup.download', ok: true, ip: ctx.ip });
+    return b;
   },
 
   // ---------- Visão geral ----------
@@ -727,7 +740,7 @@ export const adminRoutes = {
   'GET /cart-message': () => cartConfig(),
   'PUT /cart-message': (ctx) => {
     const b = ctx.body || {}; const prev = getSetting('automsg', {}) || {};
-    setSetting('automsg', { ...prev, cart: { enabled: b.enabled !== false, subject: str(b.subject, 160, 'Assunto') || '', message: str(b.message, 2000, 'Mensagem') || '' } });
+    setSetting('automsg', { ...prev, cart: { enabled: b.enabled !== false, coupon: (str(Array.isArray(b.coupons) ? b.coupons[0] : '', 40, 'Cupom') || '').toUpperCase(), subject: str(b.subject, 160, 'Assunto') || '', message: str(b.message, 2000, 'Mensagem') || '' } });
     return cartConfig();
   },
   'GET /invite-message': () => inviteConfig(),
