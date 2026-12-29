@@ -1,6 +1,7 @@
 // Configurações divididas em 3 telas: Portal do cliente, Aplicativo Wapp TV e
 // Sistema (API + senha do painel). Cada tela salva só os seus campos (o backend
 // atualiza apenas o que recebe).
+import { isAndroid, waBusiness, setWaBusiness } from '../wa.js';
 import { tvPanel } from './tv-app.js';
 import { h, icon, toast, copyText, fmtDate, fmtDateTime } from '../ui.js';
 import { get, put, post } from '../api.js';
@@ -261,6 +262,11 @@ export async function renderAppConfig() {
 }
 
 // ---------- Sistema: conexão com a API + senha do painel ----------
+// Qual WhatsApp os botões do painel abrem neste celular (ver wa.js).
+const waPanel = () => h('div', { class: 'panel panel-pad' }, h('h3', {}, 'WhatsApp dos botões'),
+  switchRow('Abrir no WhatsApp Business', isAndroid ? 'Vale para todos os botões de WhatsApp do painel, neste celular. Desligado: abre o WhatsApp normal.' : 'Funciona só no celular Android. Neste aparelho, abre o WhatsApp que estiver em uso.',
+    switchBtn('Abrir no WhatsApp Business', waBusiness(), async (v) => { setWaBusiness(v); toast(v ? 'Os botões agora abrem o WhatsApp Business.' : 'Os botões agora abrem o WhatsApp normal.'); })));
+
 export async function renderSettings() {
   const { api: apiCfg } = await get('/settings');
 
@@ -282,7 +288,7 @@ export async function renderSettings() {
 
   return h('div', {},
     h('div', { class: 'page-head' }, h('h1', {}, 'Configurações do sistema')),
-    h('div', { class: 'grid grid-main' }, h('div', { class: 'form-grid' }, backupPanel(await get('/backup')), apiPanel(apiCfg)), h('div', {}, pwForm)));
+    h('div', { class: 'grid grid-main' }, h('div', { class: 'form-grid' }, waPanel(), backupPanel(await get('/backup')), apiPanel(apiCfg)), h('div', {}, pwForm)));
 }
 
 // Cópia de segurança: o dono baixa quando quiser.

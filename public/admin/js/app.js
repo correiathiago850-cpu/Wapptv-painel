@@ -1,4 +1,5 @@
 // Shell do painel: autenticação, menu lateral e roteamento por hash.
+import './wa.js';
 import { h, icon, spinner, errorBox } from './ui.js';
 import { get, post, setUnauthorizedHandler } from './api.js';
 import { renderLogin, renderSetup } from './views/login.js';

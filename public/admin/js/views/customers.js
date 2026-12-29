@@ -1,3 +1,4 @@
+import { openWa } from '../wa.js';
 import { h, icon, meter, pill, displayName, fmtInt, fmtDate, empty, debounce, actionMenu, formModal, confirmModal, copyText, toast, waHref } from '../ui.js';
 import { get, post, catalog } from '../api.js';
 import { openPromo } from './promo.js';
@@ -68,7 +69,7 @@ export async function renderCustomers({ query, navigate }) {
       onSubmit: async (_v, m) => { await copyText(c.password); m.close(); },
     });
   };
-  const waOpen = (c) => window.open(waHref(c.whatsapp, c.profile?.phone), '_blank', 'noopener');
+  const waOpen = (c) => openWa(waHref(c.whatsapp, c.profile?.phone));
 
   const menuFor = (c) => actionMenu([
     { label: 'Abrir ficha', icon: 'eye', onClick: () => navigate(`#/clientes/${c.id}`) },

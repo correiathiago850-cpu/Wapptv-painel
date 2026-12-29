@@ -1,4 +1,5 @@
 // "Oferecer ajuda": abre o WhatsApp da pessoa com a mensagem de boas-vindas pronta.
+import { openWa } from '../wa.js';
 import { h, icon, waHref } from '../ui.js';
 
 /** Link com a mensagem pronta, ou null se não houver WhatsApp. */
@@ -10,5 +11,5 @@ export function helpHref({ name, phones, trial }) {
 }
 export function helpButton(who) {
   const href = helpHref(who); if (!href) return null;
-  return h('button', { class: 'btn btn-sm', type: 'button', onclick: (e) => { e.preventDefault(); e.stopPropagation(); window.open(href, '_blank', 'noopener'); } }, icon('whatsapp', 16), 'Oferecer ajuda');
+  return h('button', { class: 'btn btn-sm', type: 'button', onclick: (e) => { e.preventDefault(); e.stopPropagation(); openWa(href); } }, icon('whatsapp', 16), 'Oferecer ajuda');
 }
