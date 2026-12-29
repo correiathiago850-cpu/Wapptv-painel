@@ -12,7 +12,7 @@ if (!r?.ok) card.replaceChildren(el('h1', {}, 'Link indisponível'), el('p', { c
 else {
   let stars = d.mine?.stars || 0;
   const word = el('p', { class: 'word', 'aria-live': 'polite' });
-  const bs = [1, 2, 3, 4, 5].map((n) => el('button', { type: 'button', 'aria-label': `${n} estrela${n > 1 ? 's' : ''}`, onclick: () => { stars = n; draw(); } }, '★'));
+  const bs = [1, 2, 3, 4, 5].map((n) => el('button', { type: 'button', 'aria-label': `${n} estrela${n > 1 ? 's' : ''}`, onclick: () => { stars = n; err.textContent = ''; draw(); } }, '★'));
   const draw = () => { bs.forEach((b, i) => { b.className = i < stars ? 'on' : ''; b.setAttribute('aria-pressed', String(i + 1 === stars)); }); word.textContent = WORDS[stars] || 'Toque nas estrelas'; };
   const text = el('textarea', { id: 'txt', maxlength: d.max, placeholder: 'Ex.: Foi fácil instalar na TV.' }); text.value = d.mine?.text || '';
   const cnt = el('div', { class: 'cnt' }); const count = () => { cnt.textContent = `${text.value.length}/${d.max}`; }; text.addEventListener('input', count);
