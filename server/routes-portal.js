@@ -21,7 +21,7 @@ import { mpConfig, createPreference, createPixPayment, createCardPayment, setSub
 import { noteRepeat } from './trial-repeats.js';
 import { FINAL, createOrder, fulfillOrder, orderByRef, orderPublic, fulfillFreeTrial, existingTrialCredentials, reserveFreeTrial, releaseFreeTrial, trialRef } from './checkout.js';
 import { trialKey } from './client-ip.js';
-import { tvStart, tvLink, tvStatus, tvTag } from './tv.js';
+import { tvStart, tvLink, tvStatus, tvTag, tvTrialUsed } from './tv.js';
 import { refOwner, refConfig, balance, clientHistory, clientPayouts, getPixKeyMasked, setPixKey, requestPixPayout, requestDaysPayout, daySwapOptions } from './referrals.js';
 import { activateCardSubscription, cancelCardSubscription, subByLine, handleSubscriptionWebhook, canKeepCard, switchPlanSameCard } from './subscriptions.js';
 import { activatePixAuto, cancelPixAuto, pixAutoByLine, applyPixAutoPayment } from './subscriptions-pix.js';
@@ -571,6 +571,7 @@ export const portalRoutes = {
     if (!plan.is_test || (plan.price_cents || 0) > 0) fail(400, 'Este plano não é um teste grátis.');
     if (!str(b.name, 120) || !str(b.email, 160)) fail(400, 'Preencha seu nome e e-mail para liberar o teste.');
     { b.whatsapp = phoneOrFail(b.whatsapp); noteConsent(b); }
+    if (tvTrialUsed(ctx)) fail(409, 'O teste grátis já foi usado nesta TV. Para continuar assistindo, é só escolher um plano. 😊');
     const ipKey = trialKey(ctx.ip);
     if (!ipKey) fail(400, 'Não foi possível identificar sua conexão. Tente de novo.');
     // Limite REAL de teste: por IP (rede /64 no IPv6), por e-mail e por WhatsApp.

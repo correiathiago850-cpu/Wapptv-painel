@@ -82,6 +82,12 @@ export async function tvStart(ctx) {
   const prev = existingTrialCredentials(d.id);
   if (prev?.username && prev.password) return { ok: true, existing: true, username: prev.username, password: prev.password };
   if (prev) return { ok: false, reason: 'device', message: 'O teste grátis já foi usado nesta TV.' };
+  // O teste desta TV foi feito pelo site (celular leu o QR code): também conta.
+  const web = one("SELECT * FROM checkout_orders WHERE tv_visitor=? AND amount_cents=0 AND status IN ('fulfilled','test_fulfilled') ORDER BY id DESC LIMIT 1", d.visitor);
+  if (web) {
+    const c = orderPublic(web).credentials;
+    return c?.username && c.password && !c.username.startsWith('(') ? { ok: true, existing: true, username: c.username, password: c.password } : { ok: false, reason: 'device', message: 'O teste grátis já foi usado nesta TV.' };
+  }
   const ip = trialKey(ctx.ip); const day = new Date(Date.now() - 24 * HOUR).toISOString();
   const month = new Date(Date.now() - 30 * 24 * HOUR).toISOString();
   const count = (w, ...a) => one(`SELECT COUNT(*) c FROM free_trials WHERE device_id LIKE 'tv%' AND ${w}`, ...a).c;
@@ -169,6 +175,13 @@ export function tvTag(ctx) {
   const l = code ? one('SELECT * FROM tv_links WHERE code=? AND paid_at IS NULL AND created_at>?', code, new Date(Date.now() - TAG_MS).toISOString()) : null;
   const d = l ? one('SELECT * FROM tv_devices WHERE id=?', l.device) : null;
   return d ? { code, visitor: d.visitor, platform: d.platform } : null;
+}
+
+/** O celular chegou pelo QR code de uma TV que já fez o teste? Então não ganha outro pelo site. */
+export function tvTrialUsed(ctx) {
+  const t = tvTag(ctx);
+  return Boolean(t && (one("SELECT 1 AS x FROM free_trials WHERE device_id=? AND username!=''", t.visitor)
+    || one("SELECT 1 AS x FROM checkout_orders WHERE tv_visitor=? AND amount_cents=0 AND status IN ('fulfilled','test_fulfilled')", t.visitor)));
 }
 
 /** A TV pergunta: já pagou? Só responde com o acesso para quem tem o segredo. */
