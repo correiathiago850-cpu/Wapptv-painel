@@ -754,7 +754,9 @@ function reviewsBox() {
   fetch('/api/portal/reviews').then((r) => r.json()).then((d) => {
     if (!d.show) return;
     box.append(el('p', { class: 'rv-top' }, el('b', {}, `★ ${d.average.toFixed(1).replace('.', ',')} de 5`), ` · ${d.count} avaliações de clientes`),
-      ...d.items.map((r) => el('div', { class: 'rv' }, stars(r.stars), el('p', {}, r.text), el('small', {}, `${r.name} · Compra confirmada ✅`))));
+      ...d.items.map((r) => el('div', { class: 'rv' }, el('div', { class: 'rv-h' }, el('div', { class: 'rv-a', 'aria-hidden': 'true' }, r.photo ? el('img', { src: r.photo, alt: '' }) : r.name[0]),
+        el('div', { style: 'min-width:0' }, el('b', {}, r.name), r.email ? el('small', {}, r.email) : null), stars(r.stars)), el('p', {}, r.text),
+      el('small', {}, r.boughtAt ? `Compra confirmada ✅ ${new Date(r.boughtAt).toLocaleString('pt-BR', { timeZone: 'America/Fortaleza', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(', ', ' às ')}` : 'Compra confirmada ✅'))));
   }).catch(() => {});
   return box;
 }

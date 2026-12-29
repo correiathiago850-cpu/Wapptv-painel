@@ -1,5 +1,5 @@
 // Avaliações dos clientes: aprovar, esconder e escolher as 3 que aparecem no checkout.
-import { h, icon, toast, empty, fmtInt, fmtDate, waHref } from '../ui.js';
+import { h, icon, toast, empty, fmtInt, fmtDate, fmtDateTime, waHref } from '../ui.js';
 import { get, post, put } from '../api.js';
 
 const TABS = [['pending', 'Para aprovar'], ['approved', 'Aprovadas'], ['hidden', 'Escondidas'], ['spam', 'Ofensa ou spam']];
@@ -14,7 +14,10 @@ export async function renderReviews({ query, navigate }) {
     return h('div', { class: 'row', style: 'display:block' },
       h('div', { style: 'display:flex;justify-content:space-between;gap:10px;align-items:center' }, h('span', { style: 'color:#facc15;letter-spacing:1px', role: 'img', 'aria-label': `${r.stars} de 5 estrelas` }, '★'.repeat(r.stars), h('span', { style: 'opacity:.25' }, '★'.repeat(5 - r.stars))), r.inCheckout ? h('span', { class: 'pill active' }, 'No checkout') : null),
       h('p', { style: 'margin:6px 0;overflow-wrap:anywhere' }, r.text || h('span', { class: 'muted' }, 'Sem comentário, só a nota.')),
-      h('p', { class: 'muted', style: 'margin:0;font-size:.85rem' }, h('a', { href: `#/clientes/${r.lineId}` }, r.name || r.username || 'Cliente'), ` · aparece como "${r.publicName}" · ${fmtDate(r.at)}`),
+      h('p', { class: 'muted', style: 'margin:0;font-size:.85rem' }, h('a', { href: `#/clientes/${r.lineId}` }, r.name || r.username || 'Cliente'), ` · avaliou em ${fmtDate(r.at)}`),
+      h('div', { style: 'display:flex;gap:10px;align-items:center;margin-top:8px' }, r.publicly.photo ? h('img', { src: r.publicly.photo, alt: 'Foto do cliente', style: 'width:40px;height:40px;border-radius:50%;object-fit:cover;flex:none' }) : null,
+        h('p', { class: 'muted', style: 'margin:0;font-size:.85rem;overflow-wrap:anywhere' }, 'No site: ', [r.publicly.name, r.publicly.email, r.publicly.boughtAt ? `comprou em ${fmtDateTime(r.publicly.boughtAt)}` : ''].filter(Boolean).join(' · '))),
+      Object.values(r.has).some(Boolean) ? h('div', { style: 'display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:8px;font-size:.88rem' }, [['photo', 'Foto'], ['email', 'E-mail'], ['date', 'Data da compra']].filter(([k]) => r.has[k]).map(([k, l]) => { const c = h('input', { type: 'checkbox', style: 'width:18px;height:18px' }); c.checked = !r.hide[k]; c.onchange = act(r, `${c.checked ? 'hide' : 'show'}-${k}`, 'Salvo.'); return h('label', { style: 'display:flex;gap:7px;align-items:center;cursor:pointer' }, c, l); })) : null,
       h('div', { class: 'btn-row', style: 'margin-top:10px' }, r.status !== 'approved' ? b('Aprovar', 'approve', 'Aprovada.', 'btn btn-sm btn-primary') : null,
         r.status === 'approved' && r.text ? (r.featured ? b('Tirar dos 3 escolhidos', 'unfeature', 'Tirada.') : b('Escolher para o checkout', 'feature', 'Escolhida.')) : null,
         r.status !== 'hidden' ? b('Esconder', 'hide', 'Escondida. A nota continua na média.') : null, r.status !== 'spam' ? b('Ofensa ou spam', 'spam', 'Marcada. Não conta na média.') : null,
@@ -22,7 +25,7 @@ export async function renderReviews({ query, navigate }) {
   };
   function draw(d) {
     const n = (k) => d.items.filter((r) => r.status === k).length; const list = d.items.filter((r) => r.status === tab);
-    box.replaceChildren(...[h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Avaliações'), h('p', { class: 'muted' }, 'Só quem já pagou avalia. Nada aparece no site sem você aprovar.'))),
+    box.replaceChildren(...[h('div', { class: 'page-head' }, h('div', {}, h('h1', {}, 'Avaliações'), h('p', { class: 'muted' }, 'Só quem já pagou avalia. Você aprova e escolhe o que mostrar; o texto e a data são os verdadeiros.'))),
       h('section', { class: 'panel' }, h('div', { style: 'padding:14px' }, h('p', { style: 'margin:0 0 4px;font-size:1.25rem' }, h('strong', {}, d.count ? `★ ${d.average.toFixed(1).replace('.', ',')} de 5` : 'Nenhuma avaliação ainda')), h('p', { class: 'muted', style: 'margin:0' }, `${fmtInt(d.count)} ${d.count === 1 ? 'avaliação' : 'avaliações'} · `, d.live ? 'aparecendo no checkout ✅' : !d.show ? 'escondido por você' : d.count < d.min ? `aparece no checkout a partir de ${d.min} avaliações` : 'aprove um comentário para aparecer')),
         h('div', { class: 'rows' }, sw('show', d.show, 'Mostrar no checkout', 'A nota média e 3 comentários, abaixo do botão de pagar.'), sw('mail', d.mail, 'Pedir avaliação por e-mail', '10 dias depois da compra, uma vez por cliente.'))),
       h('div', { class: 'seg', role: 'group', 'aria-label': 'Situação', style: 'flex-wrap:wrap' }, TABS.map(([k, l]) => h('button', { type: 'button', class: k === tab ? 'on' : '', 'aria-pressed': String(k === tab), onclick: () => { tab = k; draw(d); } }, `${l} (${n(k)})`))),
