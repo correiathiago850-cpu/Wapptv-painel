@@ -27,10 +27,11 @@ import { emailsOfLine, emailHistory } from './email-history.js';
 import { syncDeliveries, trackStatus, saveReadKey } from './email-tracking.js';
 import { resolveClientIp, trialKey } from './client-ip.js';
 import { promoInfo, createPromo, promoPeople, promoHistory, mailPromo, waSent, GROUPS as PROMO_GROUPS } from './promos.js';
+import { adminReviews, decideReview, setReviewsShow, reviewsWaiting } from './reviews.js';
 import { overview as waOverview, waUnread, saveConfig as waSave, checkConnection as waCheck, createTemplates as waTemplates, registerNumber as waRegister, sendSample as waSample, chat as waChat, reply as waReply } from './whatsapp.js';
 import { makeBackup, backupStatus } from './backup.js';
 import { funnelReport, clicksOf, resetFunnel } from './funnel.js';
-import { repeatWaText, repeatWaConfig, autoConfig, emailLinks, emailMap, sampleEmail, sendSample, inviteConfig, cartConfig, renewConfig, emailConfig, periodName, catchupList, sendCatchup, sendTestEmail, welcomeConfig, trialWelcomeConfig, TRIAL_WELCOME_DEFAULT_MSG, TRIAL_WELCOME_DEFAULT_SUBJECT, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
+import { repeatWaText, repeatWaConfig, autoConfig, emailLinks, emailMap, sampleEmail, sendSample, inviteConfig, cartConfig, renewConfig, reviewMailOn, emailConfig, periodName, catchupList, sendCatchup, sendTestEmail, welcomeConfig, trialWelcomeConfig, TRIAL_WELCOME_DEFAULT_MSG, TRIAL_WELCOME_DEFAULT_SUBJECT, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
 import { refConfig, balance as refBalance, verifyCommission, verifyClientCommissions, verifyOwnerCommissions, adminSetCommission, adminAdjustByCode, markPayoutPaid, rejectPayout } from './referrals.js';
 
 // ---------- Visões ----------
@@ -275,6 +276,20 @@ export const adminRoutes = {
     ctx.setCookie(sessionCookie('admin', createSession('admin', a.id, ctx.ip), ctx.secure));
     audit({ actorType: 'admin', actorId: a.id, actorName: a.username, action: 'auth.password', ok: true, ip: ctx.ip });
     return { ok: true };
+  },
+
+  // ---------- Avaliações ----------
+  'GET /reviews': () => ({ ...adminReviews(), mail: reviewMailOn() }),
+  'GET /reviews/waiting': () => ({ total: reviewsWaiting() }),
+  'PUT /reviews': (ctx) => {
+    const b = ctx.body || {}; if ('show' in b) setReviewsShow(b.show);
+    if ('mail' in b) setSetting('automsg', { ...(getSetting('automsg', {}) || {}), review: { enabled: b.mail === true } });
+    return { ok: true };
+  },
+  'POST /reviews/:id': (ctx) => {
+    const r = decideReview(ctx.params.id, String(ctx.body?.action || ''));
+    audit({ actorType: 'admin', actorId: ctx.admin.id, actorName: ctx.adminName, action: 'review.decide', ok: true, detail: `${ctx.body.action} #${ctx.params.id}`, ip: ctx.ip });
+    return r;
   },
 
   // ---------- WhatsApp automático ----------

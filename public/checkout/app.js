@@ -745,7 +745,18 @@ function renderCheckout(plan) {
       methodBox),
     finalize,
     payErr,
-    el('p', { class: 'trust' }, el('span', { html: LOCK }), 'Pagamento seguro • seus dados ficam protegidos')));
+    el('p', { class: 'trust' }, el('span', { html: LOCK }), 'Pagamento seguro • seus dados ficam protegidos'), reviewsBox()));
+}
+
+// Avaliações de clientes, abaixo do botão de pagar. Só aparece quando o painel tem o suficiente aprovado.
+function reviewsBox() {
+  const box = el('div', { class: 'revs' }); const stars = (n) => el('span', { class: 'rv-s', role: 'img', 'aria-label': `${n} de 5 estrelas` }, '★'.repeat(n), el('i', {}, '★'.repeat(5 - n)));
+  fetch('/api/portal/reviews').then((r) => r.json()).then((d) => {
+    if (!d.show) return;
+    box.append(el('p', { class: 'rv-top' }, el('b', {}, `★ ${d.average.toFixed(1).replace('.', ',')} de 5`), ` · ${d.count} avaliações de clientes`),
+      ...d.items.map((r) => el('div', { class: 'rv' }, stars(r.stars), el('p', {}, r.text), el('small', {}, `${r.name} · Compra confirmada ✅`))));
+  }).catch(() => {});
+  return box;
 }
 
 // Ao abrir: 1) quem clicou em um plano, cupom ou indicação vai aos planos (com a faixa

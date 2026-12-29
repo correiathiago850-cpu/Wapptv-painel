@@ -5,6 +5,7 @@ import { repeatsToEmail } from './trial-repeats.js';
 import { getSetting, setSetting, run, one, all, appSettings, siteWhatsapp, DEFAULT_SETTINGS } from './db.js';
 import { open, seal } from './crypto-box.js';
 import { loginUrl } from './login-link.js';
+import { isBuyer, hasReview, reviewToken } from './reviews.js';
 import { abandoned, abandonedRenewals, newCart, dropCart } from './funnel.js';
 import { log, nowIso, daysLeft, DAY } from './util.js';
 import { cachedLines, cachedLine } from './lines.js';
@@ -663,6 +664,28 @@ export async function runUpsellEmails() {
   finally { upsellRunning = false; if (sent) log('Ofertas de 7 dias enviadas:', sent); }
 }
 
+// 10 dias depois da primeira compra: pede a avaliação (uma vez; quem já avaliou não recebe).
+export const reviewMailOn = () => (getSetting('automsg', {}) || {}).review?.enabled !== false;
+function reviewHtml(name, token) {
+  const first = String(name || '').trim().split(/\s+/)[0] || ''; const subject = first ? `${first}, o que está achando da Wapp TV?` : 'O que está achando da Wapp TV?';
+  return { subject, html: renderTemplate({ title: subject, message: 'Dê sua nota e, se quiser, deixe um comentário. Leva menos de 1 minuto.\nAlguma coisa não está funcionando bem? Conte para a gente resolver.', creds: null, ctaLabel: 'Dar minha nota ⭐', ctaUrl: `${new URL(emailLinks().portal).origin}/avaliar/?t=${token}` }) };
+}
+let reviewRunning = false;
+export async function runReviewEmails() {
+  const emCfg = emailConfig(); if (reviewRunning || !emCfg.enabled || !reviewMailOn()) return;
+  reviewRunning = true; let sent = 0;
+  try {
+    const ago = (d) => new Date(Date.now() - d * DAY).toISOString();
+    for (const o of all("SELECT * FROM checkout_orders WHERE type='new' AND status='fulfilled' AND amount_cents>0 AND mode!='test' AND line_id IS NOT NULL AND updated_at BETWEEN ? AND ?", ago(14), ago(10))) {
+      const l = cachedLine(Number(o.line_id)); const email = l && (contact(l.id).email || o.payer_email);
+      if (!l || l.trash || !email || daysLeft(l) < 0 || !isBuyer(l.id) || hasReview(l.id) || alreadySent(l.id, 'review10', 'once')) continue;
+      const { subject, html } = reviewHtml(contact(l.id).name || o.payer_name, reviewToken(l.id));
+      const r = await sendEmail(email, subject, html, emCfg.senderRenewal, { promo: true });
+      if (r.ok) { markSent(l.id, 'review10', 'once', r.id); sent++; }
+    }
+  } catch (e) { log('runReviewEmails erro:', e.message); } finally { reviewRunning = false; if (sent) log('Pedidos de avaliação enviados:', sent); }
+}
+
 // Varredura periódica: envia os e-mails por TEMPO (antes/depois de vencer), uma vez por ciclo.
 let autoRunning = false;
 export async function runAutoEmails() {
@@ -768,7 +791,8 @@ export function emailMap() {
       { title: '2. Compra', hint: 'Para quem parou no pagamento e para quem acabou de assinar.', items: [
         row('cart_1h', 'Faltou pagar', '1 hora depois de gerar o Pix ou digitar os dados e não pagar', cartConfig().enabled, [cartConfig().coupon], 'mensagens-compra'),
         row('welcome', 'Compra confirmada', 'Na hora, com usuário e senha', welcomeConfig().enabled, [], 'mensagens-compra'),
-        a('upsell7', 'Oferta de 3 meses ou 1 ano', '7 dias depois de assinar o mensal')] },
+        a('upsell7', 'Oferta de 3 meses ou 1 ano', '7 dias depois de assinar o mensal'),
+        row('review10', 'Pedir avaliação', '10 dias depois de assinar', reviewMailOn(), [], 'avaliacoes')] },
       { title: '3. Indicação', hint: 'Para teste e assinante, uma vez por pessoa.', items: [
         row('referral_invite', 'Indique e ganhe dinheiro', '24 horas depois de assinar, ou 3 dias depois do teste', inviteConfig().enabled && ref, [], 'mensagens-compra')] },
       { title: '4. Vencimento', hint: 'Não vai para quem tem renovação automática em dia.', items: [
@@ -797,6 +821,7 @@ export function sampleEmail(key) {
     const c = stageCoupon(st);
     return { ...trialHtml(st, name, c, c && c.valid_days > 0 ? until : null), from: emCfg.senderRenewal };
   }
+  if (key === 'review10') return { ...reviewHtml(name, 'exemplo'), from: emCfg.senderRenewal };
   if (key === 'renew_1h') return { ...renewHtml({ name, username, token: 'exemplo' }), from: emCfg.senderRenewal };
   if (key === 'cart_1h') return { ...(() => { const p = one('SELECT id, name FROM sale_plans WHERE active=1 AND is_test=0 AND days BETWEEN 28 AND 31 ORDER BY sort, id LIMIT 1'); const x = { name, email: 'exemplo@exemplo.com', plan_id: p?.id, plan_name: p?.name || 'Mensal' }; return cartHtml(x, null, cartPromo(x), until); })(), from: emCfg.senderRenewal };
   if (key === 'referral_invite') return { ...inviteHtml({ name, username }), from: emCfg.senderRenewal };

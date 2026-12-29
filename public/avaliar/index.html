@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Avaliar — Wapp TV</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <style>
+    :root { --bg:#0b1324; --card:#111c33; --line:#1f2d49; --ink:#e7edf7; --mut:#9fb0c9; --green:#22c55e; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--ink); font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;
+      min-height:100dvh; display:flex; align-items:center; justify-content:center; padding:20px; }
+    .wrap { width:100%; max-width:440px; }
+    .brand { text-align:center; margin-bottom:16px; font-size:26px; font-weight:800; letter-spacing:-.5px; }
+    .brand span { color:var(--green); }
+    .brand small { color:var(--mut); font-size:14px; font-weight:700; }
+    .card { background:var(--card); border:1px solid var(--line); border-top:3px solid var(--green);
+      border-radius:18px; padding:24px 20px; }
+    h1 { font-size:20px; margin:0 0 4px; }
+    .sub { color:var(--mut); font-size:14px; margin:0 0 18px; }
+    button { width:100%; border:0; border-radius:12px; padding:16px; font-size:16px; font-weight:800; cursor:pointer;
+      background:var(--green); color:#04140b; }
+    button:active { transform:translateY(1px); }
+    .note { color:var(--mut); font-size:13px; text-align:center; margin:14px 0 0; line-height:1.5; }
+    .ok { text-align:center; padding:10px 0; }
+    .ok .big { font-size:40px; }
+    .hidden { display:none; }
+    .err { color:#fca5a5; text-align:center; }
+    input.cpf { width:100%; box-sizing:border-box; background:#0e192e; border:1px solid #1f2d49; border-radius:10px; color:#e7edf7; padding:13px; font-size:16px; margin:0 0 12px; }
+  
+    .stars { display:flex; justify-content:center; gap:6px; margin:6px 0 4px; }
+    .stars button { width:52px; height:52px; padding:0; background:none; font-size:38px; line-height:1; color:#33445f; }
+    .stars button.on { color:#facc15; }
+    .word { text-align:center; color:var(--mut); min-height:22px; margin:0 0 14px; font-size:15px; }
+    label.t { display:block; font-size:14px; font-weight:700; margin:0 0 6px; }
+    textarea { width:100%; min-height:92px; background:#0e192e; border:1px solid var(--line); border-radius:12px; color:var(--ink); padding:12px; font:inherit; font-size:16px; }
+    .cnt { text-align:right; color:var(--mut); font-size:12px; margin:4px 0 12px; }
+    .chk { display:flex; gap:10px; align-items:center; font-size:14px; margin:0 0 16px; } .chk input { width:20px; height:20px; flex:none; accent-color:#22c55e; }
+  </style>
+</head>
+<body>
+  <div class="wrap"><div class="brand">Wapp <span>TV</span></div><div class="card" id="card"><p class="sub">Carregando…</p></div></div>
+  <script src="/avaliar/app.js" type="module"></script>
+</body>
+</html>

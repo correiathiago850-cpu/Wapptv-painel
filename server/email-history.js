@@ -5,10 +5,10 @@ import { emailKey, phoneKey } from './coupons.js';
 import { cachedLines } from './lines.js';
 import { STAGES } from './conversions.js';
 
-const OTHER = { trial_welcome: 'Teste liberado (usuário e senha)', welcome: 'Compra confirmada (usuário e senha)', renewed: 'Renovação confirmada', referral_invite: 'Indique e ganhe dinheiro', promo: 'Promoção enviada por você' };
+const OTHER = { trial_welcome: 'Teste liberado (usuário e senha)', welcome: 'Compra confirmada (usuário e senha)', renewed: 'Renovação confirmada', referral_invite: 'Indique e ganhe dinheiro', promo: 'Promoção enviada por você', review10: 'Pedir avaliação' };
 const GROUP = { carrinho: 'Compra', teste: 'Teste', renovacao: 'Renovação', vencimento: 'Vencido' };
 const labelOf = (s) => STAGES[s]?.[1] || OTHER[s] || s;
-const groupOf = (s) => (STAGES[s] ? GROUP[STAGES[s][0]] : s === 'promo' ? 'Promoção' : s === 'referral_invite' ? 'Indicação' : 'Acesso');
+const groupOf = (s) => (STAGES[s] ? GROUP[STAGES[s][0]] : s === 'review10' ? 'Avaliação' : s === 'promo' ? 'Promoção' : s === 'referral_invite' ? 'Indicação' : 'Acesso');
 // Situação no Resend. bad = precisa de atenção.
 const STATUS = {
   delivered: ['Entregue', 'ok'], opened: ['Aberto', 'ok'], clicked: ['Clicou no e-mail', 'ok'],

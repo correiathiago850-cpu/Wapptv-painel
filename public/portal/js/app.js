@@ -627,6 +627,9 @@ async function pageAccount() {
   const refCard = h('a', { class: 'panel panel-pad row', href: '#/indique', style: 'text-decoration:none' },
     h('div', { class: 'who' }, h('strong', {}, 'Indique e Ganhe 🎁'), h('span', { class: 'muted' }, 'Ganhe R$ por cada amigo que assinar')),
     icon('chevron', 20));
+  // Quem já pagou pode avaliar (o link é só dele).
+  const revCard = !me.canReview ? null : h('button', { class: 'panel panel-pad row', type: 'button', style: 'width:100%;text-align:left;color:inherit;font:inherit;cursor:pointer', onclick: async (e) => { const b = e.currentTarget; b.disabled = true; try { location.href = (await post('/me/review-link', {})).url; } catch (x) { toast(x.message, 'err'); b.disabled = false; } } },
+    h('div', { class: 'who' }, h('strong', {}, 'Avaliar a Wapp TV ⭐'), h('span', { class: 'muted' }, 'Dê sua nota e deixe um comentário')), icon('chevron', 20));
 
   return h('div', { class: 'form-grid' },
     h('h1', {}, 'Minha conta'),
@@ -638,7 +641,7 @@ async function pageAccount() {
         h('dt', {}, 'Plano'), h('dd', {}, a.plan.name || '—'),
         h('dt', {}, 'Vencimento'), h('dd', { class: 'num' }, fmtDateTime(a.expDate)),
         h('dt', {}, 'Cliente desde'), h('dd', { class: 'num' }, fmtDate(a.createdAt)))),
-    refCard,
+    refCard, revCard,
     dataForm, pwForm,
     h('button', { class: 'btn', onclick: logout }, icon('logout', 18), 'Sair'));
 }

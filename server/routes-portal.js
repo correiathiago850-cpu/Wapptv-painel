@@ -26,6 +26,7 @@ import { activateCardSubscription, cancelCardSubscription, subByLine, handleSubs
 import { activatePixAuto, cancelPixAuto, pixAutoByLine, applyPixAutoPayment } from './subscriptions-pix.js';
 import { asaasConfig, getPayment as asaasGetPayment } from './asaas.js';
 import { contactAll } from './promos.js';
+import { isBuyer, reviewToken, reviewForm, saveReview, publicReviews } from './reviews.js';
 import { noteConsent, waOptin } from './whatsapp.js';
 import { track, trackClick, linkVisitor, cartOf, claimCart } from './funnel.js';
 import { createPixForOrder, fetchOrderPayment, pixGateway, pixReady } from './pix.js';
@@ -299,7 +300,7 @@ export const portalRoutes = {
     // O link pronto continua guardado criptografado na sessão (ctx.session.extra)
     // só para uso interno do servidor; não é mais exposto ao cliente.
     const packages = appSettings().allow_client_package_change ? CAT.COMBINED_PACKAGES.map((c) => ({ key: c.key, name: c.name, group: c.group })) : [];
-    return { account: customerView(l), lastPayment: lp ? pubPay(lp) : null, settings: pubSettings(), access: null, packages };
+    return { account: customerView(l), lastPayment: lp ? pubPay(lp) : null, canReview: isBuyer(l.id), settings: pubSettings(), access: null, packages };
   },
 
   // Troca o pacote do cliente: UM nome -> muda IPTV e P2P de uma vez (PATCH manage-plan).
@@ -775,6 +776,11 @@ export const portalRoutes = {
   },
 
   // Botão "Ativar renovação automática" do portal: abre a página pessoal já no cartão.
+  // Avaliações: link pessoal de quem já pagou; o checkout mostra só as aprovadas.
+  'POST /me/review-link': (ctx) => { const l = me(ctx); if (!isBuyer(l.id)) fail(400, 'A avaliação é para quem já assinou.'); return { url: `/avaliar/?t=${reviewToken(l.id)}` }; },
+  'GET /review': (ctx) => reviewForm(ctx.query.t),
+  'POST /review': (ctx) => saveReview(ctx.body || {}),
+  'GET /reviews': () => publicReviews(),
   'POST /me/auto-renew': (ctx) => {
     const l = me(ctx);
     if (l.isTrial) return { url: '/checkout/?ativar=1' }; // ainda no teste: primeiro assina (no cartão já fica automático)

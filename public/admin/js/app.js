@@ -4,6 +4,7 @@ import { get, post, setUnauthorizedHandler } from './api.js';
 import { renderLogin, renderSetup } from './views/login.js';
 import { renderDashboard } from './views/dashboard.js';
 import { renderVisits } from './views/visits.js';
+import { renderReviews } from './views/reviews.js';
 import { renderWhatsapp } from './views/whatsapp.js';
 import { renderFunnel } from './views/funnel.js';
 import { renderPromos } from './views/promo.js';
@@ -48,6 +49,7 @@ const NAV = [
   { section: 'Geral' },
   { href: '#/', label: 'Visão geral', icon: 'dashboard', match: /^\/$/ },
   { href: '#/capa-site', label: 'Editar site', icon: 'tv', match: /^\/capa-site/ },
+  { href: '#/avaliacoes', label: 'Avaliações', icon: 'chat', match: /^\/avaliacoes/, badge: 'reviews' },
   { href: '#/funil', label: 'Funil de vendas', icon: 'layers', match: /^\/funil/ },
   { href: '#/visitas', label: 'Visitas do site', icon: 'eye', match: /^\/visitas/ },
   { section: 'Clientes' },
@@ -94,6 +96,7 @@ const ROUTES = [
   [/^\/visitas$/, renderVisits],
   [/^\/funil$/, renderFunnel],
   [/^\/whatsapp$/, renderWhatsapp],
+  [/^\/avaliacoes$/, renderReviews],
   [/^\/enviar-promocao$/, renderPromos],
   [/^\/clientes\/novo$/, renderNewCustomer],
   [/^\/clientes\/(\d+)$/, renderCustomer],
@@ -218,6 +221,8 @@ async function refreshBadges() {
     const t = await get('/tickets?status=open');
     const b = document.getElementById('badge-tickets');
     if (b) { b.textContent = t.total; b.classList.toggle('hidden', !t.total); }
+    const v = await get('/reviews/waiting'); const e = document.getElementById('badge-reviews');
+    if (e) { e.textContent = v.total; e.classList.toggle('hidden', !v.total); }
     const w = await get('/whatsapp/unread'); const c = document.getElementById('badge-whatsapp');
     if (c) { c.textContent = w.total; c.classList.toggle('hidden', !w.total); }
   } catch { /* silencioso */ }

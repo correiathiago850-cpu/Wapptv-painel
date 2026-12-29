@@ -335,12 +335,14 @@ setInterval(() => runWhatsapp().catch(() => {}), 60_000);
 import('./backup.js').then(({ dailyBackup }) => { setTimeout(dailyBackup, 60_000); setInterval(dailyBackup, 6 * 60 * 60 * 1000); }).catch((e) => log('Cópia diária:', e.message));
 // E-mails automáticos (régua): varre os clientes a cada 6h e envia os avisos por tempo.
 // Fica ocioso enquanto o envio estiver desligado ou sem chave do Resend.
-import('./email.js').then(({ runAutoEmails, runTrialEmails, runInviteEmails, runCartEmails, runUpsellEmails, runCardNotices, setupCampaigns, setupReturnOffers, setupCartOffer }) => {
+import('./email.js').then(({ runAutoEmails, runTrialEmails, runInviteEmails, runCartEmails, runUpsellEmails, runReviewEmails, runCardNotices, setupCampaigns, setupReturnOffers, setupCartOffer }) => {
   try { setupCampaigns(); setupReturnOffers(); setupCartOffer(); } catch (e) { log('Ajuste dos cupons falhou:', e.message); }
   setTimeout(() => runInviteEmails().catch(() => {}), 240_000);
   setTimeout(() => runCartEmails().catch(() => {}), 200_000);
   setInterval(() => runCartEmails().catch(() => {}), 10 * 60 * 1000);
   setTimeout(() => runUpsellEmails().catch(() => {}), 270_000);
+  setTimeout(() => runReviewEmails().catch(() => {}), 330_000);
+  setInterval(() => runReviewEmails().catch(() => {}), 60 * 60 * 1000);
   setInterval(() => runUpsellEmails().catch(() => {}), 60 * 60 * 1000);
   setTimeout(() => runCardNotices().catch(() => {}), 300_000);
   setInterval(() => runCardNotices().catch(() => {}), 4 * 60 * 60 * 1000);
