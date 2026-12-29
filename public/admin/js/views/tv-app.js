@@ -3,25 +3,17 @@ import { h, toast, fmtInt } from '../ui.js';
 import { put } from '../api.js';
 
 const field = (id, label, el, hint) => { el.id = id; return h('div', { class: 'field' }, h('label', { for: id }, label), el, h('span', { class: 'hint' }, hint)); };
-const TRIAL = [
-  ['off', 'Desligado', 'Quem não tem conta vê "Ainda não tenho uma conta" e o QR code de compra.'],
-  ['ask', 'Perguntar antes', 'O app abre com dois botões: "Assistir grátis por 4 horas" e "Já tenho conta".'],
-  ['auto', 'Começar sozinho', 'O app abre pela primeira vez já com o teste de 4 horas ligado.'],
-];
 
 export function tvPanel({ settings: s, items }, { switchBtn, switchRow }) {
   const save = (tv, msg) => put('/settings', { tv }).then(() => toast(msg));
-  // Teste automático
-  const hint = h('p', { class: 'hint' });
-  const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Teste automático na TV', style: 'flex-wrap:wrap' });
-  const draw = () => {
-    seg.replaceChildren(...TRIAL.map(([v, l]) => h('button', { type: 'button', class: v === s.trial ? 'on' : '', 'aria-pressed': String(v === s.trial), onclick: async () => {
-      const old = s.trial; s.trial = v; draw();
-      try { await save({ trial: v }, `Teste na TV: ${l.toLowerCase()}.`); } catch (e) { s.trial = old; draw(); toast(e.message, 'err'); }
-    } }, l)));
-    hint.textContent = TRIAL.find((t) => t[0] === s.trial)[2];
-  };
-  draw();
+  // Teste grátis: uma chave liga; a segunda só aparece com o teste ligado.
+  const ask = switchBtn('Perguntar antes de começar', s.trial === 'ask', (v) => save({ trial: v ? 'ask' : 'auto' }, v ? 'A TV vai perguntar antes.' : 'O teste vai começar sozinho.'));
+  const askRow = switchRow('Perguntar antes de começar', 'Ligado: a TV mostra "Assistir grátis por 4 horas" e "Já tenho conta". Desligado: o teste começa sozinho quando o cliente abre o app pela primeira vez.', ask);
+  askRow.style.paddingLeft = '16px'; askRow.hidden = s.trial === 'off';
+  const trial = switchBtn('Teste grátis de 4 horas', s.trial !== 'off', async (v) => {
+    await save({ trial: v ? 'auto' : 'off' }, `Teste grátis ${v ? 'ligado' : 'desligado'}.`);
+    ask.set(false); askRow.hidden = !v;
+  });
   const sales = switchBtn('QR code de pagamento na TV', s.sales, (v) => save({ sales: v }, `QR code de pagamento ${v ? 'ativado' : 'desativado'}.`));
   const support = switchBtn('QR code do suporte', s.support_qr, (v) => save({ support_qr: v }, `QR code do suporte ${v ? 'ativado' : 'desativado'}.`));
 
@@ -49,8 +41,8 @@ export function tvPanel({ settings: s, items }, { switchBtn, switchRow }) {
     h('p', { class: 'hint' }, 'O caminho completo de cada pessoa está em Funil de vendas, com a origem "App Fire TV", "App Google TV"...')) : null;
 
   return h('div', { class: 'panel panel-pad' }, h('h3', {}, 'App de TV (Fire TV, Google TV e projetor)'),
-    h('strong', {}, 'Teste grátis automático'), h('div', { style: 'margin:8px 0' }, seg), hint,
-    switchRow('QR code de pagamento na TV', 'Aparece quando o teste ou a assinatura vence, e para quem ainda não tem conta. Deixe desligado na versão enviada para a Play Store e a Amazon: as lojas não aceitam pagamento por fora.', sales),
+    switchRow('Teste grátis de 4 horas', 'Quem instala o app na TV pode assistir 4 horas sem pagar.', trial), askRow,
+    switchRow('QR code de pagamento na TV', 'Aparece quando o teste ou a assinatura vence, e para quem ainda não tem conta. Não use na versão da Play Store e da Amazon.', sales),
     switchRow('QR code do suporte (WhatsApp)', 'Aparece em Config, no app de TV.', support),
-    form, sum);
+    h('details', { style: 'margin-top:14px' }, h('summary', { style: 'cursor:pointer;font-weight:600' }, 'Mais opções (link do QR code, servidor e limites)'), form), sum);
 }
