@@ -1,6 +1,7 @@
 // Configurações divididas em 3 telas: Portal do cliente, Aplicativo Wapp TV e
 // Sistema (API + senha do painel). Cada tela salva só os seus campos (o backend
 // atualiza apenas o que recebe).
+import { tvPanel } from './tv-app.js';
 import { h, icon, toast, copyText, fmtDate, fmtDateTime } from '../ui.js';
 import { get, put, post } from '../api.js';
 
@@ -200,7 +201,7 @@ function demoPanel(acc) {
 
 // ---------- Aplicativo Wapp TV (app do celular) ----------
 export async function renderAppConfig() {
-  const [{ settings: s }, demo] = await Promise.all([get('/settings'), get('/demo-account')]);
+  const [{ settings: s }, demo, tv] = await Promise.all([get('/settings'), get('/demo-account'), get('/tv-report')]);
   const server = h('input', { class: 'input', type: 'url', value: s.server_url || '', maxlength: 500, placeholder: 'http://seu-servidor:8080/get.php?username=USUARIO&password=SENHA&type=m3u_plus' });
   const serverBackup = h('input', { class: 'input', type: 'url', value: s.server_url_backup || '', maxlength: 500, placeholder: 'http://servidor-reserva:8080' });
   const swapBtn = h('button', { class: 'btn', type: 'button', onclick: async () => {
@@ -256,7 +257,7 @@ export async function renderAppConfig() {
   return h('div', {},
     h('div', { class: 'page-head' }, h('h1', {}, 'Aplicativo Wapp TV')),
     h('p', { class: 'muted' }, 'Configurações lidas pelo aplicativo de celular/TV.'),
-    h('div', { class: 'stack' }, apkPanel(s.apk_download !== false), appButtonsPanel(s.app_buttons), demoPanel(demo), form));
+    h('div', { class: 'stack' }, tvPanel(tv, { switchBtn, switchRow }), apkPanel(s.apk_download !== false), appButtonsPanel(s.app_buttons), demoPanel(demo), form));
 }
 
 // ---------- Sistema: conexão com a API + senha do painel ----------

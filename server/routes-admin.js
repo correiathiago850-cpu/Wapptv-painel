@@ -1,5 +1,6 @@
 // Rotas /api/admin/*. Cada operação de cliente chama o endpoint real da API
 // listado no prompt. Nada aqui simula resposta da API.
+import { saveTv, tvSettings, tvReport, platformName } from './tv.js';
 import { createHash } from 'node:crypto';
 import * as CAT from './catalog.js';
 import { getActivations, activationItem, requestActivation, refreshPending, loginOnly } from './apps.js';
@@ -436,6 +437,7 @@ export const adminRoutes = {
       fromEmail: from(o), retryAt: o.status === 'error' ? o.retry_at : null,
       ref: o.ref, type: o.type, planName: o.plan_name, amountCents: o.amount_cents,
       status: o.status, mpStatus: o.mp_status, hasPayment: !!o.mp_payment_id, mode: o.mode,
+      tv: o.tv_platform ? platformName(o.tv_platform) : null,
       payer: o.payer_name || p.name || null, note: res.note || null, createdAt: o.created_at, updatedAt: o.updated_at,
     }; }) };
   },
@@ -1149,6 +1151,7 @@ export const adminRoutes = {
   },
 
   // ---------- Configurações ----------
+  'GET /tv-report': () => ({ settings: tvSettings(), items: tvReport() }),
   'GET /settings': () => {
     const c = apiConfig();
     const mask = (k) => (k ? `${k.slice(0, 3)}••••${k.slice(-4)}` : '');
@@ -1273,6 +1276,7 @@ export const adminRoutes = {
       next.app_buttons = { ...cur.app_buttons };
       for (const k of APP_BUTTONS) if (typeof b.app_buttons[k] === 'boolean') next.app_buttons[k] = b.app_buttons[k];
     }
+    if (b.tv && typeof b.tv === 'object') next.tv = saveTv(cur.tv, b.tv);
     if (b.zuxo_code !== undefined) next.zuxo_code = str(b.zuxo_code, 40, 'Código do Zuxo Player') || '';
     if (typeof b.apk_download === 'boolean') next.apk_download = b.apk_download;
     if (b.app_renew_button_text !== undefined) next.app_renew_button_text = str(b.app_renew_button_text, 30, 'Texto do botão Renovar') || '';

@@ -85,9 +85,19 @@ export function funnelReport(days = 30, step = '') {
   const idx = (k) => { const m = new Map(); for (const p of ppl.values()) if (p[k] && !m.has(p[k])) m.set(p[k], p); return m; };
   const byDev = idx('device_id'); const byMail = idx('email_key'); const byPhone = idx('phone_key');
   const find = (o) => byDev.get(o.device_id) || byMail.get(emailKey(o.payer_email)) || byPhone.get(phoneKey(o.payer_whatsapp));
+  // Leu o QR code da TV no celular: é a mesma pessoa da TV. Junta as duas visitas numa linha só.
+  for (const k of all('SELECT d.visitor, l.web_device, l.opened_at FROM tv_links l JOIN tv_devices d ON d.id=l.device WHERE l.web_device IS NOT NULL AND l.opened_at>=? ORDER BY l.opened_at', since)) {
+    const tv = ppl.get(k.visitor); const cel = byDev.get(k.web_device);
+    if (!tv || !cel || cel === tv || Date.parse(cel.first_at) < Date.parse(k.opened_at) - 60_000) continue;
+    for (const [s, at] of cel.steps) if (!tv.steps.has(s) || tv.steps.get(s) < at) tv.steps.set(s, at);
+    for (const c of ['name', 'email', 'email_key', 'phone', 'phone_key', 'plan_name', 'ref_code']) tv[c] ||= cel[c];
+    if (cel.last_at > tv.last_at) tv.last_at = cel.last_at;
+    ppl.delete(cel.visitor); byDev.set(k.web_device, tv);
+    if (tv.email_key) byMail.set(tv.email_key, tv); if (tv.phone_key) byPhone.set(tv.phone_key, tv);
+  }
   let outside = 0;
   for (const o of all("SELECT * FROM checkout_orders WHERE type='new' AND created_at>=? AND mode!='test' ORDER BY id", since)) {
-    const p = find(o); const free = !(o.amount_cents > 0);
+    const p = (o.tv_visitor && ppl.get(o.tv_visitor)) || find(o); const free = !(o.amount_cents > 0);
     if (!p) { if (!free && paid(o)) outside++; continue; }
     if (free) { if (['test_fulfilled', 'fulfilled'].includes(o.status)) // teste liberado é gravado como "test_fulfilled"
       p.steps.set('teste_fez', o.created_at); } else {

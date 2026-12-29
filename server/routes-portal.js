@@ -21,6 +21,7 @@ import { mpConfig, createPreference, createPixPayment, createCardPayment, setSub
 import { noteRepeat } from './trial-repeats.js';
 import { FINAL, createOrder, fulfillOrder, orderByRef, orderPublic, fulfillFreeTrial, existingTrialCredentials, reserveFreeTrial, releaseFreeTrial, trialRef } from './checkout.js';
 import { trialKey } from './client-ip.js';
+import { tvStart, tvLink, tvStatus, tvTag } from './tv.js';
 import { refOwner, refConfig, balance, clientHistory, clientPayouts, getPixKeyMasked, setPixKey, requestPixPayout, requestDaysPayout, daySwapOptions } from './referrals.js';
 import { activateCardSubscription, cancelCardSubscription, subByLine, handleSubscriptionWebhook, canKeepCard, switchPlanSameCard } from './subscriptions.js';
 import { activatePixAuto, cancelPixAuto, pixAutoByLine, applyPixAutoPayment } from './subscriptions-pix.js';
@@ -180,7 +181,7 @@ function me(ctx) {
 }
 
 // Regras de quem pode entrar no portal + abertura da sessão (senha ou link do e-mail).
-function openPortal(ctx, line, username, password) {
+export function openPortal(ctx, line, username, password) {
   // Contas "somente app": usuários que o lojista marcou para NÃO acessar o portal
   // do cliente (ex.: conta de teste). Continuam funcionando no aplicativo.
   const blocked = (appSettings().portal_blocked_usernames || []).map((u) => String(u).trim().toLowerCase()).filter(Boolean);
@@ -415,6 +416,17 @@ export const portalRoutes = {
   // Voltou pelo e-mail "faltou pouco": preenche o que a própria pessoa tinha digitado.
   'GET /checkout/volta': (ctx) => cartOf(ctx.query.t),
 
+  // ---------- App de TV: teste automático e QR code (tv.js) ----------
+  'POST /tv/start': (ctx) => tvStart(ctx),
+  'POST /tv/link': (ctx) => tvLink(ctx, async (u, p) => {
+    const key = `tv:${ctx.ip}`;
+    if (!loginAllowed(key)) fail(429, 'Muitas tentativas. Aguarde 15 minutos e tente de novo.');
+    const r = await verifyCustomer(u, p);
+    if (!r.valid && r.line) loginFailed(key);
+    return r;
+  }),
+  'GET /tv/status': (ctx) => tvStatus(ctx),
+
   // ---------- Checkout com Mercado Pago (Checkout Pro) ----------
   // Base pública do site (para back_urls e webhook do Mercado Pago).
   // Cria o pedido + a preferência e devolve o link de pagamento do Mercado Pago.
@@ -434,7 +446,7 @@ export const portalRoutes = {
     const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(b.planId));
     if (!plan) fail(400, 'Plano indisponível.');
     { b.whatsapp = phoneOrFail(b.whatsapp); noteConsent(b); }
-    const order = createOrder({ type: 'new', plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), emailSrc: b.em }, coupon: b.coupon, ref: b.ref });
+    const order = createOrder({ type: 'new', plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), emailSrc: b.em, tv: tvTag(ctx) }, coupon: b.coupon, ref: b.ref });
     const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
     try {
       const pref = await createPreference({ ref: order.ref, planId: plan.id, planName: plan.name, amountCents: order.amount_cents, payerName: order.payer_name, payerEmail: order.payer_email, type: 'new' }, baseUrl);
@@ -454,7 +466,7 @@ export const portalRoutes = {
     if (!plan) fail(400, 'Plano indisponível.');
     const lineId = ctx.session ? (cachedLine(ctx.session.subject)?.id ?? null) : null;
     if (!lineId || b.whatsapp) { b.whatsapp = phoneOrFail(b.whatsapp); noteConsent(b); }
-    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), emailSrc: b.em }, coupon: b.coupon, ref: b.ref });
+    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), emailSrc: b.em, tv: tvTag(ctx) }, coupon: b.coupon, ref: b.ref });
     const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
     try {
       const pref = await createPreference({ ref: order.ref, planId: plan.id, planName: plan.name, amountCents: order.amount_cents, payerName: order.payer_name, payerEmail: order.payer_email, type: order.type }, baseUrl, { restrictTo: 'ticket' });
@@ -472,7 +484,7 @@ export const portalRoutes = {
     if (!plan) fail(400, 'Plano indisponível.');
     const lineId = ctx.session ? (cachedLine(ctx.session.subject)?.id ?? null) : null;
     if (!lineId || b.whatsapp) { b.whatsapp = phoneOrFail(b.whatsapp); noteConsent(b); }
-    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), emailSrc: b.em }, coupon: b.coupon, ref: b.ref });
+    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), emailSrc: b.em, tv: tvTag(ctx) }, coupon: b.coupon, ref: b.ref });
     return { ref: order.ref, amountCents: order.amount_cents, nextCents: order.type === 'new' && !isFirstOnly(order.coupon_code) && order.next_cents > order.amount_cents ? order.next_cents : null, days: order.days, publicKey: mpConfig().publicKey };
   },
 
@@ -537,7 +549,7 @@ export const portalRoutes = {
     if (!plan) fail(400, 'Plano indisponível.');
     const lineId = ctx.session ? (cachedLine(ctx.session.subject)?.id ?? null) : null;
     if (!lineId || b.whatsapp) { b.whatsapp = phoneOrFail(b.whatsapp); noteConsent(b); }
-    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), emailSrc: b.em }, coupon: b.coupon, ref: b.ref });
+    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), emailSrc: b.em, tv: tvTag(ctx) }, coupon: b.coupon, ref: b.ref });
     const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
     try {
       // Segue o seletor do painel NA HORA: Asaas gera QR Asaas, Mercado Pago gera QR MP.
@@ -581,7 +593,7 @@ export const portalRoutes = {
     }
     let done;
     try {
-      const order = createOrder({ type: 'new', plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx) }, ref: b.ref });
+      const order = createOrder({ type: 'new', plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), tv: tvTag(ctx) }, ref: b.ref });
       done = await fulfillFreeTrial(order, ipKey, resv.id);
     } catch (e) { releaseFreeTrial(resv.id); throw e; }
     const pub = orderPublic(done);

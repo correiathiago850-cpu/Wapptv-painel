@@ -7,12 +7,13 @@ import { readFile, stat } from 'node:fs/promises';
 import { resolve, extname, normalize, sep } from 'node:path';
 import { config, ROOT } from './env.js';
 import { one, appPublicConfig, appSettings, restoreServerLinkIfMissing } from './db.js';
-import { ensureAdmin, readSession } from './auth.js';
+import { ensureAdmin, readSession, destroySession, sessionCookie } from './auth.js';
 import { open } from './crypto-box.js';
 import { adminRoutes } from './routes-admin.js';
 import { runWhatsapp, verifyWebhook, receive } from './whatsapp.js';
 import { promoTarget } from './promos.js';
-import { portalRoutes } from './routes-portal.js';
+import { portalRoutes, openPortal } from './routes-portal.js';
+import { tvOpen } from './tv.js';
 import { affiliateRoutes } from './routes-affiliate.js';
 import { HttpError, log } from './util.js';
 import { serveDemo } from './demo.js';
@@ -323,6 +324,14 @@ const server = createServer(async (req, res) => {
   if (url.pathname.startsWith('/p/')) {
     const bot = /whatsapp|facebookexternalhit|bot|preview/i.test(req.headers['user-agent'] || '');
     res.writeHead(302, { ...SECURITY_HEADERS, Location: promoTarget(url.pathname.slice(3), !bot && req.method === 'GET'), 'Cache-Control': 'no-store' });
+    return res.end();
+  }
+  // QR code mostrado na TV: o celular entra na conta certa e segue para o pagamento.
+  if (/^\/t\/[A-Za-z0-9]{8}\/?$/.test(url.pathname) && req.method === 'GET') {
+    const cookies = []; const ctx = { req, ip: clientIp(req), secure: isSecure(req), setCookie: (c) => cookies.push(c) };
+    let to = '/checkout/';
+    try { to = await tvOpen(ctx, url.pathname.slice(3, 11).toUpperCase(), openPortal, () => { destroySession(req, 'customer'); ctx.setCookie(sessionCookie('customer', null, ctx.secure)); }); } catch (e) { log('QR da TV:', e?.message || e); }
+    res.writeHead(302, { ...SECURITY_HEADERS, Location: to, 'Cache-Control': 'no-store', ...(cookies.length ? { 'Set-Cookie': cookies } : {}) });
     return res.end();
   }
   return serveStatic(req, res, url.pathname);

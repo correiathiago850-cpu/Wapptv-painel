@@ -388,6 +388,8 @@ export function appPublicConfig() {
     supportWhatsapp: s.support_whatsapp || '', // "Ajuda" (WhatsApp)
     renewButtonText: s.app_renew_button_text || '', // texto do botão "Renovar / Assinar" (cliente logado)
     buttons: Object.fromEntries(APP_BUTTONS.map((k) => [k, s.app_buttons?.[k] !== false])), // liga/desliga
+    // App de TV (ver tv.js): teste automático, QR code de pagamento e servidor próprio das TVs.
+    tv: { trial: s.tv?.trial || 'off', sales: Boolean(s.tv?.sales), supportQr: Boolean(s.tv?.support_qr), serverUrl: s.tv?.server_url || '' },
   };
 }
 

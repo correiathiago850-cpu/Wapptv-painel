@@ -80,6 +80,7 @@ export async function renderCheckoutOrders({ navigate }) {
           h('div', { class: 'plan-head' },
             h('div', { class: 'plan-title' }, o.planName || '(plano)',
               o.type === 'renew' ? h('span', { class: 'pill' }, 'Renovação') : null,
+              o.tv ? h('span', { class: 'pill info' }, `TV: ${o.tv}`) : null,
               o.mode === 'test' ? h('span', { class: 'pill' }, 'Modo teste') : null),
             h('div', { class: 'plan-price' }, h('strong', {}, fmtMoney(o.amountCents)),
               h('span', { class: 'muted' }, ` · ${o.payer || 'sem nome'} · ${fmtDateTime(o.createdAt)}`))),

@@ -72,6 +72,8 @@ export function createOrder({ type = 'new', lineId = null, plan, payer = {}, cou
     refToken, type, lineId, plan.id, plan.name, amountCents, plan.days, plan.screens || 1,
     (payer.name || '').slice(0, 120) || null, (payer.email || '').slice(0, 160) || null, (payer.whatsapp || '').slice(0, 40) || null,
     couponCode, refCode, mpConfig().mode || 'test', payer.device || '', bonusDays, offer?.token || null, payer.deviceId || '', cpfKey(payer.cpf), cleanSrc(payer.emailSrc), nextCents, nowIso(), nowIso());
+  // Veio do QR code da TV: guarda de qual (a TV recebe o acesso sozinha e o funil mostra a origem).
+  if (payer.tv) run('UPDATE checkout_orders SET tv_code=?, tv_visitor=?, tv_platform=? WHERE id=?', payer.tv.code || null, payer.tv.visitor, payer.tv.platform, Number(r.lastInsertRowid));
   return one('SELECT * FROM checkout_orders WHERE id=?', Number(r.lastInsertRowid));
 }
 
@@ -500,6 +502,6 @@ export function orderPublic(order) {
     : (order.status === 'mismatch' ? 'O valor pago foi menor que o do pedido. Fale com o suporte para a gente resolver.' : null);
   return {
     ref: order.ref, status: order.status, mpStatus: order.mp_status || null, planName: order.plan_name, amountCents: order.amount_cents,
-    paid, needsSupport, type: order.type, test: (order.mode === 'test'), credentials, note,
+    paid, needsSupport, tv: Boolean(order.tv_code), type: order.type, test: (order.mode === 'test'), credentials, note,
   };
 }

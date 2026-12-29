@@ -244,6 +244,7 @@ async function renderSuccess(d) {
   view.replaceChildren(el('div', { class: 'co' }, el('div', { class: 'panel done' },
     el('h4', {}, isTrial ? 'Teste grátis liberado! 🎉' : d.type === 'new' ? 'Assinatura confirmada! 🎉' : isRenew ? 'Renovação confirmada! 🎉' : 'Acesso liberado! 🎉'),
     el('p', { class: 'lead' }, c.username ? (d.note || (isTrial ? 'Este é o seu acesso. Ele vale por 4 horas:' : 'Este é o seu acesso:')) : 'Seu acesso foi liberado com sucesso.'),
+    d.tv ? el('p', { class: 'lead' }, el('b', {}, '📺 Olhe para a sua TV: ela já entra sozinha.')) : null,
     c.username ? el('div', { class: 'creds' }, row('Usuário', c.username), row('Senha', c.password), copy) : null,
     isRenew ? portalButton('Portal do Cliente', '/area-cliente/#/', 'btn-green', c) : [
       step('📺 Para assistir na TV', portalButton('Ativar na TV', '/area-cliente/#/aplicativos', 'btn-green', c),
