@@ -24,11 +24,12 @@ export async function apkInfo() {
   return cache.info;
 }
 
-/** Entrega o APK pelo próprio site, aceitando continuar um download interrompido. */
-export async function serveApk(req, res) {
+/** Entrega o APK pelo próprio site, aceitando continuar um download interrompido.
+ *  [tv]: versão de TV em teste (ramificação "apk-tv"), em wapptv.tv/tv. Não aparece no site. */
+export async function serveApk(req, res, tv = false) {
   const away = (to) => { res.writeHead(302, { Location: to, 'Cache-Control': 'no-store' }); res.end(); };
   if (!apkOn()) return away('/baixar/');
-  const v = await apkInfo();
+  const v = tv ? { file: 'wapptv-tv.apk' } : await apkInfo();
   if (!v) return away('/baixar/?erro=1');
   const range = /^bytes=\d*-\d*$/.test(req.headers.range || '') ? { Range: req.headers.range } : {};
   const ctl = new AbortController();
@@ -36,7 +37,7 @@ export async function serveApk(req, res) {
   const wait = setTimeout(() => ctl.abort(), 20_000);
   let r;
   try {
-    r = await fetch(`${RAW}/${v.file}`, { headers: { ...range, 'Accept-Encoding': 'identity' }, signal: ctl.signal });
+    r = await fetch(`${tv ? RAW.replace(/apk$/, 'apk-tv') : RAW}/${v.file}`, { headers: { ...range, 'Accept-Encoding': 'identity' }, signal: ctl.signal });
     if (r.status !== 200 && r.status !== 206) throw new Error(`HTTP ${r.status}`);
   } catch (e) { clearTimeout(wait); log('Download do aplicativo falhou:', e.message); return res.destroyed ? undefined : away('/baixar/?erro=1'); }
   clearTimeout(wait);

@@ -290,6 +290,7 @@ const server = createServer(async (req, res) => {
   }
   if (url.pathname === '/baixar') { res.writeHead(301, { Location: '/baixar/' }); return res.end(); }
   if (url.pathname === '/baixar/wapptv.apk' && (req.method === 'GET' || req.method === 'HEAD')) return serveApk(req, res).catch((e) => { log('Download do aplicativo:', e?.message || e); if (!res.headersSent) res.writeHead(500); res.end(); });
+  if (/^\/tv(\.apk|\/)?$/i.test(url.pathname) && (req.method === 'GET' || req.method === 'HEAD')) return serveApk(req, res, true).catch((e) => { log('Download do aplicativo de TV:', e?.message || e); if (!res.headersSent) res.writeHead(500); res.end(); });
   if (url.pathname === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
   // Conta ADM de teste do app (catálogo fictício no formato do Xtream).
   if (url.pathname.startsWith('/demo/')) {
