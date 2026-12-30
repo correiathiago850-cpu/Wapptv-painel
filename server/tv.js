@@ -72,6 +72,15 @@ function device(b, steps = []) {
 }
 const mark = (v, s, at) => run('INSERT INTO funnel_steps(visitor, step, first_at, last_at) VALUES(?,?,?,?) ON CONFLICT(visitor, step) DO UPDATE SET last_at=excluded.last_at', v, s, at, at);
 
+/** A TV pergunta se já usou o teste, para não oferecer de novo (não cria nada). */
+export function tvUsed(ctx) {
+  limit(`used:${ctx.ip}`, 60);
+  const raw = String(ctx.body?.device || '');
+  if (!/^[A-Za-z0-9_-]{12,80}$/.test(raw)) return { ok: true, used: false };
+  const id = `tv${createHash('sha256').update(raw).digest('hex').slice(0, 30)}`;
+  return { ok: true, used: Boolean(existingTrialCredentials(id) || one("SELECT 1 AS x FROM checkout_orders WHERE tv_visitor=? AND amount_cents=0 AND status IN ('fulfilled','test_fulfilled')", id)) };
+}
+
 // ---------- teste automático ----------
 const running = new Set();
 export async function tvStart(ctx) {
