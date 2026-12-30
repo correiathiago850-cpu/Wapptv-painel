@@ -2,6 +2,7 @@
 //   tv_devices = cada TV que abriu o app (aparelho, teste feito, conta em uso).
 //   tv_links   = cada QR code mostrado: o celular abre /t/CODIGO e a TV fica perguntando
 //                se já foi pago. Só a TV sabe o "segredo", então só ela recebe o acesso.
+import { payLink } from './pay-link.js';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { db, one, all, run, appSettings, audit } from './db.js';
 import { seal, open } from './crypto-box.js';
@@ -165,6 +166,9 @@ export async function tvOpen(ctx, code, openPortal, logout) {
       const c = cachedLine(l.line_id); const full = c ? await fetchLineWithPassword(c.username) : null;
       if (full && !full.trash && Number(full.id) === Number(l.line_id)) { openPortal(ctx, full, full.username, full.password || ''); return `/checkout/?ativar=1${src}`; }
     } catch (e) { log('QR da TV: não entrou na conta:', e.message); }
+    // Conta sem acesso ao portal (ou fornecedor sem resposta): paga do mesmo jeito, na mesma conta.
+    const c = cachedLine(l.line_id);
+    if (c && !c.trash) return `/checkout/?acesso=${payLink(c.id).token}${src}`;
   }
   return `/checkout/?tv=1${src}`;
 }

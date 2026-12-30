@@ -42,7 +42,7 @@ export function tvPanel({ settings: s, items }, { switchBtn, switchRow }) {
 
   return h('div', { class: 'panel panel-pad' }, h('h3', {}, 'App de TV (Fire TV, Google TV e projetor)'),
     switchRow('Teste grátis de 4 horas', 'Quem instala o app na TV pode assistir 4 horas sem pagar.', trial), askRow,
-    switchRow('QR code de pagamento na TV', 'Aparece quando o teste ou a assinatura vence, e para quem ainda não tem conta. Não use na versão da Play Store e da Amazon.', sales),
-    switchRow('QR code do suporte (WhatsApp)', 'Aparece em Config, no app de TV.', support),
+    switchRow('QR code de pagamento na TV', 'Aparece em Config (para pagar antes de vencer), quando o teste ou a assinatura vence, e para quem ainda não tem conta. Não use na versão da Play Store e da Amazon.', sales),
+    switchRow('QR code do suporte (WhatsApp)', 'Aparece em Config, no app de TV. Com o pagamento ligado, vira o botão "Precisa de ajuda?".', support),
     h('details', { style: 'margin-top:14px' }, h('summary', { style: 'cursor:pointer;font-weight:600' }, 'Mais opções (link do QR code, servidor e limites)'), form), sum);
 }

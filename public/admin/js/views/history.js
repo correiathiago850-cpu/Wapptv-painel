@@ -9,7 +9,7 @@ const LABELS = {
   'customer.bonus48h': '48 horas adicionadas', 'customer.activate': 'Teste convertido em cliente',
   'customer.plan': 'Plano alterado', 'customer.recreate': 'Recriado com nova senha', 'customer.delete': 'Cliente excluído',
   'trial_coupon.catchup': 'Cupom enviado a quem fez teste antes',
-  'site.cover': 'Site alterado', 'promo.link': 'Promoção criada para o WhatsApp', 'whatsapp.config': 'Configuração do WhatsApp automático', 'backup.download': 'Cópia de segurança baixada',
+  'site.cover': 'Site alterado', 'customer.pay_link': 'Link de pagamento criado', 'promo.link': 'Promoção criada para o WhatsApp', 'whatsapp.config': 'Configuração do WhatsApp automático', 'backup.download': 'Cópia de segurança baixada',
   'email_key.read': 'Chave de leitura do Resend cadastrada',
   'renew.paid_failed': 'Renovação paga não entrou', 'order.paid_failed': 'Pedido pago não liberado', 'order.reprocess': 'Pedido reprocessado', 'order.resolved': 'Problema marcado como resolvido', 'sub.first_refused': '1ª cobrança do cartão recusada',
   'renew.bonus_failed': 'Bônus não entrou: adicionar dias à mão',

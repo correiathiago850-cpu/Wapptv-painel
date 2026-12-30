@@ -262,6 +262,12 @@ export async function fulfillOrder(order, payment, { force = false } = {}) {
       catch (e) { failOrder(order, 'a renovação falhou', e); return orderByRef(order.ref); }
     }
     recordPayment(order, order.line_id, payment, testMode);
+    // Acesso sem dados: guarda o que a pessoa digitou ao pagar. O que já estava na ficha não muda.
+    if (!testMode) try {
+      const user = cachedLine(order.line_id)?.username; const nm = order.payer_name && order.payer_name !== user ? order.payer_name : null;
+      run(`INSERT INTO profiles(line_id, name, email, phone, updated_at) VALUES(?,?,?,?,?) ON CONFLICT(line_id) DO UPDATE SET name=COALESCE(NULLIF(name,''), excluded.name),
+        email=COALESCE(NULLIF(email,''), excluded.email), phone=COALESCE(NULLIF(phone,''), excluded.phone), updated_at=excluded.updated_at`, order.line_id, nm, order.payer_email || null, order.payer_whatsapp || null, nowIso());
+    } catch (e) { log('Dados do acesso não guardados:', order.ref, e.message); }
     // Mantém o plano atual do cliente salvo (para o Pix de renovação e a confirmação).
     if (plan) { try { run('UPDATE profiles SET plan_id=?, updated_at=? WHERE line_id=?', plan.id, nowIso(), order.line_id); } catch { /* best-effort */ } }
     setOrder(order.id, { status: testMode ? 'test_fulfilled' : 'fulfilled', mp_payment_id: String(payment.id), mp_status: payment.status });

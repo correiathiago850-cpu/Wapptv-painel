@@ -1,3 +1,4 @@
+import { openPayLink } from './pay-link.js';
 import { openWa } from '../wa.js';
 import { h, icon, meter, pill, displayName, fmtInt, fmtDate, empty, debounce, actionMenu, formModal, confirmModal, copyText, toast, waHref } from '../ui.js';
 import { get, post, catalog } from '../api.js';
@@ -81,6 +82,7 @@ export async function renderCustomers({ query, navigate }) {
     { label: 'Ver / copiar senha', icon: 'key', onClick: () => showPass(c) },
     { label: 'Definir nova senha', icon: 'key', onClick: () => newPass(c) },
     { label: 'Copiar usuário', icon: 'copy', onClick: () => copyText(c.username) },
+    { label: 'Link de pagamento', icon: 'wallet', onClick: () => openPayLink(c.id) },
     { label: 'Enviar promoção', icon: 'whatsapp', onClick: () => openPromo(`l${c.id}`) },
     waHref(c.whatsapp, c.profile?.phone) ? { label: 'Abrir WhatsApp', icon: 'whatsapp', onClick: () => waOpen(c) } : null,
   ], { label: `Ações de ${displayName(c)}` });

@@ -27,6 +27,8 @@ import { getCover, setCover, resetCover, saveImage } from './site-cover.js';
 import { emailsOfLine, emailHistory } from './email-history.js';
 import { syncDeliveries, trackStatus, saveReadKey } from './email-tracking.js';
 import { resolveClientIp, trialKey } from './client-ip.js';
+import { payLink } from './pay-link.js';
+import { contactAll } from './promos.js';
 import { promoInfo, createPromo, promoPeople, promoHistory, mailPromo, waSent, GROUPS as PROMO_GROUPS } from './promos.js';
 import { overview as waOverview, waUnread, saveConfig as waSave, checkConnection as waCheck, createTemplates as waTemplates, registerNumber as waRegister, sendSample as waSample, chat as waChat, reply as waReply } from './whatsapp.js';
 import { makeBackup, backupStatus } from './backup.js';
@@ -1008,6 +1010,15 @@ export const adminRoutes = {
     await call(ctx, { action: 'customer.recreate', line: l, method: 'PATCH', path: `/lines/recreate/${l.id}`, body: { password: pw } });
     destroySessionsOf('customer', l.id); // ao trocar a senha, derruba a sessão do portal
     return { customer: adminView(l) };
+  },
+
+  // Link de pagamento deste acesso (sempre o mesmo).
+  'POST /customers/:id/pay-link': async (ctx) => {
+    const l = await lineOr404(ctx.params.id);
+    if (l.trash) fail(400, 'Este acesso está excluído.');
+    const p = contactAll(l); const r = payLink(l.id);
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'customer.pay_link', line: l, ok: true, ip: ctx.ip });
+    return { url: `${new URL(emailLinks().portal).origin}/pagar/${r.token}`, openedAt: r.opened_at, username: l.username, name: p.name, phone: p.phone, blocked: l.status !== 1 };
   },
 
   // Desconecta o cliente do portal (encerra as sessões ativas dele), sem mudar a senha.

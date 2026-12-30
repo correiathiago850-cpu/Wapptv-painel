@@ -127,7 +127,7 @@ function planShowcase(p) {
 
 // Guarda o PIX em andamento para sobreviver a um recarregamento da página.
 const PIX_PENDING = 'wapptv_pix_pendente';
-function savePixPending(r) { try { sessionStorage.setItem(PIX_PENDING, JSON.stringify({ ref: r.ref, qrBase64: r.qrBase64 || '', qrCode: r.qrCode || '', amountCents: r.amountCents })); } catch { /* ignora */ } }
+function savePixPending(r) { try { sessionStorage.setItem(PIX_PENDING, JSON.stringify({ acesso: ACESSO, ref: r.ref, qrBase64: r.qrBase64 || '', qrCode: r.qrCode || '', amountCents: r.amountCents })); } catch { /* ignora */ } }
 function clearPixPending() { try { sessionStorage.removeItem(PIX_PENDING); } catch { /* ignora */ } }
 function getPixPending() { try { return JSON.parse(sessionStorage.getItem(PIX_PENDING) || 'null'); } catch { return null; } }
 
@@ -148,7 +148,9 @@ function getAccess() {
 // Faixa no topo dos planos para voltar aos dados de acesso.
 const accessBar = el('div', { class: 'access-bar', style: 'display:none' });
 // Logado: o pagamento ativa (teste) ou renova (cliente) ESTE acesso. A faixa deixa isso claro.
-const whoAmI = () => fetch('/api/portal/checkout/me', { cache: 'no-store' }).then((x) => x.json()).catch(() => ({ logged: false }));
+// Link de pagamento de um acesso (/pagar/CODIGO): tudo nesta página paga aquele acesso.
+const ACESSO = new URLSearchParams(location.search).get('acesso') || '';
+const whoAmI = () => fetch(`/api/portal/checkout/me${ACESSO ? `?acesso=${encodeURIComponent(ACESSO)}` : ''}`, { cache: 'no-store' }).then((x) => x.json()).catch(() => ({ logged: false }));
 let me = { logged: false };
 // Fez o teste com indicação: o mesmo código continua valendo na assinatura, mesmo em outro
 // navegador. Se a pessoa apagou o código, respeita.
@@ -164,18 +166,18 @@ async function showAccessBar(on) {
   const d = getAccess();
   if (me.logged) {
     removeTestToast(); // já tem acesso: não convida para outro teste
-    accessBar.replaceChildren(el('span', {}, me.isTrial ? 'Você vai assinar com o acesso ' : 'Você vai renovar o acesso ', el('b', {}, me.username), me.isTrial ? '. O usuário e a senha continuam os mesmos.' : '.'),
-      el('button', { class: 'btn', onclick: async () => {
+    accessBar.replaceChildren(...[el('span', {}, me.isTrial ? 'Você vai assinar com o acesso ' : 'Você vai renovar o acesso ', el('b', {}, me.username), me.isTrial ? '. O usuário e a senha continuam os mesmos.' : '.'),
+      ACESSO ? null : el('button', { class: 'btn', onclick: async () => {
         try { await fetch('/api/portal/auth/logout', { method: 'POST', headers: { 'x-requested-with': 'fetch', 'content-type': 'application/json' }, body: '{}' }); } catch { /* ignora */ }
         me = { logged: false }; loadPlans();
-      } }, 'Usar outro'));
+      } }, 'Usar outro')].filter(Boolean));
   } else if (d) accessBar.replaceChildren(el('span', {}, d.type === 'trial' ? 'Você já tem um teste grátis.' : 'Seu acesso já foi liberado.'), el('button', { class: 'btn', onclick: () => renderSuccess(d) }, 'Ver meus dados'));
   else return;
   accessBar.style.display = '';
 }
 // Preenche o que já sabemos de quem está logado (sem apagar o que a pessoa digitou).
 // Etapas do funil (track.js). Quem já é cliente e está só renovando não entra na conta.
-const step = (name, d) => { if (!(me.logged && !me.isTrial)) window.wtvStep?.(name, d); };
+const step = (name, d) => { if (ACESSO ? me.isTrial : !(me.logged && !me.isTrial)) window.wtvStep?.(name, d); };
 async function prefill(name, email, phone) {
   const back = new URLSearchParams(location.search).get('volta'); // voltou pelo e-mail "faltou pouco"
   if (back) {
@@ -220,7 +222,7 @@ function portalButton(label, url, cls, c) {
 }
 // Sai da tela de acesso para os planos (limpa o "?trial=1" para não reabrir o teste).
 function leaveAccess() {
-  history.replaceState(null, '', '/checkout/');
+  history.replaceState(null, '', ACESSO ? `/checkout/?acesso=${ACESSO}` : '/checkout/');
   loadPlans();
   window.scrollTo(0, 0);
 }
@@ -373,6 +375,16 @@ function renderPix(r, onBack) {
 
 async function loadPlans() {
   view.replaceChildren(el('p', { class: 'trust' }, 'Carregando planos…'));
+  if (ACESSO) { // link de um acesso: só segue se ele ainda existe (nunca vira conta nova)
+    const w = await whoAmI();
+    if (!w.logged) {
+      setDemoBanner(false);
+      view.replaceChildren(el('div', { class: 'co' }, el('div', { class: 'panel' }, el('p', { class: 'trust', style: 'display:block;text-align:center' }, w.error || 'Não foi possível abrir o link agora. Atualize a página.'),
+        helpButton('Precisa de um link novo?', 'Falar no WhatsApp', 'Olá! Meu link de pagamento da Wapp TV não abriu. Pode me enviar outro?'))));
+      return;
+    }
+    me = w;
+  }
   showAccessBar(true);
   try {
     const r = await fetch('/api/portal/public-plans').then((x) => x.json());
@@ -541,7 +553,7 @@ function renderCheckout(plan) {
   const methodBox = el('div', { class: 'method-box' });
   const BOLETO = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="M7 9v6M10 9v6M13 9v6M17 9v6"/></svg>';
   const payPix = el('div', { class: 'pay sel', onclick: () => setMethod('pix') }, el('span', { html: PIX }), 'PIX', el('small', {}, 'Aprovação na hora'));
-  const payCard = el('div', { class: 'pay', onclick: () => setMethod('card') }, el('span', { html: CARD }), 'Cartão', el('small', {}, 'Renova sozinho'));
+  const payCard = el('div', { class: 'pay', onclick: () => setMethod('card') }, el('span', { html: CARD }), 'Cartão', el('small', {}, me.logged && !me.isTrial ? 'Crédito ou débito' : 'Renova sozinho'));
   const payBoleto = el('div', { class: 'pay', style: 'display:none', onclick: () => setMethod('boleto') }, el('span', { html: BOLETO }), 'Boleto', el('small', {}, 'Compensa em dias'));
   // Boleto só aparece quando o Mercado Pago está configurado (é um recurso do MP).
   getPublic().then((p) => { if (p && p.boletoEnabled) payBoleto.style.display = ''; }).catch(() => {});
@@ -575,7 +587,7 @@ function renderCheckout(plan) {
     if (!code) return;
     couponMsg.className = 'coupon-msg'; couponMsg.textContent = 'Validando…';
     try {
-      const r = await fetch(`/api/portal/validate-coupon?code=${encodeURIComponent(code)}&priceCents=${plan.priceCents}&planId=${plan.id}&email=${encodeURIComponent(email.value.trim())}&volta=${encodeURIComponent(new URLSearchParams(location.search).get('volta') || '')}`).then((x) => x.json());
+      const r = await fetch(`/api/portal/validate-coupon?code=${encodeURIComponent(code)}&priceCents=${plan.priceCents}&planId=${plan.id}&email=${encodeURIComponent(email.value.trim())}&volta=${encodeURIComponent(new URLSearchParams(location.search).get('volta') || '')}${ACESSO ? `&acesso=${encodeURIComponent(ACESSO)}` : ''}`).then((x) => x.json());
       if (r.valid) {
         couponCents = r.finalCents; closed = Boolean(r.closed); // preço fechado: a indicação não desconta de novo
         couponMsg.className = 'coupon-msg ok'; couponMsg.textContent = `✓ ${r.label} aplicado`;
@@ -640,7 +652,7 @@ function renderCheckout(plan) {
   };
   for (const i of [name, email, phone]) i.addEventListener('change', sawData);
   const waCb = waCheckbox();
-  const commonBody = () => ({ waOk: waCb.ok(), em: new URLSearchParams(location.search).get('em') || undefined, planId: plan.id, name: name.value.trim(), email: email.value.trim(), whatsapp: phone.value.trim() || undefined, coupon: couponInput.value.trim() || undefined, ref: refInput.value.trim() || undefined });
+  const commonBody = () => ({ acesso: ACESSO || undefined, waOk: waCb.ok(), em: new URLSearchParams(location.search).get('em') || undefined, planId: plan.id, name: name.value.trim(), email: email.value.trim(), whatsapp: phone.value.trim() || undefined, coupon: couponInput.value.trim() || undefined, ref: refInput.value.trim() || undefined });
 
   // Linha de erro VISÍVEL (em vez de alerta que some): mostra exatamente o que deu.
   const payErr = el('div', { class: 'coupon-msg err', style: 'display:none' });
@@ -759,6 +771,6 @@ const q = new URLSearchParams(location.search);
 const choosing = /^#plan-/.test(location.hash) || (location.search.length > 1 && q.get('trial') !== '1');
 const fresh = savedAccess && (savedAccess.type !== 'trial' || Date.now() - savedAccess.at < 4 * 36e5);
 if (fresh && !choosing) renderSuccess(savedAccess);
-else if (pendingPix && pendingPix.ref) renderPix(pendingPix, loadPlans);
+else if (pendingPix && pendingPix.ref && (pendingPix.acesso || '') === ACESSO) renderPix(pendingPix, loadPlans);
 else loadPlans();
 if (!fresh || choosing) addEventListener('load', () => step('checkout'));

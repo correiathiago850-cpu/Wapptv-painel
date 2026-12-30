@@ -12,6 +12,7 @@ import { open } from './crypto-box.js';
 import { adminRoutes } from './routes-admin.js';
 import { runWhatsapp, verifyWebhook, receive } from './whatsapp.js';
 import { promoTarget } from './promos.js';
+import { payOpen } from './pay-link.js';
 import { portalRoutes, openPortal } from './routes-portal.js';
 import { tvOpen } from './tv.js';
 import { affiliateRoutes } from './routes-affiliate.js';
@@ -324,6 +325,12 @@ const server = createServer(async (req, res) => {
   if (url.pathname.startsWith('/p/')) {
     const bot = /whatsapp|facebookexternalhit|bot|preview/i.test(req.headers['user-agent'] || '');
     res.writeHead(302, { ...SECURITY_HEADERS, Location: promoTarget(url.pathname.slice(3), !bot && req.method === 'GET'), 'Cache-Control': 'no-store' });
+    return res.end();
+  }
+  // Link de pagamento de um acesso (criado na ficha dele).
+  if (/^\/pagar\/[A-Za-z0-9]+\/?$/.test(url.pathname)) {
+    const bot = /whatsapp|facebookexternalhit|bot|preview/i.test(req.headers['user-agent'] || '');
+    res.writeHead(302, { ...SECURITY_HEADERS, Location: payOpen(url.pathname.slice(7).replace('/', ''), !bot && req.method === 'GET'), 'Cache-Control': 'no-store' });
     return res.end();
   }
   // QR code mostrado na TV: o celular entra na conta certa e segue para o pagamento.

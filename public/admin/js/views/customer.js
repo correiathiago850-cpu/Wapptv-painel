@@ -1,4 +1,5 @@
 // Ficha do cliente: dados da API + ficha local, ações e históricos.
+import { openPayLink } from './pay-link.js';
 import {
   h, icon, meter, pill, displayName, fmtDate, fmtDateTime, fmtMoney, METHODS, toast,
   formModal, confirmModal, copyText, empty, waHref, mailPill } from '../ui.js';
@@ -259,6 +260,7 @@ export async function renderCustomer({ params, navigate }) {
         isTrial
           ? h('button', { class: 'btn btn-primary', onclick: activateTrial }, icon('zap', 18), 'Converter em cliente')
           : h('button', { class: 'btn btn-primary', onclick: renew }, icon('refresh', 18), 'Renovar'),
+        h('button', { class: 'btn', onclick: () => openPayLink(c.id) }, icon('wallet', 18), 'Link de pagamento'),
         h('button', { class: 'btn', onclick: () => openPromo(`l${c.id}`) }, icon('whatsapp', 18), 'Enviar promoção'),
         h('button', { class: 'btn', onclick: bonus }, icon('clock', 18), '+48 horas'),
         h('button', { class: `btn ${c.status === 1 ? 'btn-danger' : ''}`, onclick: toggleBlock }, icon(c.status === 1 ? 'lock' : 'unlock', 18), c.status === 1 ? 'Bloquear' : 'Desbloquear'),

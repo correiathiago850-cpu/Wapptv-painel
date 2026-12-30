@@ -11,9 +11,9 @@ export function businessUrl(href) {
   if (!isAndroid || !waBusiness()) return null;
   let u; try { u = new URL(href); } catch { return null; }
   const phone = u.pathname.replace(/\D/g, '');
-  if (u.hostname !== 'wa.me' || !phone) return null;
   const text = u.searchParams.get('text');
-  return `intent://send?phone=${phone}${text ? `&text=${encodeURIComponent(text)}` : ''}#Intent;scheme=whatsapp;package=com.whatsapp.w4b;S.browser_fallback_url=${encodeURIComponent(href)};end`;
+  if (u.hostname !== 'wa.me' || (!phone && !text)) return null; // sem número: o WhatsApp pergunta para quem enviar
+  return `intent://send?${[phone && `phone=${phone}`, text && `text=${encodeURIComponent(text)}`].filter(Boolean).join('&')}#Intent;scheme=whatsapp;package=com.whatsapp.w4b;S.browser_fallback_url=${encodeURIComponent(href)};end`;
 }
 
 /** Para botões que não são link. */
