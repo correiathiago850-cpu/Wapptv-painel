@@ -39,7 +39,7 @@ export function track(ctx, b = {}) {
   if (v.length < 8 || !FROM_CLIENT.includes(b.step) || BOT.test(ctx.req.headers['user-agent'] || '')) return false;
   const at = nowIso(); const dev = ctx.wdev || deviceId(ctx.req) || null;
   run(`INSERT INTO funnel_people(visitor, first_at, last_at, source, device, device_id) VALUES(?,?,?,?,?,?)
-    ON CONFLICT(visitor) DO UPDATE SET last_at=excluded.last_at, device_id=COALESCE(excluded.device_id, device_id)`, v, at, at, cut(b.s, 40) || 'Direto', deviceName(ctx.req), dev);
+    ON CONFLICT(visitor) DO UPDATE SET last_at=excluded.last_at, source=CASE WHEN excluded.source='App do celular' THEN excluded.source ELSE source END, device_id=COALESCE(excluded.device_id, device_id)`, v, at, at, cut(b.s, 40) || 'Direto', deviceName(ctx.req), dev);
   const plan = Number(b.planId) ? one('SELECT id, name FROM sale_plans WHERE id=? AND is_test=0', Number(b.planId)) : null;
   if (plan) run('UPDATE funnel_people SET plan_id=?, plan_name=? WHERE visitor=?', plan.id, plan.name, v);
   if (b.step === 'dados') {

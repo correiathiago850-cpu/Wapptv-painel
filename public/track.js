@@ -8,10 +8,14 @@
     if (!v) { v = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); localStorage.setItem('wtv_v', v); }
   } catch (e) { v = Date.now().toString(36) + Math.random().toString(36).slice(2, 8); }
   var p = location.pathname || '/';
+  // Abriu pelo aplicativo do celular: guarda a marca por 7 dias para o pedido (app-sales.js).
+  var doApp = /[?&]app=1(&|$)/.test(location.search);
+  if (doApp) document.cookie = 'wtvapp=1; Path=/; Max-Age=604800; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : '');
   // De onde a pessoa veio (só na primeira vez) e até onde ela foi, para o funil do painel.
   function origem() {
     var q = new URLSearchParams(location.search); var h = '';
     try { h = document.referrer ? new URL(document.referrer).hostname.replace(/^www\./, '') : ''; } catch (e) { h = ''; }
+    if (doApp) return 'App do celular';
     if (q.get('em') || q.get('o')) return 'E-mail';
     if (q.get('ref')) return 'Indicação';
     if (q.get('gclid') || q.get('gbraid') || q.get('wbraid')) return 'Google (anúncio)';
@@ -21,7 +25,7 @@
     for (var i = 0; i < m.length; i++) if (m[i][0].test(h)) return m[i][1];
     return h.slice(0, 30);
   }
-  var src; try { src = localStorage.getItem('wtv_src'); if (!src) { src = origem(); localStorage.setItem('wtv_src', src); } } catch (e) { src = 'Direto'; }
+  var src; try { src = localStorage.getItem('wtv_src'); if (!src || doApp) { src = origem(); localStorage.setItem('wtv_src', src); } } catch (e) { src = 'Direto'; }
   window.wtvV = v;
   window.wtvStep = function (step, d) {
     try { return fetch('/api/portal/checkout/step', { method: 'POST', keepalive: true, headers: { 'content-type': 'application/json', 'x-requested-with': 'fetch' }, body: JSON.stringify(Object.assign({ v: v, s: src, step: step }, d || {})) }).catch(function () {}); } catch (e) { /* ignora */ }

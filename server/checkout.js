@@ -74,6 +74,7 @@ export function createOrder({ type = 'new', lineId = null, plan, payer = {}, cou
     couponCode, refCode, mpConfig().mode || 'test', payer.device || '', bonusDays, offer?.token || null, payer.deviceId || '', cpfKey(payer.cpf), cleanSrc(payer.emailSrc), nextCents, nowIso(), nowIso());
   // Veio do QR code da TV: guarda de qual (a TV recebe o acesso sozinha e o funil mostra a origem).
   if (payer.tv) run('UPDATE checkout_orders SET tv_code=?, tv_visitor=?, tv_platform=? WHERE id=?', payer.tv.code || null, payer.tv.visitor, payer.tv.platform, Number(r.lastInsertRowid));
+  if (payer.app && !payer.tv) run('UPDATE checkout_orders SET from_app=1 WHERE id=?', Number(r.lastInsertRowid)); // veio do app do celular (app-sales.js)
   return one('SELECT * FROM checkout_orders WHERE id=?', Number(r.lastInsertRowid));
 }
 

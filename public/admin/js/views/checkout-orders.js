@@ -60,13 +60,31 @@ export async function renderCheckoutOrders({ navigate }) {
     const act = async (path) => { try { const r = await post(path, {}); toast(r.message || 'Pronto.', r.ok === false ? 'err' : 'ok'); } catch (e) { toast(e.message, 'err'); } load(); };
     const jobs = d.jobs.length ? h('div', { class: 'plan-cards' }, d.jobs.map(jobCard)) : null;
 
+    // Quem assinou, renovou ou testou abrindo o site pelo app do celular.
+    const s = d.appSales; let open = false;
+    const appRow = (o) => h('div', { class: 'row', style: 'flex-wrap:wrap;gap:8px' },
+      h('div', { class: 'who', style: 'flex:1;min-width:170px' }, h('strong', {}, o.name || o.username || 'Sem nome'),
+        h('span', { style: 'white-space:normal;overflow-wrap:anywhere' }, [o.amountCents ? (o.type === 'renew' ? 'Renovou' : 'Assinou') : 'Fez o teste grátis', o.amountCents ? o.planName : null, o.amountCents ? fmtMoney(o.amountCents) : null].filter(Boolean).join(' · ')),
+        h('span', { style: 'white-space:normal' }, [fmtDateTime(o.at), o.username ? `Conta: ${o.username}` : null].filter(Boolean).join(' · '))),
+      o.customerId ? h('a', { class: 'btn btn-sm', href: `#/clientes/${o.customerId}` }, icon('eye', 16), 'Ficha') : null,
+      waHref(o.phone) ? h('a', { class: 'btn btn-sm', href: waHref(o.phone), target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', 16), 'WhatsApp') : null);
+    const appRows = h('div', { class: 'rows' });
+    const drawApp = () => appRows.replaceChildren(...s.items.slice(0, open ? 100 : 3).map(appRow));
+    drawApp();
+    const appBox = h('section', { class: 'panel' },
+      h('div', { class: 'panel-head' }, h('h2', {}, 'Vieram do app do celular')),
+      s.items.length ? h('p', { class: 'muted', style: 'padding:12px 14px 0;margin:0' }, `Últimos 30 dias: ${s.news} ${s.news === 1 ? 'assinatura' : 'assinaturas'} e ${s.renews} ${s.renews === 1 ? 'renovação' : 'renovações'} · ${fmtMoney(s.cents)}`)
+        : h('p', { class: 'muted', style: 'padding:12px 14px;margin:0' }, 'Ninguém ainda. Quem tocar em Assinar ou Renovar no app e pagar em até 7 dias aparece aqui.'),
+      appRows,
+      s.items.length > 3 ? h('div', { style: 'padding:12px 14px' }, h('button', { class: 'btn btn-block', type: 'button', onclick: (e) => { open = !open; drawApp(); e.currentTarget.textContent = open ? 'Mostrar menos' : `Ver todos (${s.items.length})`; } }, `Ver todos (${s.items.length})`)) : null);
+
     if (!d.items.length && !jobs) {
-      wrap.replaceChildren(h('div', { class: 'form-grid' }, head, intro, repeats, empty('Nenhum pedido ainda.')));
+      wrap.replaceChildren(h('div', { class: 'form-grid' }, head, intro, appBox, repeats, empty('Nenhum pedido ainda.')));
       return;
     }
 
     const list = h('div', { class: 'plan-cards' }, d.items.map(cardOf));
-    wrap.replaceChildren(h('div', { class: 'form-grid' }, head, intro, jobs, repeats, list));
+    wrap.replaceChildren(h('div', { class: 'form-grid' }, head, intro, jobs, appBox, repeats, list));
 
     function cardOf(o) {
       const lab = LABEL[o.status] || { t: o.status, c: 'muted' };
@@ -81,6 +99,7 @@ export async function renderCheckoutOrders({ navigate }) {
             h('div', { class: 'plan-title' }, o.planName || '(plano)',
               o.type === 'renew' ? h('span', { class: 'pill' }, 'Renovação') : null,
               o.tv ? h('span', { class: 'pill info' }, `TV: ${o.tv}`) : null,
+              o.fromApp ? h('span', { class: 'pill info' }, 'App do celular') : null,
               o.mode === 'test' ? h('span', { class: 'pill' }, 'Modo teste') : null),
             h('div', { class: 'plan-price' }, h('strong', {}, fmtMoney(o.amountCents)),
               h('span', { class: 'muted' }, ` · ${o.payer || 'sem nome'} · ${fmtDateTime(o.createdAt)}`))),

@@ -1,5 +1,6 @@
 // Servidor HTTP: entrega as telas (public/) e as rotas /api/admin e /api/portal.
 // Sem dependências externas: precisa só do Node.js 22.13 ou mais novo.
+import { markApp } from './app-sales.js';
 import { coverVersion, homeWithCover, imageOf } from './site-cover.js';
 import { createServer } from 'node:http';
 import { gzipSync } from 'node:zlib';
@@ -312,7 +313,7 @@ const server = createServer(async (req, res) => {
   // Configuração pública lida pelo APP do cliente. Sem login, sem segredo.
   // O app busca este endereço ao abrir; edite os valores em Configurações.
   if (url.pathname === '/app-config.json') {
-    const body = JSON.stringify(appPublicConfig());
+    const body = JSON.stringify(markApp(appPublicConfig(), req.headers.host));
     res.writeHead(200, {
       'X-Content-Type-Options': 'nosniff',
       'Content-Type': 'application/json; charset=utf-8',

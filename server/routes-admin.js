@@ -1,5 +1,6 @@
 // Rotas /api/admin/*. Cada operação de cliente chama o endpoint real da API
 // listado no prompt. Nada aqui simula resposta da API.
+import { appOrders } from './app-sales.js';
 import { saveTv, tvSettings, tvReport, platformName } from './tv.js';
 import { createHash } from 'node:crypto';
 import * as CAT from './catalog.js';
@@ -429,7 +430,14 @@ export const adminRoutes = {
       const l = byId.get(j.line_id);
       return { key: j.key, source: j.source, status: j.status, days: j.days, note: j.note, nextAt: j.next_at, amountCents: j.amount_cents, createdAt: j.created_at, customerId: l?.id || null, name: l ? adminView(l).profile.name || l.username : j.email || 'Cliente' };
     });
-    return { jobs, items: rows.map((o) => {
+    // Quem veio do app do celular (lista inteira, não só os 40 últimos).
+    const app = appOrders(); const monthAgo = new Date(Date.now() - 30 * 86400_000).toISOString();
+    const sold = app.filter((o) => o.amount_cents > 0); const last = sold.filter((o) => o.created_at >= monthAgo);
+    const appSales = { total: sold.length, trials: app.length - sold.length, news: last.filter((o) => o.type !== 'renew').length, renews: last.filter((o) => o.type === 'renew').length,
+      cents: last.reduce((a, o) => a + o.amount_cents, 0),
+      items: app.slice(0, 100).map((o) => { const u = o.result ? resultOf(o).username : null; const l = byUser.get(u) || byId.get(o.line_id) || null; const p = l ? adminView(l).profile : {};
+        return { customerId: l?.id ?? null, username: l?.username || u || null, name: o.payer_name || p.name || null, phone: o.payer_whatsapp || p.phone || null, planName: o.plan_name, amountCents: o.amount_cents, type: o.type, at: o.paid_at || o.created_at }; }) };
+    return { jobs, appSales, items: rows.map((o) => {
       const res = o.result ? resultOf(o) : {};
       // Ficha do cliente: pelo usuário criado ou, na renovação, pela conta do pedido.
       const l = byUser.get(res.username) || byId.get(o.line_id) || null;
@@ -440,7 +448,7 @@ export const adminRoutes = {
       fromEmail: from(o), retryAt: o.status === 'error' ? o.retry_at : null,
       ref: o.ref, type: o.type, planName: o.plan_name, amountCents: o.amount_cents,
       status: o.status, mpStatus: o.mp_status, hasPayment: !!o.mp_payment_id, mode: o.mode,
-      tv: o.tv_platform ? platformName(o.tv_platform) : null,
+      tv: o.tv_platform ? platformName(o.tv_platform) : null, fromApp: !!o.from_app,
       payer: o.payer_name || p.name || null, note: res.note || null, createdAt: o.created_at, updatedAt: o.updated_at,
     }; }) };
   },

@@ -4,6 +4,7 @@
 //      servidor (player_api.php, padrão Xtream) se usuário e senha são válidos.
 //   2) Senão, compara com a senha que GET /lines devolver para essa linha.
 // A senha nunca é gravada em texto: o link pronto do cliente fica criptografado na sessão.
+import { fromApp } from './app-sales.js';
 import { apkOn, apkInfo } from './apk.js';
 import * as CAT from './catalog.js';
 import { api, listFrom } from './supplier.js';
@@ -436,7 +437,7 @@ export const portalRoutes = {
     const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(b.planId));
     if (!plan) fail(400, 'Plano indisponível.');
     { b.whatsapp = phoneOrFail(b.whatsapp); noteConsent(b); }
-    const order = createOrder({ type: 'new', plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), emailSrc: b.em, tv: tvTag(ctx) }, coupon: b.coupon, ref: b.ref });
+    const order = createOrder({ type: 'new', plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), emailSrc: b.em, tv: tvTag(ctx), app: fromApp(ctx) }, coupon: b.coupon, ref: b.ref });
     const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
     try {
       const pref = await createPreference({ ref: order.ref, planId: plan.id, planName: plan.name, amountCents: order.amount_cents, payerName: order.payer_name, payerEmail: order.payer_email, type: 'new' }, baseUrl);
@@ -456,7 +457,7 @@ export const portalRoutes = {
     if (!plan) fail(400, 'Plano indisponível.');
     const lineId = payLine(ctx)?.id ?? null;
     if (!lineId || b.whatsapp) { b.whatsapp = phoneOrFail(b.whatsapp); noteConsent(b); }
-    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), emailSrc: b.em, tv: tvTag(ctx) }, coupon: b.coupon, ref: b.ref });
+    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), emailSrc: b.em, tv: tvTag(ctx), app: fromApp(ctx) }, coupon: b.coupon, ref: b.ref });
     const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
     try {
       const pref = await createPreference({ ref: order.ref, planId: plan.id, planName: plan.name, amountCents: order.amount_cents, payerName: order.payer_name, payerEmail: order.payer_email, type: order.type }, baseUrl, { restrictTo: 'ticket' });
@@ -474,7 +475,7 @@ export const portalRoutes = {
     if (!plan) fail(400, 'Plano indisponível.');
     const lineId = payLine(ctx)?.id ?? null;
     if (!lineId || b.whatsapp) { b.whatsapp = phoneOrFail(b.whatsapp); noteConsent(b); }
-    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), emailSrc: b.em, tv: tvTag(ctx) }, coupon: b.coupon, ref: b.ref });
+    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), emailSrc: b.em, tv: tvTag(ctx), app: fromApp(ctx) }, coupon: b.coupon, ref: b.ref });
     return { ref: order.ref, amountCents: order.amount_cents, nextCents: order.type === 'new' && !isFirstOnly(order.coupon_code) && order.next_cents > order.amount_cents ? order.next_cents : null, days: order.days, publicKey: mpConfig().publicKey };
   },
 
@@ -539,7 +540,7 @@ export const portalRoutes = {
     if (!plan) fail(400, 'Plano indisponível.');
     const lineId = payLine(ctx)?.id ?? null;
     if (!lineId || b.whatsapp) { b.whatsapp = phoneOrFail(b.whatsapp); noteConsent(b); }
-    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), emailSrc: b.em, tv: tvTag(ctx) }, coupon: b.coupon, ref: b.ref });
+    const order = createOrder({ type: lineId ? 'renew' : 'new', lineId, plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), emailSrc: b.em, tv: tvTag(ctx), app: fromApp(ctx) }, coupon: b.coupon, ref: b.ref });
     const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
     try {
       // Segue o seletor do painel NA HORA: Asaas gera QR Asaas, Mercado Pago gera QR MP.
@@ -584,7 +585,7 @@ export const portalRoutes = {
     }
     let done;
     try {
-      const order = createOrder({ type: 'new', plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), tv: tvTag(ctx) }, ref: b.ref });
+      const order = createOrder({ type: 'new', plan, payer: { name: b.name, email: b.email, whatsapp: b.whatsapp, cpf: b.cpf, device: deviceOf(ctx.req), deviceId: ensureDevice(ctx), tv: tvTag(ctx), app: fromApp(ctx) }, ref: b.ref });
       done = await fulfillFreeTrial(order, ipKey, resv.id);
     } catch (e) { releaseFreeTrial(resv.id); throw e; }
     const pub = orderPublic(done);
@@ -601,7 +602,7 @@ export const portalRoutes = {
     const plan = one('SELECT * FROM sale_plans WHERE id = ? AND active = 1', Number(ctx.body.planId));
     if (!plan) fail(400, 'Plano indisponível.');
     const p = profileOf(l.id);
-    const order = createOrder({ type: 'renew', lineId: l.id, plan, payer: { name: p.name, email: p.email, whatsapp: l.whatsapp } });
+    const order = createOrder({ type: 'renew', lineId: l.id, plan, payer: { name: p.name, email: p.email, whatsapp: l.whatsapp, app: fromApp(ctx) } });
     const baseUrl = `${ctx.secure ? 'https' : 'http'}://${ctx.req.headers.host}`;
     try {
       const pref = await createPreference({ ref: order.ref, planId: plan.id, planName: `Renovação ${plan.name}`, amountCents: order.amount_cents, payerName: p.name, payerEmail: p.email, type: 'renew' }, baseUrl);
