@@ -1,6 +1,6 @@
 // IDADE DOS FILMES para o perfil infantil do app de TV. Fonte: Wikidata (dados livres, CC0), pelo número do TMDB,
 // que o servidor da lista já manda em cada filme. Vale primeiro a classificação do Brasil; sem ela, a dos outros países.
-//   ok = livre para criança (entra mesmo em pasta misturada)   no = 12 anos ou mais (sai mesmo da pasta infantil)
+//   ok = livre para criança (entra mesmo em pasta misturada)   no = 13 anos ou mais (sai mesmo da pasta infantil)
 import { existsSync, readFileSync, writeFileSync, renameSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +8,7 @@ import { gzipSync } from 'node:zlib';
 import { config } from './env.js';
 import { log } from './util.js';
 
-const LIMIT = 12; // entra só abaixo desta idade
+const LIMIT = 13; // entra até 12 anos
 const KID = -1; // "indicado para crianças"
 const R = {
   P3216: { Q26678731: KID, Q26678732: 10, Q26678733: 12, Q26678734: 14, Q26678735: 16, Q26678736: 18 }, // Brasil
@@ -36,7 +36,7 @@ export function decide(rows) {
   const ok = []; const no = [];
   for (const [id, f] of by) {
     if ((f.br ?? f.max) >= LIMIT) no.push(id);
-    else if (f.br !== null || f.kid) ok.push(id); // do Brasil abaixo de 12, ou indicado para criança lá fora
+    else if (f.br !== null || f.kid) ok.push(id); // do Brasil até 12 anos, ou indicado para criança lá fora
   }
   return { ok, no };
 }
@@ -61,7 +61,7 @@ export async function build() {
     rows[p] = (await r.text()).split(/\r?\n/).slice(1).map((l) => /^(\d+),.*\/(Q\d+)$/.exec(l)).filter(Boolean).map((m) => [Number(m[1]), m[2]]);
   }
   const { ok, no } = decide(rows);
-  if (ok.length < 1200 || no.length < 15000) throw new Error(`lista incompleta (${ok.length}/${no.length})`); // nunca troca a boa por uma pela metade
+  if (ok.length < 1200 || no.length < 10000) throw new Error(`lista incompleta (${ok.length}/${no.length})`); // nunca troca a boa por uma pela metade
   return JSON.stringify({ v: 1, at: new Date().toISOString().slice(0, 10), limit: LIMIT, ok: pack(ok), no: pack(no) });
 }
 /** Uma vez por semana busca os filmes novos. Se falhar, continua com a lista que já tem. */
