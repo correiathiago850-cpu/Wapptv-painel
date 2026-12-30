@@ -28,7 +28,6 @@ import { emailsOfLine, emailHistory } from './email-history.js';
 import { syncDeliveries, trackStatus, saveReadKey } from './email-tracking.js';
 import { resolveClientIp, trialKey } from './client-ip.js';
 import { payLink } from './pay-link.js';
-import { ratingCheck } from './rating-check.js';
 import { contactAll } from './promos.js';
 import { promoInfo, createPromo, promoPeople, promoHistory, mailPromo, waSent, GROUPS as PROMO_GROUPS } from './promos.js';
 import { overview as waOverview, waUnread, saveConfig as waSave, checkConnection as waCheck, createTemplates as waTemplates, registerNumber as waRegister, sendSample as waSample, chat as waChat, reply as waReply } from './whatsapp.js';
@@ -1218,8 +1217,6 @@ export const adminRoutes = {
     }
     return out;
   },
-  // O servidor da lista informa a classificação por idade? (para o perfil infantil da TV)
-  'POST /tv/rating-check': (ctx) => ratingCheck(ctx.body?.username, ctx.body?.password),
   // Conta ADM de teste do aplicativo (catálogo fictício, vídeo "Conteúdo fora do ar").
   'GET /demo-account': () => demoAccount(),
   'PUT /demo-account': (ctx) => {
