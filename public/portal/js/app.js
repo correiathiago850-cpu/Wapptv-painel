@@ -224,7 +224,7 @@ function appCard() {
     h('div', { class: 'wtv-app-top' },
       h('img', { src: '/assets/wapp-mark.png', alt: '' }),
       h('div', {}, h('h2', {}, 'Aplicativo Wapp TV'), h('p', { class: 'muted' }, viaSite ? 'Para celular Android. Entre com seu usuário e senha.' : 'Grátis na Google Play. Entre com seu usuário e senha.'))),
-    h('a', { class: 'btn btn-primary wtv-app-btn', href: url, ...(viaSite ? {} : { target: '_blank', rel: 'noopener noreferrer' }) }, icon('playstore', 26), 'Baixar aplicativo'),
+    h('a', { class: 'btn btn-primary wtv-app-btn', href: url, ...(viaSite ? {} : { target: '_blank', rel: 'noopener noreferrer' }) }, icon('playstore', 26), viaSite ? 'Baixar aplicativo' : 'Baixar na Google Play'),
     st.appstoreUrl ? h('a', { class: 'btn', href: st.appstoreUrl, target: '_blank', rel: 'noopener noreferrer', style: 'justify-content:center' }, 'Baixar para iPhone')
       : h('p', { class: 'muted wtv-app-ios' }, 'Ainda não disponível para iPhone.'));
 }
