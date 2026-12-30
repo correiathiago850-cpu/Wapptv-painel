@@ -213,6 +213,22 @@ const autoRenewBtn = (primary) => { const b = h('button', { class: `btn${primary
   try { location.href = (await post('/me/auto-renew', {})).url; } catch (e) { toast(e.message, 'err'); b.disabled = false; }
 } }, icon('zap', 18), 'Ativar renovação automática'); return b; };
 
+// Aplicativo da Wapp TV, em destaque em Apps & TV. Abre a Google Play;
+// sem o link da loja no painel, baixa pelo site (se estiver ligado).
+function appCard() {
+  const st = state.me?.settings || {};
+  const viaSite = st.apkDownload && !st.playstoreUrl;
+  const url = viaSite ? '/baixar/' : st.playstoreUrl;
+  if (!url) return null;
+  return h('section', { class: 'panel panel-pad wtv-app', 'aria-label': 'Aplicativo Wapp TV' },
+    h('div', { class: 'wtv-app-top' },
+      h('img', { src: '/assets/wapp-mark.png', alt: '' }),
+      h('div', {}, h('h2', {}, 'Aplicativo Wapp TV'), h('p', { class: 'muted' }, viaSite ? 'Para celular Android. Entre com seu usuário e senha.' : 'Grátis na Google Play. Entre com seu usuário e senha.'))),
+    h('a', { class: 'btn btn-primary wtv-app-btn', href: url, ...(viaSite ? {} : { target: '_blank', rel: 'noopener noreferrer' }) }, icon('playstore', 26), 'Baixar aplicativo'),
+    st.appstoreUrl ? h('a', { class: 'btn', href: st.appstoreUrl, target: '_blank', rel: 'noopener noreferrer', style: 'justify-content:center' }, 'Baixar para iPhone')
+      : h('p', { class: 'muted wtv-app-ios' }, 'Ainda não disponível para iPhone.'));
+}
+
 async function pageHome() {
   const me = await freshMe();
   const a = me.account;
@@ -464,20 +480,9 @@ async function pageApps() {
     }))
     : h('p', { class: 'muted' }, 'Em breve: recomendações de aplicativos.');
 
-  // Aplicativo da Wapp TV: baixa pelo site; quando sair na loja (e o download for desligado), abre a Google Play.
-  const st = state.me?.settings || {};
-  const viaSite = st.apkDownload && !st.playstoreUrl; // com o link da loja, o arquivo do site não é oferecido
-  const androidUrl = viaSite ? '/baixar/' : st.playstoreUrl;
-  const phone = androidUrl ? h('section', { class: 'panel panel-pad form-grid' },
-    h('div', { style: 'display:flex;align-items:center;gap:14px' },
-      h('img', { src: '/assets/wapp-mark.png', alt: '', style: 'width:64px;height:64px;border-radius:16px;border:1px solid var(--line);flex:none' }),
-      h('div', { style: 'min-width:0' }, h('h2', { style: 'margin:0' }, 'Aplicativo Wapp TV'), h('p', { class: 'muted', style: 'margin:2px 0 0' }, 'Entre com seu usuário e senha.'))),
-    h('a', { class: 'btn btn-primary', href: androidUrl, style: 'justify-content:center', ...(viaSite ? {} : { target: '_blank', rel: 'noopener noreferrer' }) }, viaSite ? 'Baixar para Android' : 'Baixar na Google Play'),
-    st.appstoreUrl ? h('a', { class: 'btn', href: st.appstoreUrl, target: '_blank', rel: 'noopener noreferrer', style: 'justify-content:center' }, 'Baixar para iPhone')
-      : h('p', { class: 'muted', style: 'margin:0;text-align:center' }, 'Ainda não disponível para iPhone.')) : null;
   return h('div', { class: 'form-grid' },
     h('h1', {}, 'Aplicativos e TVs'),
-    phone,
+    appCard(),
     h('section', { class: 'panel panel-pad form-grid' },
       h('h2', {}, 'Ative nos seus aparelhos'),
       h('p', { class: 'muted' }, 'Escolha o aplicativo da sua TV e solicite a ativação. Toque na seta (›) de cada app para ver em quais TVs ele funciona.'),

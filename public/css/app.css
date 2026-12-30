@@ -547,3 +547,12 @@ button.row { width: 100%; border: 0; border-top: 1px solid var(--line); backgrou
 .cred-row{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
 .cred-row:last-child{border-bottom:0}
 .cred-row strong{text-align:right;font-size:1.15rem;overflow-wrap:anywhere;user-select:all}
+
+/* Portal: aplicativo da Wapp TV em destaque */
+.wtv-app { display: grid; gap: 14px; border-color: var(--accent); }
+.wtv-app-top { display: flex; align-items: center; gap: 14px; }
+.wtv-app-top img { width: 60px; height: 60px; border-radius: 15px; border: 1px solid var(--line); flex: none; }
+.wtv-app-top h2, .wtv-app-top p { margin: 0; }
+.wtv-app-top p { margin-top: 2px; }
+.wtv-app-btn { justify-content: center; min-height: 54px; font-size: 1.08rem; gap: 10px; }
+.wtv-app-ios { margin: 0; text-align: center; font-size: .9rem; }
