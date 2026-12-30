@@ -28,7 +28,7 @@ export async function apkInfo() {
  *  [tv]: versão de TV em teste (ramificação "apk-tv"), em wapptv.tv/tv. Não aparece no site. */
 export async function serveApk(req, res, tv = false) {
   const away = (to) => { res.writeHead(302, { Location: to, 'Cache-Control': 'no-store' }); res.end(); };
-  if (!apkOn()) return away('/baixar/');
+  if (!tv && !apkOn()) return away('/baixar/'); // a chave do painel vale só para o app de celular
   const v = tv ? { file: 'wapptv-tv.apk' } : await apkInfo();
   if (!v) return away('/baixar/?erro=1');
   const range = /^bytes=\d*-\d*$/.test(req.headers.range || '') ? { Range: req.headers.range } : {};
