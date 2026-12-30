@@ -302,6 +302,7 @@ export const DEFAULT_SETTINGS = {
   whatsapp_message: 'Olá! Preciso de ajuda com minha assinatura.',
   allow_client_password_change: false,
   allow_client_package_change: false,
+  portal_checkout_only: true, // só entra no portal quem ativou pelo checkout (as exceções abaixo também entram)
   portal_blocked_usernames: [], // contas "somente app" — não entram no portal do cliente
   portal_block_created_before: '', // AAAA-MM-DD: contas criadas ANTES dessa data não entram no portal ('' = desligado)
   portal_allowed_usernames: [],   // exceções: entram no portal mesmo criadas antes da data de bloqueio

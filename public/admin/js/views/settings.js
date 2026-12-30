@@ -44,13 +44,14 @@ function buildDiag(server) {
 
 // ---------- Portal do cliente ----------
 export async function renderPortalConfig() {
-  const { settings: s } = await get('/settings');
+  const { settings: s, portalCount: pc } = await get('/settings');
   const company = h('input', { class: 'input', value: s.company_name, maxlength: 80, required: true });
   const wa = h('input', { class: 'input', value: s.support_whatsapp, inputmode: 'tel', placeholder: '+5585999999999' });
   const hours = h('input', { class: 'input', value: s.support_hours, maxlength: 120 });
   const msg = h('textarea', { class: 'input', maxlength: 300 }); msg.value = s.whatsapp_message;
   const allowPwd = h('input', { type: 'checkbox', id: 'allow-pwd' }); allowPwd.checked = Boolean(s.allow_client_password_change);
   const allowPkg = h('input', { type: 'checkbox', id: 'allow-pkg' }); allowPkg.checked = Boolean(s.allow_client_package_change);
+  const onlyCk = h('input', { type: 'checkbox', id: 'only-ck' }); onlyCk.checked = Boolean(s.portal_checkout_only);
   const blockedUsers = h('textarea', { class: 'input', maxlength: 4000, rows: '3', placeholder: 'teste_google\noutro_usuario' });
   blockedUsers.value = (s.portal_blocked_usernames || []).join('\n');
   const blockBefore = h('input', { class: 'input', type: 'date', id: 's-block-before', value: s.portal_block_created_before || '' });
@@ -81,6 +82,8 @@ export async function renderPortalConfig() {
       h('p', { class: 'muted' }, 'É a mesma senha usada nos aplicativos. O cliente sempre pode alterar nome, e-mail e WhatsApp.'),
       h('label', { class: 'check', for: 'allow-pkg' }, allowPkg, 'Permitir que o cliente troque o próprio pacote'),
       h('p', { class: 'muted' }, 'O cliente escolhe o pacote pelo nome e o sistema muda IPTV e P2P de uma vez. Use com cuidado: a troca vale na hora.'),
+      h('label', { class: 'check', for: 'only-ck' }, onlyCk, 'Só entra no portal quem ativou a conta pelo checkout'),
+      h('p', { class: 'muted' }, `Teste, compra ou renovação pelo site. As outras contas veem "Solicite um novo acesso" e o botão do suporte; o aplicativo continua normal.${pc ? ` Hoje: ${pc.ok} pelo checkout ou liberada(s), ${pc.no} de fora.` : ''}`),
       h('div', { class: 'field', style: 'margin-top:14px' },
         h('label', {}, 'Contas somente-app (sem acesso ao portal)'),
         blockedUsers,
@@ -88,11 +91,11 @@ export async function renderPortalConfig() {
       h('div', { class: 'field', style: 'margin-top:14px' },
         h('label', { for: 's-block-before' }, 'Bloquear no portal contas criadas antes de'),
         blockBefore,
-        h('span', { class: 'hint' }, 'Clientes criados ANTES desta data não entram no portal do cliente (o aplicativo continua funcionando). Deixe vazio para não bloquear ninguém.')),
+        h('span', { class: 'hint' }, 'Só vale com a opção do checkout desligada. Quem ativou pelo checkout entra sempre. Deixe vazio para não bloquear ninguém.')),
       h('div', { class: 'field', style: 'margin-top:14px' },
         h('label', { for: 's-allowed-users' }, 'Exceções: podem acessar o portal mesmo assim'),
         allowedUsers,
-        h('span', { class: 'hint' }, 'Um usuário por linha. Estes clientes entram no portal mesmo tendo sido criados antes da data de bloqueio.'))),
+        h('span', { class: 'hint' }, 'Um usuário por linha. Estes clientes entram no portal mesmo sem ter ativado pelo checkout.'))),
     h('div', { class: 'form-section' }, h('h3', {}, 'Perguntas frequentes'), faqList,
       h('button', { type: 'button', class: 'btn btn-sm', onclick: () => addFaq() }, icon('plus', 16), 'Adicionar pergunta')),
     h('div', { class: 'form-actions' }, save));
@@ -102,7 +105,7 @@ export async function renderPortalConfig() {
       await put('/settings', {
         company_name: company.value.trim(), support_whatsapp: wa.value.trim(), support_hours: hours.value.trim(),
         whatsapp_message: msg.value.trim(), allow_client_password_change: allowPwd.checked, allow_client_package_change: allowPkg.checked,
-        portal_blocked_usernames: blockedUsers.value,
+        portal_checkout_only: onlyCk.checked, portal_blocked_usernames: blockedUsers.value,
         portal_block_created_before: blockBefore.value,
         portal_allowed_usernames: allowedUsers.value,
         faq: [...faqList.children].map((x) => x._get()).filter((x) => x.q && x.a),

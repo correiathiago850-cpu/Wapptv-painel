@@ -27,7 +27,8 @@ import { activateCardSubscription, cancelCardSubscription, subByLine, handleSubs
 import { activatePixAuto, cancelPixAuto, pixAutoByLine, applyPixAutoPayment } from './subscriptions-pix.js';
 import { asaasConfig, getPayment as asaasGetPayment } from './asaas.js';
 import { contactAll } from './promos.js';
-import { payLine } from './pay-link.js';
+import { payLine, payLink } from './pay-link.js';
+import { portalDenied } from './portal-access.js';
 import { noteConsent, waOptin } from './whatsapp.js';
 import { track, trackClick, linkVisitor, cartOf, claimCart } from './funnel.js';
 import { createPixForOrder, fetchOrderPayment, pixGateway, pixReady } from './pix.js';
@@ -178,30 +179,16 @@ function me(ctx) {
   if (!ctx.session) fail(401, 'Sessão inválida ou expirada.');
   const l = cachedLine(ctx.session.subject);
   if (!l || l.trash) fail(401, 'Sessão inválida ou expirada.');
+  const no = portalDenied(l); if (no) fail(401, no.message); // já estava dentro quando a regra mudou
   return l;
 }
 
 // Regras de quem pode entrar no portal + abertura da sessão (senha ou link do e-mail).
 export function openPortal(ctx, line, username, password) {
-  // Contas "somente app": usuários que o lojista marcou para NÃO acessar o portal
-  // do cliente (ex.: conta de teste). Continuam funcionando no aplicativo.
-  const blocked = (appSettings().portal_blocked_usernames || []).map((u) => String(u).trim().toLowerCase()).filter(Boolean);
-  if (blocked.includes(username.toLowerCase())) {
-    audit({ actorType: 'customer', actorId: line.id, actorName: line.username, action: 'portal.login', ok: false, detail: 'conta somente-app (bloqueada no portal)', ip: ctx.ip });
-    fail(403, 'Esta conta é somente para o aplicativo e não tem acesso ao portal do cliente.');
-  }
-  // Contas criadas ANTES da data configurada não entram no portal (continuam no app).
-  // A data vale a partir de 00:00 no horário de Brasília. Contas sem data de criação passam.
-  const cutoffDay = String(appSettings().portal_block_created_before || '').trim();
-  // Usuários na lista de exceções continuam entrando mesmo criados antes da data.
-  const allowed = (appSettings().portal_allowed_usernames || []).map((u) => String(u).trim().toLowerCase()).filter(Boolean);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(cutoffDay) && line.createdAt && !allowed.includes(username.toLowerCase())) {
-    const cutoff = Date.parse(`${cutoffDay}T00:00:00-03:00`);
-    const created = Date.parse(line.createdAt);
-    if (Number.isFinite(cutoff) && Number.isFinite(created) && created < cutoff) {
-      audit({ actorType: 'customer', actorId: line.id, actorName: line.username, action: 'portal.login', ok: false, detail: `conta criada antes de ${cutoffDay} (bloqueada no portal)`, ip: ctx.ip });
-      fail(403, 'Sua conta não tem acesso ao portal do cliente. Fale com o suporte pelo WhatsApp.');
-    }
+  const no = portalDenied(line); // só conta ativada pelo checkout (portal-access.js)
+  if (no) {
+    audit({ actorType: 'customer', actorId: line.id, actorName: line.username, action: 'portal.login', ok: false, detail: no.detail, ip: ctx.ip });
+    fail(403, no.message);
   }
   const sid = createSession('customer', line.id, ctx.ip);
   const url = buildServerUrl(line.username, password);
@@ -250,6 +237,8 @@ export const portalRoutes = {
     if (!d) { loginFailed(key); fail(401, 'Este link venceu. Entre com usuário e senha.'); }
     const line = await fetchLineWithPassword(d.u);
     if (!line || line.trash || Number(line.id) !== d.l || !samePassword(d, line.password)) fail(401, 'Este link não vale mais. Entre com usuário e senha.');
+    // Sem acesso ao portal: o e-mail ainda serve para pagar esta mesma conta.
+    const no = portalDenied(line); if (no) return { ok: false, denied: true, pay: payLink(line.id).token };
     openPortal(ctx, line, d.u, line.password || '');
     return { ok: true };
   },

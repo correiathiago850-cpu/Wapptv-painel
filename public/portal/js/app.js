@@ -57,7 +57,22 @@ function wappMark(px = 24) {
   return el;
 }
 
+// Conta que não foi ativada pelo checkout: não entra no portal.
+const NEW_ACCESS = 'Solicite um novo acesso para acessar o portal.';
+function renderDenied(message = NEW_ACCESS, username = '') {
+  const name = state.pub?.companyName || 'Minha assinatura';
+  root.replaceChildren(h('div', { class: 'login-wrap' },
+    h('div', { class: 'login-head' }, h('img', { class: 'login-logo', src: '/assets/wapp-logo.png', alt: name }), h('p', { class: 'login-tag' }, 'Seu entretenimento, do seu jeito')),
+    h('div', { class: 'login panel panel-pad form-grid denied', role: 'alert' },
+      h('div', { class: 'denied-ico' }, icon('lock', 30)),
+      h('h1', {}, message.replace(/\.$/, '')),
+      h('p', { class: 'muted' }, 'Fale com o suporte para continuar.'),
+      waButton('Falar com o suporte', `Quero solicitar um novo acesso para o portal do cliente.${username ? ` Meu usuário: ${username}` : ''}`),
+      h('button', { class: 'btn btn-ghost', type: 'button', onclick: () => renderLogin() }, 'Entrar com outra conta'))));
+}
+
 function renderLogin(message) {
+  if (message === NEW_ACCESS) return renderDenied();
   const name = state.pub?.companyName || 'Minha assinatura';
   const err = h('div', { class: message ? 'error-box' : 'hidden', role: 'alert' }, message || '');
   const user = h('input', { class: 'input', id: 'user', autocomplete: 'username', required: true, autocapitalize: 'none', spellcheck: 'false' });
@@ -76,6 +91,7 @@ function renderLogin(message) {
       await post('/auth/login', { username: user.value.trim(), password: pass.value });
       await boot();
     } catch (ex) {
+      if (ex.status === 403) return renderDenied(ex.message, user.value.trim());
       err.className = 'error-box';
       err.textContent = ex.message;
       pass.value = '';
@@ -860,9 +876,11 @@ async function boot() {
     state.meAt = Date.now();
     links = buildShell();
     route();
-  } catch {
+  } catch (e) {
     state.me = null;
-    renderLogin();
+    const novo = new URLSearchParams(location.search).get('novo') === '1';
+    if (novo) history.replaceState(null, '', '/area-cliente/');
+    renderLogin(novo || e.message === NEW_ACCESS ? NEW_ACCESS : undefined);
   }
 }
 

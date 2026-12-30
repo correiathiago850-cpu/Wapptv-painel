@@ -28,6 +28,7 @@ import { emailsOfLine, emailHistory } from './email-history.js';
 import { syncDeliveries, trackStatus, saveReadKey } from './email-tracking.js';
 import { resolveClientIp, trialKey } from './client-ip.js';
 import { payLink } from './pay-link.js';
+import { portalCount } from './portal-access.js';
 import { contactAll } from './promos.js';
 import { promoInfo, createPromo, promoPeople, promoHistory, mailPromo, waSent, GROUPS as PROMO_GROUPS } from './promos.js';
 import { overview as waOverview, waUnread, saveConfig as waSave, checkConnection as waCheck, createTemplates as waTemplates, registerNumber as waRegister, sendSample as waSample, chat as waChat, reply as waReply } from './whatsapp.js';
@@ -1173,6 +1174,7 @@ export const adminRoutes = {
     const asaas = getSetting('asaas', {}) || {};
     return {
       settings: appSettings(),
+      portalCount: portalCount(cachedLines()),
       api: { base_url: c.baseUrl, auth_mode: c.authMode, api_key_masked: mask(c.apiKey), has_api_key: Boolean(c.apiKey), username: c.username, has_password: Boolean(c.password), configured: apiConfigured() },
       mp: { mode: mp.mode || 'test', public_key: mp.public_key || '', has_access_token: Boolean(mp.access_token_enc) },
       asaas: { mode: asaas.mode || 'sandbox', has_api_key: Boolean(asaas.api_key_enc) },
@@ -1234,6 +1236,7 @@ export const adminRoutes = {
     if (b.whatsapp_message !== undefined) next.whatsapp_message = str(b.whatsapp_message, 300, 'Mensagem');
     if (b.allow_client_password_change !== undefined) next.allow_client_password_change = Boolean(b.allow_client_password_change);
     if (b.allow_client_package_change !== undefined) next.allow_client_package_change = Boolean(b.allow_client_package_change);
+    if (b.portal_checkout_only !== undefined) next.portal_checkout_only = Boolean(b.portal_checkout_only);
     // Contas "somente app" (não entram no portal do cliente). Aceita lista ou texto
     // separado por vírgula/linha; guarda nomes de usuário únicos, em minúsculas.
     if (b.portal_blocked_usernames !== undefined) {

@@ -20,7 +20,7 @@ export async function api(method, path, body) {
     onUnauthorized(data?.error);
     throw new Error(data?.error || 'Sessão expirada. Entre novamente.');
   }
-  if (!res.ok) throw new Error(data?.error || `Erro ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(data?.error || `Erro ${res.status}`), { status: res.status });
   return data;
 }
 
