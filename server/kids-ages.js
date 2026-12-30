@@ -43,7 +43,7 @@ export function decide(rows) {
 // Lista de números guardada pela diferença entre um e outro: um quarto do tamanho.
 const pack = (l) => { let last = 0; return l.sort((a, b) => a - b).map((n) => { const d = n - last; last = n; return d; }).join(','); };
 
-const seed = join(dirname(fileURLToPath(import.meta.url)), 'data', 'kids-ages.json');
+const seed = join(dirname(fileURLToPath(import.meta.url)), 'kids-ages-seed.json');
 const file = join(dirname(config.dbFile), 'kids-ages.json');
 let mem = null;
 /** { body, gz } do arquivo mais novo. */
