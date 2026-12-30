@@ -4,7 +4,7 @@ import { get } from '../api.js';
 import { openPromo } from './promo.js';
 
 const PERIODS = [[1, '24 horas'], [7, '7 dias'], [30, '30 dias'], [90, '90 dias']];
-const FILTERS = [['', 'Todas'], ['parou', 'Pararam no pagamento'], ['teste', 'Fizeram o teste'], ['pagou', 'Pagaram']];
+const FILTERS = [['', 'Todas'], ['parou', 'Pararam no pagamento'], ['teste', 'Fizeram o teste'], ['loja', 'Foram baixar o app'], ['pagou', 'Pagaram']];
 const pct = (a, b) => (b ? `${(a / b * 100).toFixed(a / b < 0.1 ? 1 : 0).replace('.', ',')}%` : '0%');
 const wa = (p) => { const n = String(p || '').replace(/\D/g, ''); return n.length < 10 ? '' : n.length <= 11 ? `55${n}` : n; };
 const people = (n) => `${fmtInt(n)} pessoa${n === 1 ? '' : 's'}`;
@@ -47,6 +47,7 @@ export async function renderFunnel({ query, navigate }) {
         p.name && p.email ? h('span', { style: 'overflow-wrap:anywhere;white-space:normal' }, p.email) : null,
         h('span', { style: 'white-space:normal' }, [p.source, p.device, fmtDateTime(p.lastAt)].filter(Boolean).join(' · ')),
         p.trial ? h('span', { style: 'white-space:normal' }, p.trial) : null,
+        p.store ? h('span', { style: 'white-space:normal' }, '📲 Foi para a Google Play') : null,
         p.mailedAt ? h('span', { style: 'white-space:normal' }, `Lembrete enviado em ${fmtDateTime(p.mailedAt)}`) : null),
       h('div', { style: 'text-align:right' }, h('span', { class: `pill ${paid ? 'active' : p.far >= 3 ? 'expiring' : ''}` }, p.step), p.plan ? h('div', { class: 'muted', style: 'margin-top:4px' }, `${p.plan}${paid && p.cents ? ` · ${fmtMoney(p.cents)}` : ''}`) : null,
         n && !paid ? h('a', { class: 'btn btn-sm', style: 'margin-top:6px', href: `https://wa.me/${n}`, target: '_blank', rel: 'noopener' }, 'WhatsApp') : null,
@@ -76,6 +77,11 @@ export async function renderFunnel({ query, navigate }) {
         worst && worst.lost > 0 ? h('p', { style: 'margin:8px 0 0' }, h('strong', {}, 'Maior perda: '), `entre "${worst.from}" e "${worst.to}" (${people(worst.lost)}).`) : null,
         d.outside ? h('p', { class: 'muted', style: 'margin:8px 0 0' }, `Mais ${fmtInt(d.outside)} compra${d.outside === 1 ? '' : 's'} no período de quem não foi reconhecido no funil.`) : null),
       h('section', { class: 'panel panel-pad' }, h('h2', { style: 'margin:0 0 6px' }, 'Teste grátis'), d.trial.map((s, i) => bar(s, i, d.trial[0].count, d.trial[i - 1]))),
+      h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h2', {}, 'Baixar o aplicativo')),
+        h('div', { class: 'rows' }, h('div', { class: 'row' }, h('div', { class: 'who' }, h('strong', { style: 'white-space:normal' }, 'Tocaram em "Baixar na Google Play"'), h('span', {}, 'Total')),
+          h('div', { style: 'text-align:right;flex:none' }, h('strong', { class: 'num' }, people(d.store.people)), h('div', { class: 'muted num' }, `${fmtInt(d.store.clicks)} clique${d.store.clicks === 1 ? '' : 's'}`))),
+        d.store.places.map((x) => btnRow({ ...x, label: x.label[0].toUpperCase() + x.label.slice(1), page: 'Botão da Google Play' }))),
+        h('p', { class: 'hint', style: 'padding:0 14px 14px;margin:8px 0 0' }, 'Conta quem foi até a loja. Quantos instalaram de verdade aparece no Play Console.')),
       h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h2', {}, 'De onde vieram')),
         h('div', { class: 'rows' }, d.sources.map((s) => h('div', { class: 'row' }, h('div', { class: 'who' }, h('strong', {}, s.source), h('span', { style: 'white-space:normal' }, `${people(s.entrou)} · ${fmtInt(s.teste)} teste${s.teste === 1 ? '' : 's'} · ${fmtInt(s.gerou)} gerou pagamento`.replace(/(\d+) gerou/, (m, n) => (n === '1' ? m : `${n} geraram`)))),
           h('div', { style: 'text-align:right' }, h('strong', { class: 'num' }, `${fmtInt(s.pagou)} pagou`.replace(/(\d+) pagou/, (m, n) => (n === '1' ? m : `${n} pagaram`))), s.cents ? h('div', { class: 'muted num' }, fmtMoney(s.cents)) : null))))),

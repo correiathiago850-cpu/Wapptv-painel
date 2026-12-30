@@ -28,11 +28,16 @@
   };
   // Em quais botões a pessoa clicou (só o nome do botão; nunca o que ela digita).
   var site = p === '/' || p.indexOf('/checkout') === 0 || p.indexOf('/baixar') === 0;
-  if (site) document.addEventListener('click', function (e) {
+  // Foi para a Google Play: conta por lugar (no portal, só este botão é contado).
+  var lugar = function (b) { return p === '/' ? (b.id === 'playCta' ? 'topo do site' : 'como instalar no celular') : p.indexOf('/checkout') === 0 ? 'depois do teste ou da compra' : p.indexOf('/baixar') === 0 ? 'página de baixar' : 'portal do cliente'; };
+  if (site || p.indexOf('/area-cliente') === 0) document.addEventListener('click', function (e) {
     try {
       var b = e.isTrusted && e.target && e.target.closest ? e.target.closest('a,button,[role="button"],summary,.pay') : null;
       if (!b) return;
+      var loja = /^https:\/\/play\.google\.com\/store/.test(b.href || '');
+      if (!site && !loja) return;
       var name = (b.getAttribute('aria-label') || b.innerText || b.getAttribute('title') || (b.querySelector('img') || {}).alt || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      if (loja) name = 'Google Play: ' + lugar(b);
       if (!name) return;
       var plan = b.closest('.plan'); var h = plan && plan.querySelector('h3');
       if (h) name += ' (' + h.innerText.trim().slice(0, 30) + ')';

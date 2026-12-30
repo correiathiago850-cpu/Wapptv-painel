@@ -59,11 +59,12 @@ export function linkVisitor(v, o) {
   run('UPDATE funnel_people SET device_id=COALESCE(NULLIF(?, \'\'), device_id), name=COALESCE(name, ?), email=COALESCE(email, ?), email_key=COALESCE(email_key, ?), phone=COALESCE(phone, ?), phone_key=COALESCE(phone_key, ?) WHERE visitor=?',
     o.device_id || '', o.payer_name || null, o.payer_email || null, emailKey(o.payer_email) || null, o.payer_whatsapp || null, phoneKey(o.payer_whatsapp) || null, String(v || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 40));
 }
-const PAGE = (p) => (p === '/' ? 'Site' : p.startsWith('/checkout') ? 'Checkout' : 'Baixar o app');
+const PAGE = (p) => (p === '/' ? 'Site' : p.startsWith('/checkout') ? 'Checkout' : p.startsWith('/area-cliente') ? 'Portal do cliente' : 'Baixar o app');
+const STORE = 'Google Play: '; // cliques que levam para o app na loja (track.js)
 /** Botão clicado (nome do botão e página). No máximo 300 por pessoa por dia. */
 export function trackClick(ctx, b = {}) {
   const v = String(b.v || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 40); const page = String(b.p || ''); const label = cut(String(b.b || '').replace(/\s+/g, ' '), 95);
-  if (v.length < 8 || !label || !(page === '/' || /^\/(checkout|baixar)/.test(page)) || BOT.test(ctx.req.headers['user-agent'] || '')) return false;
+  if (v.length < 8 || !label || !(page === '/' || /^\/(checkout|baixar)/.test(page) || (/^\/area-cliente/.test(page) && label.startsWith(STORE))) || BOT.test(ctx.req.headers['user-agent'] || '')) return false;
   if (one('SELECT COUNT(*) n FROM funnel_clicks WHERE visitor=? AND at>?', v, new Date(Date.now() - DAY).toISOString()).n >= 300) return false;
   run('INSERT INTO funnel_clicks(visitor, at, page, label) VALUES(?,?,?,?)', v, nowIso(), PAGE(page), label);
   return true;
@@ -116,15 +117,19 @@ export function funnelReport(days = 30, step = '') {
   const steps = STEPS.map(([key, label], i) => ({ key, label, count: list.filter((x) => x.far >= i).length }));
   const trial = [...TRIAL.map(([key, label], i) => ({ key, label, count: list.filter((x) => x.trial >= i + 1).length })),
     { key: 'teste_pagou', label: 'Fez o teste e pagou', count: list.filter((x) => x.trial === 2 && x.far === 5).length }];
+  // Quem tocou no botão da Google Play, somando site, checkout e portal.
+  const like = `${STORE}%`; const went = new Set(all('SELECT DISTINCT visitor v FROM funnel_clicks WHERE at>=? AND label LIKE ?', since, like).map((c) => c.v));
+  const store = { people: went.size, clicks: one('SELECT COUNT(*) n FROM funnel_clicks WHERE at>=? AND label LIKE ?', since, like).n,
+    places: all('SELECT label, COUNT(*) clicks, COUNT(DISTINCT visitor) people FROM funnel_clicks WHERE at>=? AND label LIKE ? GROUP BY label ORDER BY people DESC, clicks DESC', since, like).map((c) => ({ ...c, label: c.label.slice(STORE.length) })) };
   const src = {};
   for (const x of list) { const s = src[x.p.source] ||= { source: x.p.source, entrou: 0, teste: 0, gerou: 0, pagou: 0, cents: 0 }; s.entrou++; if (x.trial === 2) s.teste++; if (x.far >= 4) s.gerou++; if (x.far === 5) { s.pagou++; s.cents += x.p.cents || 0; } }
-  const want = step === 'teste' ? (x) => x.trial === 2 : step === 'parou' ? (x) => x.far === 3 || x.far === 4 : ORDER.includes(step) ? (x) => x.far === ORDER.indexOf(step) : () => true;
+  const want = step === 'loja' ? (x) => went.has(x.p.visitor) : step === 'teste' ? (x) => x.trial === 2 : step === 'parou' ? (x) => x.far === 3 || x.far === 4 : ORDER.includes(step) ? (x) => x.far === ORDER.indexOf(step) : () => true;
   const rows = list.filter(want);
   return {
-    days, startedAt: one('SELECT MIN(first_at) a FROM funnel_people').a, outside, steps, trial, total: rows.length,
+    days, startedAt: one('SELECT MIN(first_at) a FROM funnel_people').a, outside, steps, trial, store, total: rows.length,
     buttons: all('SELECT page, label, COUNT(*) clicks, COUNT(DISTINCT visitor) people FROM funnel_clicks WHERE at>=? GROUP BY page, label ORDER BY people DESC, clicks DESC LIMIT 60', since),
     sources: Object.values(src).sort((a, b) => b.pagou - a.pagou || b.entrou - a.entrou).slice(0, 12),
-    people: rows.slice(0, 200).map(({ p, far, trial: t }) => ({ id: p.visitor, clicks: nClicks.get(p.visitor) || 0, name: p.name || '', email: p.email || '', phone: p.phone || '', source: p.source, device: p.device, lastAt: p.last_at, far, step: far === 4 && p.pay ? `Gerou ${p.pay} e não pagou` : STEPS[far][1],
+    people: rows.slice(0, 200).map(({ p, far, trial: t }) => ({ id: p.visitor, clicks: nClicks.get(p.visitor) || 0, store: went.has(p.visitor), name: p.name || '', email: p.email || '', phone: p.phone || '', source: p.source, device: p.device, lastAt: p.last_at, far, step: far === 4 && p.pay ? `Gerou ${p.pay} e não pagou` : STEPS[far][1],
       trial: t === 2 ? 'Fez o teste' : t === 1 ? 'Abriu o teste e não fez' : '', plan: far >= 2 ? p.plan_name || '' : '', cents: p.cents || 0, mailedAt: (p.email && mailed.get(emailKey(p.email))) || null })),
   };
 }
