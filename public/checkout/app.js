@@ -252,7 +252,7 @@ async function renderSuccess(d) {
       step('📺 Para assistir na TV', portalButton('Ativar na TV', '/area-cliente/#/aplicativos', 'btn-green', c),
         el('p', {}, 'Lá você também vê como instalar no celular.')),
       step('📱 Para assistir no celular',
-        pub.apkDownload ? el('a', { class: 'btn btn-green btn-block', href: '/baixar/', style: 'margin-bottom:12px' }, 'Baixar para Android') : null,
+        pub.apkDownload && !pub.playstoreUrl ? el('a', { class: 'btn btn-green btn-block', href: '/baixar/', style: 'margin-bottom:12px' }, 'Baixar para Android') : null,
         el('div', { class: 'stores-row' }, storeBadge('badge-google-play.png', 'Google Play', pub.playstoreUrl), storeBadge('badge-app-store.png', 'App Store', pub.appstoreUrl)),
         soon.length ? el('p', {}, soon.length === 2 ? 'Em breve nas lojas. ' : `Em breve na ${soon[0]}. `, portalButton('Veja como instalar', '/area-cliente/#/aplicativos', 'as-link', c)) : null),
       isTrial ? step('💚 Gostou? Continue assistindo', portalButton('Assinar com este acesso', '/checkout/?ativar=1', 'wa-btn', c)) : null,

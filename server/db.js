@@ -352,7 +352,7 @@ export const DEFAULT_SETTINGS = {
   app_site_url: '', // link do site (botão "Nosso site" no app)
   zuxo_code: 'wrtf', // código do provedor no Zuxo Player (mostrado ao cliente no portal)
   apk_download: true, // botão "Baixar para Android" no checkout (desligar quando sair na Play Store)
-  playstore_url: '', // link do app na Google Play (botão "Baixar")
+  playstore_url: 'https://play.google.com/store/apps/details?id=com.wapptv.wapptv', // link do app na Google Play (botão "Baixar")
   appstore_url: '',  // link do app na App Store (Apple)
   // Botões do app que podem ser desligados no painel (false = some do app).
   app_buttons: {},
@@ -401,3 +401,10 @@ export function audit({ actorType, actorId = null, actorName = null, action, lin
 }
 
 try { db.exec('ALTER TABLE offers ADD COLUMN opened_at TEXT'); } catch { /* já existe */ } // última vez que a pessoa abriu o link
+
+// 30/12/2026: o app entrou na Google Play. Preenche o link uma vez onde estava vazio; depois disso vale o que estiver no painel.
+if (!getSetting('play_link_set', null)) {
+  const app = getSetting('app', null);
+  setSetting('app', { ...(app || {}), playstore_url: app?.playstore_url || DEFAULT_SETTINGS.playstore_url });
+  setSetting('play_link_set', true);
+}

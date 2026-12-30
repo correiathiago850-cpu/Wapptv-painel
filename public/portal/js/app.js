@@ -466,12 +466,13 @@ async function pageApps() {
 
   // Aplicativo da Wapp TV: baixa pelo site; quando sair na loja (e o download for desligado), abre a Google Play.
   const st = state.me?.settings || {};
-  const androidUrl = st.apkDownload ? '/baixar/' : st.playstoreUrl;
+  const viaSite = st.apkDownload && !st.playstoreUrl; // com o link da loja, o arquivo do site não é oferecido
+  const androidUrl = viaSite ? '/baixar/' : st.playstoreUrl;
   const phone = androidUrl ? h('section', { class: 'panel panel-pad form-grid' },
     h('div', { style: 'display:flex;align-items:center;gap:14px' },
       h('img', { src: '/assets/wapp-mark.png', alt: '', style: 'width:64px;height:64px;border-radius:16px;border:1px solid var(--line);flex:none' }),
       h('div', { style: 'min-width:0' }, h('h2', { style: 'margin:0' }, 'Aplicativo Wapp TV'), h('p', { class: 'muted', style: 'margin:2px 0 0' }, 'Entre com seu usuário e senha.'))),
-    h('a', { class: 'btn btn-primary', href: androidUrl, style: 'justify-content:center', ...(st.apkDownload ? {} : { target: '_blank', rel: 'noopener noreferrer' }) }, st.apkDownload ? 'Baixar para Android' : 'Baixar na Google Play'),
+    h('a', { class: 'btn btn-primary', href: androidUrl, style: 'justify-content:center', ...(viaSite ? {} : { target: '_blank', rel: 'noopener noreferrer' }) }, viaSite ? 'Baixar para Android' : 'Baixar na Google Play'),
     st.appstoreUrl ? h('a', { class: 'btn', href: st.appstoreUrl, target: '_blank', rel: 'noopener noreferrer', style: 'justify-content:center' }, 'Baixar para iPhone')
       : h('p', { class: 'muted', style: 'margin:0;text-align:center' }, 'Ainda não disponível para iPhone.')) : null;
   return h('div', { class: 'form-grid' },
