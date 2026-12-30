@@ -13,6 +13,7 @@ import { adminRoutes } from './routes-admin.js';
 import { runWhatsapp, verifyWebhook, receive } from './whatsapp.js';
 import { promoTarget } from './promos.js';
 import { payOpen } from './pay-link.js';
+import { kidsAges, refreshKidsAges } from './kids-ages.js';
 import { portalRoutes, openPortal } from './routes-portal.js';
 import { tvOpen } from './tv.js';
 import { affiliateRoutes } from './routes-affiliate.js';
@@ -327,6 +328,12 @@ const server = createServer(async (req, res) => {
     res.writeHead(302, { ...SECURITY_HEADERS, Location: promoTarget(url.pathname.slice(3), !bot && req.method === 'GET'), 'Cache-Control': 'no-store' });
     return res.end();
   }
+  // Idade dos filmes (perfil infantil do app de TV): só números de filmes, igual para todo mundo.
+  if (url.pathname === '/kids-ages.json') {
+    const k = kidsAges(); const gz = /\bgzip\b/.test(req.headers['accept-encoding'] || ''); const body = gz ? k.gz : k.body;
+    res.writeHead(200, { 'X-Content-Type-Options': 'nosniff', 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=3600', Vary: 'Accept-Encoding', 'Content-Length': body.length, ...(gz ? { 'Content-Encoding': 'gzip' } : {}) });
+    return res.end(req.method === 'HEAD' ? undefined : body);
+  }
   // Link de pagamento de um acesso (criado na ficha dele).
   if (/^\/pagar\/[A-Za-z0-9]+\/?$/.test(url.pathname)) {
     const bot = /whatsapp|facebookexternalhit|bot|preview/i.test(req.headers['user-agent'] || '');
@@ -348,6 +355,8 @@ ensureAdmin();
 restoreServerLinkIfMissing(); // se o banco perdeu o link do servidor, restaura do backup em disco
 // WhatsApp automático: confere a fila a cada minuto (desligado, não faz nada).
 setInterval(() => runWhatsapp().catch(() => {}), 60_000);
+// Idade dos filmes para o perfil infantil: atualiza uma vez por semana.
+setTimeout(refreshKidsAges, 5 * 60_000); setInterval(refreshKidsAges, 24 * 3600_000);
 // Cópia diária do banco (guarda as 7 últimas).
 import('./backup.js').then(({ dailyBackup }) => { setTimeout(dailyBackup, 60_000); setInterval(dailyBackup, 6 * 60 * 60 * 1000); }).catch((e) => log('Cópia diária:', e.message));
 // E-mails automáticos (régua): varre os clientes a cada 6h e envia os avisos por tempo.
