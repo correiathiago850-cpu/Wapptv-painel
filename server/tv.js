@@ -6,7 +6,7 @@ import { payLink } from './pay-link.js';
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import { db, one, all, run, appSettings, audit } from './db.js';
 import { seal, open } from './crypto-box.js';
-import { cachedLine, fetchLineWithPassword, syncLines } from './lines.js';
+import { cachedLine, cachedLineByUsername, fetchLineWithPassword, syncLines } from './lines.js';
 import { trialKey } from './client-ip.js';
 import { deviceId, ensureDevice } from './coupons.js';
 import { createOrder, fulfillFreeTrial, orderPublic, existingTrialCredentials } from './checkout.js';
@@ -27,17 +27,25 @@ const OPEN_MS = 2 * HOUR; // o QR code abre a compra por 2 h (o app troca o cód
 const TAG_MS = 24 * HOUR; // quem abriu tem 24 h para pagar (Pix, banco...)
 
 // ---------- ajustes (painel → Configurações → App de TV) ----------
-export const TV_DEFAULTS = { trial: 'off', sales: false, support_qr: false, qr_url: '', server_url: '', max_per_ip: 3, daily_max: 50 };
+export const TV_DEFAULTS = { trial: 'off', sales: false, support_qr: false, qr_url: '', server_url: '', max_per_ip: 3, daily_max: 50, help_login: true, whatsapp: '', support_email: '' };
 export const tvSettings = () => ({ ...TV_DEFAULTS, ...(appSettings().tv || {}) });
 export function saveTv(cur, b) {
   const next = { ...TV_DEFAULTS, ...(cur || {}) };
   if (b.trial !== undefined) next.trial = ['off', 'ask', 'auto'].includes(b.trial) ? b.trial : 'off';
-  for (const k of ['sales', 'support_qr']) if (typeof b[k] === 'boolean') next[k] = b[k];
+  for (const k of ['sales', 'support_qr', 'help_login']) if (typeof b[k] === 'boolean') next[k] = b[k];
   for (const [k, label] of [['qr_url', 'Link do QR code'], ['server_url', 'Servidor das TVs']]) {
     if (b[k] === undefined) continue;
     const v = String(b[k] || '').trim().slice(0, 500);
     if (v) { try { if (!/^https?:$/.test(new URL(v).protocol)) throw 0; } catch { fail(400, `${label} inválido. Use http:// ou https://`); } }
     next[k] = v;
+  }
+  if (b.whatsapp !== undefined) {
+    let n = String(b.whatsapp || '').replace(/\D/g, ''); if (n.length === 10 || n.length === 11) n = `55${n}`;
+    if (n && (n.length < 12 || n.length > 15)) fail(400, 'WhatsApp inválido. Escreva com o DDD.'); next.whatsapp = n;
+  }
+  if (b.support_email !== undefined) {
+    const e = String(b.support_email || '').trim().slice(0, 120);
+    if (e && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) fail(400, 'E-mail de suporte inválido.'); next.support_email = e;
   }
   for (const [k, max] of [['max_per_ip', 50], ['daily_max', 5000]]) if (b[k] !== undefined) {
     const n = Number(b[k]); if (!Number.isInteger(n) || n < 1 || n > max) fail(400, `Limite inválido: use de 1 a ${max}.`); next[k] = n;
@@ -81,6 +89,22 @@ export function tvUsed(ctx) {
   return { ok: true, used: Boolean(existingTrialCredentials(id) || one("SELECT 1 AS x FROM checkout_orders WHERE tv_visitor=? AND amount_cents=0 AND status IN ('fulfilled','test_fulfilled')", id)) };
 }
 
+/** O servidor da lista recusou a conta: venceu ou é só falha? O painel sabe a data. Só com a senha certa. */
+export async function tvAccount(ctx, verify) {
+  limit(`acc:${ctx.ip}`, 90);
+  const b = ctx.body || {}; if (!b.username) return { ok: false };
+  const r = await verify(String(b.username).slice(0, 60), String(b.password || '').slice(0, 100));
+  if (!r.valid || !r.line || r.line.trash) return { ok: false };
+  const exp = Date.parse(r.line.expDate || '');
+  return { ok: true, trial: Boolean(r.line.isTrial), exp: exp > 0 ? Math.floor(exp / 1000) : 0 };
+}
+/** Quando venceu o teste que esta TV já fez (segundos). A TV vai direto para o pagamento, sem esperar o servidor. */
+const trialExp = (username, d) => {
+  const e = Date.parse(cachedLineByUsername(username)?.expDate || ''); if (e > 0) return Math.floor(e / 1000);
+  const t = Date.parse(one("SELECT created_at FROM free_trials WHERE device_id=? AND username=? ORDER BY id DESC LIMIT 1", d, username)?.created_at || '');
+  return t > 0 ? Math.floor(t / 1000) + 4 * 3600 : 0;
+};
+
 // ---------- teste automático ----------
 const running = new Set();
 export async function tvStart(ctx) {
@@ -90,13 +114,13 @@ export async function tvStart(ctx) {
   const d = device(b, ['entrou', 'teste_abriu']);
   // Reinstalou o app: volta para o mesmo teste (não ganha outro).
   const prev = existingTrialCredentials(d.id);
-  if (prev?.username && prev.password) return { ok: true, existing: true, username: prev.username, password: prev.password };
+  if (prev?.username && prev.password) return { ok: true, existing: true, username: prev.username, password: prev.password, exp: trialExp(prev.username, d.id) };
   if (prev) return { ok: false, reason: 'device', message: 'O teste grátis já foi usado nesta TV.' };
   // O teste desta TV foi feito pelo site (celular leu o QR code): também conta.
   const web = one("SELECT * FROM checkout_orders WHERE tv_visitor=? AND amount_cents=0 AND status IN ('fulfilled','test_fulfilled') ORDER BY id DESC LIMIT 1", d.visitor);
   if (web) {
     const c = orderPublic(web).credentials;
-    return c?.username && c.password && !c.username.startsWith('(') ? { ok: true, existing: true, username: c.username, password: c.password } : { ok: false, reason: 'device', message: 'O teste grátis já foi usado nesta TV.' };
+    return c?.username && c.password && !c.username.startsWith('(') ? { ok: true, existing: true, username: c.username, password: c.password, exp: trialExp(c.username, d.id) } : { ok: false, reason: 'device', message: 'O teste grátis já foi usado nesta TV.' };
   }
   const ip = trialKey(ctx.ip); const day = new Date(Date.now() - 24 * HOUR).toISOString();
   const month = new Date(Date.now() - 30 * 24 * HOUR).toISOString();

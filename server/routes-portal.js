@@ -22,7 +22,7 @@ import { mpConfig, createPreference, createPixPayment, createCardPayment, setSub
 import { noteRepeat } from './trial-repeats.js';
 import { FINAL, createOrder, fulfillOrder, orderByRef, orderPublic, fulfillFreeTrial, existingTrialCredentials, reserveFreeTrial, releaseFreeTrial, trialRef } from './checkout.js';
 import { trialKey } from './client-ip.js';
-import { tvStart, tvUsed, tvLink, tvStatus, tvTag, tvTrialUsed } from './tv.js';
+import { tvStart, tvUsed, tvAccount, tvLink, tvStatus, tvTag, tvTrialUsed } from './tv.js';
 import { refOwner, refConfig, balance, clientHistory, clientPayouts, getPixKeyMasked, setPixKey, requestPixPayout, requestDaysPayout, daySwapOptions } from './referrals.js';
 import { activateCardSubscription, cancelCardSubscription, subByLine, handleSubscriptionWebhook, canKeepCard, switchPlanSameCard } from './subscriptions.js';
 import { activatePixAuto, cancelPixAuto, pixAutoByLine, applyPixAutoPayment } from './subscriptions-pix.js';
@@ -411,6 +411,13 @@ export const portalRoutes = {
   'POST /tv/start': (ctx) => tvStart(ctx),
   'POST /tv/used': (ctx) => tvUsed(ctx),
   'POST /tv/link': (ctx) => tvLink(ctx, async (u, p) => {
+    const key = `tv:${ctx.ip}`;
+    if (!loginAllowed(key)) fail(429, 'Muitas tentativas. Aguarde 15 minutos e tente de novo.');
+    const r = await verifyCustomer(u, p);
+    if (!r.valid && r.line) loginFailed(key);
+    return r;
+  }),
+  'POST /tv/account': (ctx) => tvAccount(ctx, async (u, p) => {
     const key = `tv:${ctx.ip}`;
     if (!loginAllowed(key)) fail(429, 'Muitas tentativas. Aguarde 15 minutos e tente de novo.');
     const r = await verifyCustomer(u, p);

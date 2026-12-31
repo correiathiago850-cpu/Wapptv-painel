@@ -17,6 +17,10 @@ export function tvPanel({ settings: s, items }, { switchBtn, switchRow }) {
   const sales = switchBtn('QR code de pagamento na TV', s.sales, (v) => save({ sales: v }, `QR code de pagamento ${v ? 'ativado' : 'desativado'}.`));
   const support = switchBtn('QR code do suporte', s.support_qr, (v) => save({ support_qr: v }, `QR code do suporte ${v ? 'ativado' : 'desativado'}.`));
 
+  const help = switchBtn('Ajuda na tela de entrar', s.help_login, (v) => save({ help_login: v }, `Botão de ajuda na tela de entrar ${v ? 'ativado' : 'desativado'}.`));
+  const wa = h('input', { class: 'input', type: 'tel', value: s.whatsapp, maxlength: 20, placeholder: 'Vazio = o mesmo WhatsApp do celular' });
+  const mail = h('input', { class: 'input', type: 'email', value: s.support_email, maxlength: 120, placeholder: 'Vazio = support@wapptv.tv' });
+
   const qr = h('input', { class: 'input', type: 'url', value: s.qr_url, maxlength: 500, placeholder: 'Vazio = checkout do site (recomendado)' });
   const srv = h('input', { class: 'input', type: 'url', value: s.server_url, maxlength: 500, placeholder: 'Vazio = o mesmo servidor do celular' });
   const perIp = h('input', { class: 'input', type: 'number', min: 1, max: 50, value: s.max_per_ip, inputmode: 'numeric' });
@@ -24,6 +28,8 @@ export function tvPanel({ settings: s, items }, { switchBtn, switchRow }) {
   const btn = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Salvar');
   const form = h('form', { style: 'margin-top:16px' },
     h('div', { class: 'form-grid two' },
+      field('tv-wa', 'WhatsApp do suporte nas TVs', wa, 'Com DDD. Use se quiser um número diferente só para as TVs.'),
+      field('tv-mail', 'E-mail do suporte nas TVs', mail, 'Aparece embaixo do QR code de ajuda.'),
       field('tv-qr', 'Link do QR code de pagamento', qr, 'Vazio: abre o checkout já com a conta da TV, e a TV entra sozinha quando pagar. Se usar outro link, escreva {link} onde quiser o endereço automático, {usuario} ou {codigo}.'),
       field('tv-srv', 'Servidor (m3u8) só das TVs', srv, 'Use para apontar as TVs para outro servidor sem mexer no celular. Vale na próxima vez que o app abrir.'),
       field('tv-ip', 'Testes por internet (30 dias)', perIp, 'Quantas TVs da mesma casa podem fazer o teste.'),
@@ -31,7 +37,7 @@ export function tvPanel({ settings: s, items }, { switchBtn, switchRow }) {
     h('div', { class: 'btn-row', style: 'margin-top:12px' }, btn));
   form.addEventListener('submit', async (e) => {
     e.preventDefault(); btn.disabled = true;
-    try { await save({ qr_url: qr.value.trim(), server_url: srv.value.trim(), max_per_ip: Number(perIp.value), daily_max: Number(perDay.value) }, 'App de TV salvo.'); }
+    try { await save({ whatsapp: wa.value.trim(), support_email: mail.value.trim(), qr_url: qr.value.trim(), server_url: srv.value.trim(), max_per_ip: Number(perIp.value), daily_max: Number(perDay.value) }, 'App de TV salvo.'); }
     catch (ex) { toast(ex.message, 'err'); } finally { btn.disabled = false; }
   });
 
@@ -44,5 +50,6 @@ export function tvPanel({ settings: s, items }, { switchBtn, switchRow }) {
     switchRow('Teste grátis de 4 horas', 'Quem instala o app na TV pode assistir 4 horas sem pagar.', trial), askRow,
     switchRow('QR code de pagamento na TV', 'Aparece em Config (para pagar antes de vencer), quando o teste ou a assinatura vence, e para quem ainda não tem conta. Não use na versão da Play Store e da Amazon.', sales),
     switchRow('QR code do suporte (WhatsApp)', 'Aparece em Config, no app de TV. Com o pagamento ligado, vira o botão "Precisa de ajuda?".', support),
-    h('details', { style: 'margin-top:14px' }, h('summary', { style: 'cursor:pointer;font-weight:600' }, 'Mais opções (link do QR code, servidor e limites)'), form), sum);
+    switchRow('Ajuda na tela de entrar', 'Botão "Precisa de ajuda?" para quem ainda não entrou. Ao abrir, mostra o QR code do WhatsApp e o e-mail.', help),
+    h('details', { style: 'margin-top:14px' }, h('summary', { style: 'cursor:pointer;font-weight:600' }, 'Mais opções (WhatsApp, e-mail, link do QR code, servidor e limites)'), form), sum);
 }
