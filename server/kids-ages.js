@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { config } from './env.js';
 import { log } from './util.js';
-import { fetchKidsList, YES, NEVER } from './kids-list.js';
+import { fetchKidsList, YES, NEVER, ask } from './kids-list.js';
 
 const LIMIT = 13; // entra até 12 anos
 const KID = -1; // "indicado para crianças"
@@ -30,17 +30,21 @@ export function decide(rows) {
   for (const [p, list] of Object.entries(rows)) {
     for (const [id, q] of list) {
       const age = R[p]?.[q]; if (age === undefined) continue;
-      const f = by.get(id) || { br: null, max: null, kid: false }; by.set(id, f);
+      const f = by.get(id) || { br: null, us: null, all: [], kid: false }; by.set(id, f);
       if (p === 'P3216') f.br = Math.max(f.br ?? KID, age);
-      f.max = Math.max(f.max ?? KID, age); if (age === KID) f.kid = true;
+      if (p === 'P1657') f.us = Math.max(f.us ?? KID, age);
+      f.all.push(age); if (age === KID) f.kid = true;
     }
   }
-  const ok = []; const no = [];
+  const ok = []; const no = []; const low = []; const soft = [];
   for (const [id, f] of by) {
-    if ((f.br ?? f.max) >= LIMIT) no.push(id);
+    // Sem idade do Brasil vale a dos Estados Unidos; sem as duas, a do meio entre os países (a mais alta exagerava).
+    const l = f.all.sort((a, b) => a - b); const age = f.br ?? f.us ?? l[Math.floor((l.length - 1) / 2)];
+    if (age >= LIMIT) { no.push(id); if (f.br === null && f.us === 13) soft.push(id); }
     else if (f.br !== null || f.kid) ok.push(id); // do Brasil até 12 anos, ou indicado para criança lá fora
+    if (age <= 10) low.push(id);
   }
-  return { ok, no };
+  return { ok, no, low, soft }; // soft: "13 anos" só dos Estados Unidos (PG-13), que aqui costuma ser 10 ou 12
 }
 // Lista de números guardada pela diferença entre um e outro: um quarto do tamanho.
 const pack = (l) => { let last = 0; return l.sort((a, b) => a - b).map((n) => { const d = n - last; last = n; return d; }).join(','); };
@@ -51,7 +55,7 @@ let mem = null;
 /** { body, gz } do arquivo mais novo. */
 export function kidsAges() {
   if (!mem) { let body = readFileSync(existsSync(file) ? file : seed);
-    if (body.subarray(0, 6).toString() !== '{"v":2') body = readFileSync(seed); // guardada antes da lista infantil
+    if (body.subarray(0, 6).toString() !== '{"v":3') body = readFileSync(seed); // guardada antes da lista infantil
     mem = { body, gz: gzipSync(body) }; }
   return mem;
 }
@@ -59,20 +63,19 @@ export function kidsAges() {
 export async function build() {
   const rows = {};
   for (const p of Object.keys(R)) {
-    const r = await fetch('https://query.wikidata.org/sparql', { method: 'POST', signal: AbortSignal.timeout(90_000), body: new URLSearchParams({ query: `SELECT ?t ?x WHERE { ?f wdt:${p} ?x; wdt:P4947 ?t }` }),
-      headers: { Accept: 'text/csv', 'User-Agent': 'WappTV/1.0 (https://www.wapptv.tv)' } });
-    if (!r.ok) throw new Error(`Wikidata respondeu ${r.status}`);
-    rows[p] = (await r.text()).split(/\r?\n/).slice(1).map((l) => /^(\d+),.*\/(Q\d+)$/.exec(l)).filter(Boolean).map((m) => [Number(m[1]), m[2]]);
+    rows[p] = (await ask(`SELECT ?t ?x WHERE { ?f wdt:${p} ?x; wdt:P4947 ?t }`)).split(/\r?\n/).slice(1).map((l) => /^(\d+),.*\/(Q\d+)$/.exec(l)).filter(Boolean).map((m) => [Number(m[1]), m[2]]);
   }
-  const { ok, no } = decide(rows);
+  const { ok, no, low, soft } = decide(rows);
   if (ok.length < 1200 || no.length < 10000) throw new Error(`lista incompleta (${ok.length}/${no.length})`); // nunca troca a boa por uma pela metade
-  const no2 = pack([...no]); const k = await fetchKidsList(no, ok);
-  return JSON.stringify({ v: 2, at: new Date().toISOString().slice(0, 10), limit: LIMIT, ok: pack(ok), no: no2, kid: pack(k.kid), films: pack(k.films), shows: pack(k.shows), bad: pack(k.bad), badf: pack(k.badf), yes: YES, never: NEVER });
+  const pg = new Set(soft); const k = await fetchKidsList(no.filter((t) => !pg.has(t)), ok, low);
+  const mine = new Set(k.kid); const no2 = pack(no.filter((t) => !(pg.has(t) && mine.has(t)))); // PG-13 feito para criança ou família: fica
+  const g = Object.fromEntries(Object.entries(k.genres).map(([n, x]) => [n, [pack(x.f), pack(x.s)]]));
+  return JSON.stringify({ v: 3, at: new Date().toISOString().slice(0, 10), limit: LIMIT, ok: pack(ok), no: no2, kid: pack(k.kid), films: pack(k.films), shows: pack(k.shows), bad: pack(k.bad), badf: pack(k.badf), yes: YES, never: NEVER, g });
 }
 /** Uma vez por semana busca os filmes novos. Se falhar, continua com a lista que já tem. */
 export async function refreshKidsAges() {
   try {
-    if (existsSync(file) && kidsAges().body.subarray(0, 6).toString() === '{"v":2' && Date.now() - statSync(file).mtimeMs < 7 * 864e5) return false;
+    if (existsSync(file) && kidsAges().body.subarray(0, 6).toString() === '{"v":3' && Date.now() - statSync(file).mtimeMs < 7 * 864e5) return false;
     const body = await build(); writeFileSync(`${file}.tmp`, body); renameSync(`${file}.tmp`, file); mem = null; return true;
   } catch (e) { log('Idade dos filmes:', e.message); return false; }
 }
