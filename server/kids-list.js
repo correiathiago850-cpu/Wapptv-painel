@@ -36,6 +36,7 @@ const KIDS_TV = 'wd:Q1273568 wd:Q1361932 wd:Q178840 wd:Q18022096 wd:Q27912070 wd
 const ANIM_TV = 'wd:Q581714 wd:Q117467246';
 const NETS = 'wd:Q154958 wd:Q178837 wd:Q708290 wd:Q1789910 wd:Q936111 wd:Q935802 wd:Q1858139 wd:Q1183935 wd:Q313621 wd:Q3245159 wd:Q1081049 wd:Q945825 wd:Q18878 wd:Q170149 wd:Q2378052 wd:Q157906 wd:Q2625212 wd:Q5281934 wd:Q858771 wd:Q613405 wd:Q2692713 wd:Q3030381 wd:Q313173 wd:Q7047483 wd:Q1985664 wd:Q378852 wd:Q2542090 wd:Q1985439 wd:Q2745038 wd:Q5571264 wd:Q2014847 wd:Q4406343';
 const names = "rdfs:label ?l FILTER(LANG(?l) IN ('pt','pt-br','en'))";
+const other = "skos:altLabel ?l FILTER(LANG(?l) IN ('pt','pt-br'))"; // outros nomes no Brasil e em Portugal
 const is = (list) => `VALUES ?g { ${list} } { ?f wdt:P136 ?g } UNION { ?f wdt:P31 ?g }`;
 const Q = {
   child: `SELECT DISTINCT ?t WHERE { ${is(G.child)} ?f wdt:P4947 ?t }`,
@@ -45,6 +46,12 @@ const Q = {
   hard: `SELECT DISTINCT ?t WHERE { VALUES ?g { ${HARD} } ?f wdt:P136 ?g ; wdt:P4947 ?t }`,
   soft: `SELECT DISTINCT ?t WHERE { VALUES ?g { ${SOFT} } ?f wdt:P136 ?g ; wdt:P4947 ?t }`,
   title: `SELECT DISTINCT ?t ?l WHERE { ${is(`${G.child} ${G.family} ${G.anim}`)} ?f wdt:P4947 ?t ; ${names} }`,
+  title2: `SELECT DISTINCT ?t ?l WHERE { ${is(`${G.child} ${G.family} ${G.anim}`)} ?f wdt:P4947 ?t ; ${other} }`,
+  loose: `SELECT DISTINCT ?f ?l WHERE { ${is(`${G.child} ${G.anim}`)} ?f ${names} FILTER NOT EXISTS { ?f wdt:P4947 ?t } }`,
+  loosebad: `SELECT DISTINCT ?f WHERE { ${is(`${G.child} ${G.anim}`)} { VALUES ?b { ${HARD} } ?f wdt:P136 ?b } UNION { ?f wdt:P495 wd:Q17 } }`,
+  tvkids2: `SELECT DISTINCT ?f ?l WHERE { ${is(KIDS_TV)} ?f ${other} }`,
+  tvanim2: `SELECT DISTINCT ?f ?l WHERE { ${is(ANIM_TV)} ?f ${other} }`,
+  tvnets2: `SELECT DISTINCT ?f ?l WHERE { VALUES ?n { ${NETS} } ?f wdt:P449 ?n ; ${other} }`,
   tvkids: `SELECT DISTINCT ?f ?l WHERE { ${is(KIDS_TV)} ?f ${names} }`,
   tvanim: `SELECT DISTINCT ?f ?l WHERE { ${is(ANIM_TV)} ?f ${names} }`,
   tvnets: `SELECT DISTINCT ?f ?l WHERE { VALUES ?n { ${NETS} } ?f wdt:P449 ?n ; ${names} }`,
@@ -74,10 +81,12 @@ export function choose(d, no, free) {
   }
   const films = new Set(); const shows = new Set(); const out = new Set();
   const good = (k) => k.length >= 4 && !never.test(k);
-  for (const [t, l] of d.title) { const k = key(l); if (kid.has(Number(t)) && good(k)) films.add(hash(k)); else if (kid.has(Number(t)) && never.test(k)) out.add(Number(t)); }
+  for (const [t, l] of [...d.title, ...d.title2]) { const k = key(l); if (kid.has(Number(t)) && good(k)) films.add(hash(k)); else if (kid.has(Number(t)) && never.test(k)) out.add(Number(t)); }
   for (const t of out) kid.delete(t);
+  const lb = new Set(d.loosebad.map((r) => r[0]));
+  for (const [f, l] of d.loose) { const k = key(l); if (!lb.has(f) && good(k) && k.includes(' ')) films.add(hash(k)); }
   const adult = new Set(d.tvadult.map((r) => r[0])); const anime = new Set(d.tvanime.map((r) => r[0])); const real = new Set(d.tvkids.map((r) => r[0]));
-  for (const part of ['tvkids', 'tvanim', 'tvnets']) for (const [f, l] of d[part]) {
+  for (const part of ['tvkids', 'tvanim', 'tvnets', 'tvkids2', 'tvanim2', 'tvnets2']) for (const [f, l] of d[part]) {
     if (adult.has(f) || (anime.has(f) && !real.has(f))) continue;
     const k = key(l); if (good(k)) shows.add(hash(k));
   }
