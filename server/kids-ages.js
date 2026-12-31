@@ -1,12 +1,14 @@
 // IDADE DOS FILMES para o perfil infantil do app de TV. Fonte: Wikidata (dados livres, CC0), pelo número do TMDB,
 // que o servidor da lista já manda em cada filme. Vale primeiro a classificação do Brasil; sem ela, a dos outros países.
-//   ok = livre para criança (entra mesmo em pasta misturada)   no = 13 anos ou mais (sai mesmo da pasta infantil)
+//   ok = conferido até 12 anos   no = 13 anos ou mais (sai mesmo da pasta infantil)
+// E o que é feito para criança (kids-list.js): kid = filmes, films/shows = nomes, bad/badf = anime e desenho de adulto.
 import { existsSync, readFileSync, writeFileSync, renameSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { config } from './env.js';
 import { log } from './util.js';
+import { fetchKidsList, YES, NEVER } from './kids-list.js';
 
 const LIMIT = 13; // entra até 12 anos
 const KID = -1; // "indicado para crianças"
@@ -48,7 +50,9 @@ const file = join(dirname(config.dbFile), 'kids-ages.json');
 let mem = null;
 /** { body, gz } do arquivo mais novo. */
 export function kidsAges() {
-  if (!mem) { const body = readFileSync(existsSync(file) ? file : seed); mem = { body, gz: gzipSync(body) }; }
+  if (!mem) { let body = readFileSync(existsSync(file) ? file : seed);
+    if (body.subarray(0, 6).toString() !== '{"v":2') body = readFileSync(seed); // guardada antes da lista infantil
+    mem = { body, gz: gzipSync(body) }; }
   return mem;
 }
 
@@ -62,12 +66,13 @@ export async function build() {
   }
   const { ok, no } = decide(rows);
   if (ok.length < 1200 || no.length < 10000) throw new Error(`lista incompleta (${ok.length}/${no.length})`); // nunca troca a boa por uma pela metade
-  return JSON.stringify({ v: 1, at: new Date().toISOString().slice(0, 10), limit: LIMIT, ok: pack(ok), no: pack(no) });
+  const no2 = pack([...no]); const k = await fetchKidsList(no, ok);
+  return JSON.stringify({ v: 2, at: new Date().toISOString().slice(0, 10), limit: LIMIT, ok: pack(ok), no: no2, kid: pack(k.kid), films: pack(k.films), shows: pack(k.shows), bad: pack(k.bad), badf: pack(k.badf), yes: YES, never: NEVER });
 }
 /** Uma vez por semana busca os filmes novos. Se falhar, continua com a lista que já tem. */
 export async function refreshKidsAges() {
   try {
-    if (existsSync(file) && Date.now() - statSync(file).mtimeMs < 7 * 864e5) return false;
+    if (existsSync(file) && kidsAges().body.subarray(0, 6).toString() === '{"v":2' && Date.now() - statSync(file).mtimeMs < 7 * 864e5) return false;
     const body = await build(); writeFileSync(`${file}.tmp`, body); renameSync(`${file}.tmp`, file); mem = null; return true;
   } catch (e) { log('Idade dos filmes:', e.message); return false; }
 }
