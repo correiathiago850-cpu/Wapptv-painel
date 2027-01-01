@@ -33,7 +33,7 @@ function resolve(b) {
   if (/^l\d+$/.test(who)) { const l = cachedLine(Number(who.slice(1))); return l && !l.trash ? ofLine(l) : fail(404, 'Este acesso não está mais na lista.'); }
   if (who[0] === 'v') { const p = one('SELECT * FROM funnel_people WHERE visitor=?', who.slice(1)) || fail(404, 'Pessoa não encontrada.'); return { who, line: null, name: p.name || '', email: p.email || '', phone: p.phone || '', kind: 'parou', ref: p.ref_code || '' }; }
   if (/^f\d+$/.test(who)) {
-    const t = one('SELECT f.*, o.payer_name FROM free_trials f LEFT JOIN checkout_orders o ON o.ref=f.order_ref WHERE f.id=?', Number(who.slice(1))) || fail(404, 'Teste não encontrado.');
+    const t = one('SELECT f.*, COALESCE(o.payer_name, f.name) AS payer_name FROM free_trials f LEFT JOIN checkout_orders o ON o.ref=f.order_ref WHERE f.id=?', Number(who.slice(1))) || fail(404, 'Teste não encontrado.');
     return { who, line: null, name: t.payer_name || '', email: t.email || '', phone: t.whatsapp || '', kind: 'teste', ref: t.ref_code || '' };
   }
   if (who === 'm') {

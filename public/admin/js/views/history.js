@@ -16,7 +16,7 @@ const LABELS = {
   'email_links.update': 'Links dos e-mails alterados',
   'demo_account.update': 'Conta de teste do app alterada',
   'customer.app_activate': 'Ativação de app solicitada', 'portal.app_activate': 'Cliente pediu ativação de app', 'customer.app_success': 'App ativado', 'customer.app_failed': 'App não ativou',
-  'trial.create.common': 'Teste comum gerado', 'trial.create.nexus': 'Teste Nexus gerado',
+  'trial.email': 'E-mail do teste', 'trial.create.common': 'Teste comum gerado', 'trial.create.nexus': 'Teste Nexus gerado',
   'payment.create': 'Pagamento registrado', 'payment.void': 'Pagamento estornado',
   'ticket.reply': 'Chamado respondido', 'settings.update': 'Configurações alteradas',
   'portal.login': 'Login na área do cliente', 'portal.update_whatsapp': 'Cliente alterou o WhatsApp',

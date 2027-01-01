@@ -64,7 +64,11 @@ export function meter(c, { big = false } = {}) {
   const pct = d === null ? 0 : Math.max(0, Math.min(100, (d / 30) * 100));
   const fill = h('span', { class: 'meter-fill' });
   fill.style.width = `${pct}%`;
-  const text = d === null ? 'sem data' : d > 1 ? `${d} dias` : d === 1 ? '1 dia' : d === 0 ? 'vence hoje' : `venceu há ${Math.abs(d)} d`;
+  // Teste dura poucas horas: mostra horas e minutos em vez de "1 dia".
+  const left = Date.parse(c.expDate || '') - Date.now(); const min = Math.floor(left / 60000);
+  const short = (code === 'trial' || code === 'trial_expired') && left < 86_400_000;
+  if (short) fill.style.width = `${Math.max(0, Math.min(100, (left / 14_400_000) * 100))}%`;
+  const text = short ? (left <= 0 ? 'Teste acabou' : min >= 60 ? `${Math.floor(min / 60)}h ${min % 60}min` : `${min}min`) : d === null ? 'sem data' : d > 1 ? `${d} dias` : d === 1 ? '1 dia' : d === 0 ? 'vence hoje' : `venceu há ${Math.abs(d)} d`;
   return h('div', { class: cls.join(' '), title: `Vencimento: ${fmtDate(c.expDate)}` },
     h('div', { class: 'meter-label' }, h('strong', { class: 'num' }, text), h('span', { class: 'num' }, fmtDate(c.expDate))),
     h('div', { class: 'meter-track' }, fill));

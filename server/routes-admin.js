@@ -23,6 +23,7 @@ import { fulfillOrder, orderByRef } from './checkout.js';
 import { approvedPayment, problemCount } from './reconcile.js';
 import { runJob, jobByKey } from './extend.js';
 import { conversionReport, attributor } from './conversions.js';
+import { mailPanelTrial, trialEmailChanged, cleanEmail } from './panel-trials.js';
 import { repeatReport, markCalled } from './trial-repeats.js';
 import { getCover, setCover, resetCover, saveImage } from './site-cover.js';
 import { emailsOfLine, emailHistory } from './email-history.js';
@@ -899,6 +900,7 @@ export const adminRoutes = {
       const p = { ...profileOf(l.id), ...local };
       run('INSERT INTO profiles(line_id, name, email, phone, internal_notes, updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(line_id) DO UPDATE SET name=excluded.name, email=excluded.email, phone=excluded.phone, internal_notes=excluded.internal_notes, updated_at=excluded.updated_at',
         l.id, p.name || null, p.email || null, p.phone || null, p.internal_notes || null, nowIso());
+      if (local.email !== undefined && l.isTrial) trialEmailChanged(l.username, p.email);
       audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'customer.profile', line: l, ok: true, ip: ctx.ip });
     }
     return { customer: adminView(cachedLine(l.id)) };
@@ -1083,7 +1085,7 @@ export const adminRoutes = {
     if (b.package_iptv !== undefined && !CAT.isValidIPTV(Number(b.package_iptv))) fail(400, 'Pacote IPTV inexistente no catálogo.');
     if (b.package_p2p && !CAT.isValidP2P(String(b.package_p2p))) fail(400, 'Pacote P2P inexistente ou indisponível.');
     const body = {
-      testDuration: intIn(b.testDuration ?? 1, 1, 30, 'Duração'),
+      testDuration: intIn(b.testDuration ?? 4, 1, 4, 'Duração em horas') /* o fornecedor conta em HORAS, até 4 */,
       ...(b.package_iptv !== undefined ? { package_iptv: Number(b.package_iptv) } : {}),
       ...(b.package_p2p ? { package_p2p: String(b.package_p2p) } : {}),
       ...(b.krator_package ? { krator_package: String(b.krator_package) } : {}),
@@ -1096,8 +1098,9 @@ export const adminRoutes = {
       body.krator_package = String(b.krator_package || '1');
       body.serviceId = str(b.serviceId, 64, 'serviceId') || fail(400, 'Teste Krator: informe o serviceId (fornecido pelo fornecedor).');
     }
-    return once(`trial.${b.kind}`, { ...body, name: b.name, phone: b.phone }, async () => {
-      const r = await call(ctx, { action: `trial.create.${b.kind === 'nexus' ? 'nexus' : 'common'}`, method: 'POST', path, body, detail: `${body.testDuration} dia(s)` });
+    const email = cleanEmail(b.email); // confere antes de criar o teste
+    return once(`trial.${b.kind}`, { ...body, name: b.name, phone: b.phone, email }, async () => {
+      const r = await call(ctx, { action: `trial.create.${b.kind === 'nexus' ? 'nexus' : 'common'}`, method: 'POST', path, body, detail: `${body.testDuration} hora(s)` });
       const credentials = credentialsFrom(r.data);
       let l = absorbLine(r.data);
       if (!l) { await syncLines({ force: true }); l = credentials ? cachedLines().find((x) => x.username === credentials.username) : null; }
@@ -1105,8 +1108,28 @@ export const adminRoutes = {
         run('INSERT INTO profiles(line_id, name, phone, updated_at) VALUES(?,?,?,?) ON CONFLICT(line_id) DO UPDATE SET name=excluded.name, phone=excluded.phone, updated_at=excluded.updated_at',
           l.id, str(b.name, 120, 'Nome') || null, str(b.phone, 40, 'Telefone') || null, nowIso());
       }
-      return { customer: l ? adminView(l) : null, credentials };
+      let mail = null;
+      if (email) {
+        // O teste já existe: se o e-mail falhar, a tela avisa e oferece o botão de enviar.
+        try {
+          if (!l) throw new Error('O teste foi criado, mas ainda não apareceu na lista. Abra a ficha dele em instantes e use "Enviar e-mail do teste".');
+          const pw = r.data && credentials && !/^\(/.test(credentials.password) ? credentials.password : '';
+          mail = await mailPanelTrial(l, { email, name: str(b.name, 120, 'Nome') || '', phone: str(b.phone, 40, 'Telefone') || '', password: pw, hours: body.testDuration });
+        } catch (e) { mail = { ok: false, email, reason: e.message }; }
+        audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'trial.email', line: l, ok: mail.ok, detail: mail.ok ? email : `${email}: ${mail.reason}`, ip: ctx.ip });
+      }
+      return { customer: l ? adminView(l) : null, credentials, mail };
     });
+  },
+  // Botão "Enviar e-mail do teste" na ficha: salva o e-mail, envia o acesso e liga os automáticos.
+  'POST /customers/:id/trial-email': async (ctx) => {
+    const l = await lineOr404(ctx.params.id);
+    if (!l.isTrial) fail(400, 'Esta conta não é mais um teste.');
+    const email = cleanEmail(ctx.body?.email) || fail(400, 'Informe o e-mail do cliente.');
+    const p = adminView(l).profile;
+    const mail = await mailPanelTrial(l, { email, name: p.name, phone: l.whatsapp || p.phone });
+    audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'trial.email', line: l, ok: mail.ok, detail: mail.ok ? email : `${email}: ${mail.reason}`, ip: ctx.ip });
+    return mail;
   },
 
   // ---------- Pagamentos (banco próprio) ----------

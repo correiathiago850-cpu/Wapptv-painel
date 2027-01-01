@@ -18,6 +18,7 @@ import { get, post, put, catalog } from '../api.js';
 import { DEFAULT_IPTV, DEFAULT_P2P } from './forms.js';
 import { trialTabs } from './trial-repeats.js';
 import { showCredentials } from './new-customer.js';
+import { mailResult, openTrialEmail } from './trial-email.js';
 
 const loadPage = (q, page) => get(`/customers?${new URLSearchParams({ view: 'trial', perPage: 20, page, orderBy: 'createdAt.DESC', ...(q ? { q } : {}) })}`);
 
@@ -53,11 +54,13 @@ export async function renderTrials({ navigate }) {
     s.value = String(def);
     return s;
   };
-  const duration = h('input', { class: 'input', id: 't-dur', type: 'number', min: 1, max: 30, value: '1', required: true });
+  const duration = h('select', { class: 'input', id: 't-dur' }, [1, 2, 3, 4].map((n) => h('option', { value: n }, n === 1 ? '1 hora' : `${n} horas`)));
+  duration.value = '4';
   const iptv = opt(cat.iptvPackages, DEFAULT_IPTV); iptv.id = 't-iptv';
   const p2p = opt(cat.p2pPackages, DEFAULT_P2P); p2p.id = 't-p2p';
   const name = h('input', { class: 'input', id: 't-name', maxlength: 120 });
   const phone = h('input', { class: 'input', id: 't-phone', maxlength: 30, inputmode: 'tel' });
+  const email = h('input', { class: 'input', id: 't-email', type: 'email', maxlength: 160, inputmode: 'email', autocomplete: 'off', placeholder: 'cliente@email.com' });
   const notes = h('input', { class: 'input', id: 't-notes', maxlength: 255 });
   const submit = h('button', { class: 'btn btn-primary', type: 'submit' }, icon('flask', 18), 'Gerar teste');
   const f = (id, label, el, hint) => h('div', { class: 'field' }, h('label', { for: id }, label), el, hint ? h('span', { class: 'hint' }, hint) : null);
@@ -65,12 +68,13 @@ export async function renderTrials({ navigate }) {
   const form = h('form', {},
     h('div', { class: 'form-section' }, h('div', { class: 'form-grid' }, seg, kratorBox)),
     h('div', { class: 'form-section' }, h('div', { class: 'form-grid two' },
-      f('t-dur', 'Duração (dias)', duration),
+      f('t-dur', 'Duração do teste', duration),
       f('t-iptv', 'Pacote IPTV', iptv),
       f('t-p2p', 'Pacote P2P', p2p),
       f('t-notes', 'Observações na API', notes),
       f('t-name', 'Nome do interessado', name, 'Base própria, para localizar depois.'),
-      f('t-phone', 'Telefone do interessado', phone))),
+      f('t-phone', 'Telefone do interessado', phone),
+      f('t-email', 'E-mail do interessado', email, 'Recebe o usuário e a senha na hora, e depois os e-mails automáticos do teste.'))),
     h('div', { class: 'form-section' }, err),
     h('div', { class: 'form-actions' }, submit));
 
@@ -81,13 +85,16 @@ export async function renderTrials({ navigate }) {
     try {
       const r = await post('/trials', {
         kind, testDuration: Number(duration.value), package_iptv: Number(iptv.value), package_p2p: p2p.value,
-        notes: notes.value.trim() || undefined, name: name.value.trim() || undefined, phone: phone.value.trim() || undefined,
+        notes: notes.value.trim() || undefined, name: name.value.trim() || undefined, phone: phone.value.trim() || undefined, email: email.value.trim() || undefined,
         ...(kind === 'krator' ? { serviceId: serviceId.value.trim(), krator_package: '1' } : {}),
       });
       genModal?.close();
       navigate('#/testes');
       showCredentials('Teste gerado', r.credentials,
-        r.customer?.id ? h('a', { class: 'btn', href: `#/clientes/${r.customer.id}` }, 'Abrir ficha do teste') : null);
+        h('div', { class: 'form-grid' },
+          r.mail ? mailResult(r.mail) : null,
+          r.mail && !r.mail.ok && r.customer?.id ? h('button', { class: 'btn btn-primary', type: 'button', onclick: () => openTrialEmail(r.customer.id, r.mail.email) }, icon('mail', 16), 'Enviar e-mail') : null,
+          r.customer?.id ? h('a', { class: 'btn', href: `#/clientes/${r.customer.id}` }, 'Abrir ficha do teste') : null));
     } catch (ex) {
       err.className = 'error-box';
       err.textContent = ex.message;

@@ -27,8 +27,8 @@ export function noteRepeat(x) {
 }
 
 function trials() {
-  const list = all("SELECT f.*, o.payer_name AS name FROM free_trials f LEFT JOIN checkout_orders o ON o.ref=f.order_ref WHERE f.username!=''")
-    .map((t) => ({ ft: t.id, name: t.name || '', email: t.email || '', phone: t.whatsapp || '', username: t.username, at: t.created_at, ip: t.ip, device: t.device_id, e: t.email_key || emailKey(t.email), p: t.phone_key || phoneKey(t.whatsapp) }));
+  const list = all("SELECT f.*, COALESCE(o.payer_name, f.name) AS name FROM free_trials f LEFT JOIN checkout_orders o ON o.ref=f.order_ref WHERE f.username!=''")
+    .map((t) => ({ ft: t.id, ends: t.ends_at || null, name: t.name || '', email: t.email || '', phone: t.whatsapp || '', username: t.username, at: t.created_at, ip: t.ip, device: t.device_id, e: t.email_key || emailKey(t.email), p: t.phone_key || phoneKey(t.whatsapp) }));
   // "Zerar testes" apaga a lista acima; o pedido do teste continua guardado.
   const have = new Set(list.map((t) => t.username));
   for (const o of all("SELECT * FROM checkout_orders WHERE status='test_fulfilled' AND amount_cents=0")) {
@@ -50,7 +50,7 @@ export function repeatReport(q = '') {
     const key = first ? `${first.username}|${by === 'ip' ? r.email_key || 'ip' : ''}` : `x${r.email_key || r.ip || r.id}`;
     if (!groups.has(key)) {
       const l = first && byUser.get(first.username);
-      groups.set(key, { key, calledAt: one('SELECT at FROM trial_calls WHERE key=?', key)?.at || null, sure: by !== 'ip', by: new Set(), attempts: [], first: first && { ft: first.ft || null, name: first.name, email: first.email, phone: first.phone, username: first.username, at: first.at, customerId: l?.id || null, paid: alreadyCustomer({ email: first.email, phone: first.phone, lineId: l?.id }) } });
+      groups.set(key, { key, calledAt: one('SELECT at FROM trial_calls WHERE key=?', key)?.at || null, sure: by !== 'ip', by: new Set(), attempts: [], first: first && { ft: first.ft || null, ends: first.ends || null, name: first.name, email: first.email, phone: first.phone, username: first.username, at: first.at, customerId: l?.id || null, paid: alreadyCustomer({ email: first.email, phone: first.phone, lineId: l?.id }) } });
     }
     const g = groups.get(key); g.by.add(by);
     g.attempts.push({ at: r.at, name: r.name, email: r.email, phone: r.whatsapp, newData: Boolean(first && ((r.email_key && first.e && r.email_key !== first.e) || (r.phone_key && first.p && r.phone_key !== first.p))) });
@@ -69,6 +69,6 @@ export function repeatsToEmail() {
   const now = Date.now(); const H = 3600_000;
   return repeatReport().items.filter((g) => {
     const last = Date.parse(g.attempts[0].at);
-    return g.sure && g.first?.ft && !g.first.paid && now - last >= H && now - last <= 72 * H && now >= Date.parse(g.first.at) + 4 * H;
+    return g.sure && g.first?.ft && !g.first.paid && now - last >= H && now - last <= 72 * H && now >= (Date.parse(g.first.ends || '') || Date.parse(g.first.at) + 4 * H);
   }).map((g) => one('SELECT * FROM free_trials WHERE id=?', g.first.ft)).filter((t) => t?.email);
 }

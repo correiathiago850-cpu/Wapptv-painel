@@ -38,7 +38,7 @@ export function recipientOf() {
   const lines = cachedLines(); const byId = new Map(lines.map((l) => [l.id, l])); const byUser = new Map(lines.map((l) => [l.username, l]));
   const prof = new Map(all('SELECT line_id, name, email, phone FROM profiles').map((p) => [p.line_id, p]));
   const chk = new Map(all('SELECT username, name, email, phone FROM checkout_profiles').map((p) => [p.username, p]));
-  const trials = all('SELECT f.id, f.email, f.whatsapp, f.username, f.email_key, o.payer_name AS name FROM free_trials f LEFT JOIN checkout_orders o ON o.ref=f.order_ref ORDER BY f.id');
+  const trials = all('SELECT f.id, f.email, f.whatsapp, f.username, f.email_key, COALESCE(o.payer_name, f.name) AS name FROM free_trials f LEFT JOIN checkout_orders o ON o.ref=f.order_ref ORDER BY f.id');
   const byTrial = new Map(trials.map((t) => [`ft${t.id}`, t])); const people = new Map();
   for (const t of trials) people.set(t.email_key || emailKey(t.email), { name: t.name, email: t.email, phone: t.whatsapp, line: byUser.get(t.username) });
   for (const [id, p] of prof) if (byId.has(id) && emailKey(p.email)) people.set(emailKey(p.email), { ...p, line: byId.get(id) });

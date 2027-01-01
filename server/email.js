@@ -7,7 +7,7 @@ import { open, seal } from './crypto-box.js';
 import { loginUrl } from './login-link.js';
 import { abandoned, abandonedRenewals, newCart, dropCart } from './funnel.js';
 import { log, nowIso, daysLeft, DAY } from './util.js';
-import { cachedLines, cachedLine } from './lines.js';
+import { cachedLines, cachedLine, cachedLineByUsername } from './lines.js';
 import { couponByCode, applyCoupon, inScope, alreadyCustomer, phoneKey, grantCoupon, emailKey, paidOrders, usedOnce } from './coupons.js';
 import { createOffer, dropOffer, promoOption, payMethod, autoRenewOk, savedCard, refusedCard, contact, endOfDayIn } from './offers.js';
 
@@ -487,15 +487,16 @@ export async function sendStageEmail(stageKey, ctx) {
     const wc = ctx.isTrial ? trialWelcomeConfig() : welcomeConfig();
     if (!wc.enabled) return { ok: false, skipped: true, reason: ctx.isTrial ? 'Mensagem do teste desligada.' : 'Mensagem de compra desligada.' };
     // O teste usa sempre o texto da tela "1. Teste grátis"; a compra pode ter texto por plano.
+    const dur = (t) => (ctx.duration ? String(t || '').replace(/por 4 horas/gi, ctx.duration.text).replace(/\b4 horas\b/gi, ctx.duration.total) : t);
     const tmpl = (!ctx.isTrial && ctx.welcomeMsg && ctx.welcomeMsg.trim()) ? withWhatsapp(ctx.welcomeMsg) : wc.message;
     const subject = (ctx.welcomeSubject && ctx.welcomeSubject.trim()) ? ctx.welcomeSubject : wc.subject;
-    const html = renderWelcomeTemplate(tmpl, {
+    const html = renderWelcomeTemplate(dur(tmpl), {
       name: ctx.name, username: ctx.username, password: ctx.password,
       planPhrase: ctx.planPhrase || '', validade: ctx.validade || '',
       portalUrl: ctx.portalUrl || links.portal,
       device: deviceFor(ctx.email), isTrial: ctx.isTrial, lineId: ctx.line?.id,
     });
-    return sendEmail(ctx.email, fillVars(subject, ctx) || (ctx.isTrial ? TRIAL_WELCOME_DEFAULT_SUBJECT : WELCOME_DEFAULT_SUBJECT), html, emCfg.senderPurchase);
+    return sendEmail(ctx.email, fillVars(dur(subject), ctx) || (ctx.isTrial ? TRIAL_WELCOME_DEFAULT_SUBJECT : WELCOME_DEFAULT_SUBJECT), html, emCfg.senderPurchase);
   }
 
   const stage = autoConfig().stages.find((s) => s.key === stageKey);
@@ -556,6 +557,15 @@ function contactOf(l) {
 const alreadySent = (lineId, stage, ref) => !!one('SELECT id FROM email_log WHERE line_id=? AND stage=? AND ref=?', lineId, stage, ref);
 const markSent = (lineId, stage, ref, id = null) => { try { run('INSERT OR IGNORE INTO email_log(line_id, stage, ref, sent_at, resend_id) VALUES(?,?,?,?,?)', lineId, stage, ref, nowIso(), id || null); } catch { /* ignora */ } };
 
+// O texto do e-mail diz "vale por 4 horas". Teste do painel pode ser menor, ou o e-mail sair depois:
+// na hora da criação mostra a duração; depois, até que horas vale.
+function trialDuration(line, hours) {
+  const exp = Date.parse(line.expDate || ''); const total = hours ? `${hours} hora${hours > 1 ? 's' : ''}` : 'algumas horas';
+  if (hours || !(exp > 0)) return { text: hours ? `por ${total}` : 'por algumas horas', total };
+  const at = new Date(exp).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(', ', ' às ');
+  return { text: `até ${at} (horário de Brasília)`, total };
+}
+
 // Dispara um e-mail de AÇÃO (compra/renovação) na hora, já deduplicando por ciclo.
 export async function sendActionEmail(stageKey, line, extra = {}) {
   try {
@@ -563,8 +573,11 @@ export async function sendActionEmail(stageKey, line, extra = {}) {
     const email = extra.email || prof.email;
     if (!email) return { ok: false, skipped: true };
     const logKey = stageKey === 'welcome' && extra.isTrial ? 'trial_welcome' : stageKey;
-    const ref = `${stageKey}:${line.expDate || extra.createdAt || ''}`;
-    if (alreadySent(line.id, logKey, ref)) return { ok: false, skipped: true };
+    let ref = `${stageKey}:${line.expDate || extra.createdAt || ''}`;
+    if (alreadySent(line.id, logKey, ref)) {
+      if (!extra.again) return { ok: false, skipped: true };
+      ref += `:${Date.now()}`; // você pediu para enviar de novo
+    }
     // Frase do plano para o e-mail de compra: teste mostra o nome do plano (pago!),
     // pago mostra "3 meses — válido até DD/MM/AAAA". `extra.expDate` permite informar
     // o vencimento NOVO (ex.: renovação) antes do cache da linha atualizar.
@@ -575,7 +588,7 @@ export async function sendActionEmail(stageKey, line, extra = {}) {
     const r = await sendStageEmail(stageKey, {
       name: prof.name || line.username, email, username: line.username,
       password: extra.password || '', validade: venc, daysLeft: daysLeft(line),
-      planPhrase, welcomeMsg: extra.welcomeMsg, welcomeSubject: extra.welcomeSubject, line, isTrial: Boolean(extra.isTrial),
+      planPhrase, welcomeMsg: extra.welcomeMsg, welcomeSubject: extra.welcomeSubject, line, isTrial: Boolean(extra.isTrial), duration: extra.again ? trialDuration(line, extra.trialHours) : null,
     });
     if (r.ok) markSent(line.id, logKey, ref, r.id);
     return r;
@@ -835,7 +848,7 @@ function trialAccess(ft) {
   const l = one('SELECT id FROM lines_cache WHERE username=?', String(ft.username));
   if (!l) return null;
   let password = '';
-  try { password = JSON.parse(open(one('SELECT result FROM checkout_orders WHERE ref=?', ft.order_ref || '')?.result) || '{}').password || ''; } catch { /* vai sem a marca da senha */ }
+  try { password = (ft.secret && open(ft.secret)) || JSON.parse(open(one('SELECT result FROM checkout_orders WHERE ref=?', ft.order_ref || '')?.result) || '{}').password || ''; } catch { /* vai sem a marca da senha */ }
   return { lineId: l.id, username: ft.username, password, days: 15 };
 }
 function trialHtml(stage, name, c, expiresAt, trialId, ref, access) {
@@ -891,7 +904,7 @@ export function setupReturnOffers() {
 // Monta e envia um e-mail de teste (reconquista) usando o template com design.
 async function sendTrialStage(stage, ft, cfg, emCfg) {
   const order = ft.order_ref ? one('SELECT payer_name FROM checkout_orders WHERE ref=?', ft.order_ref) : null;
-  const name = (order && order.payer_name) || (ft.email || '').split('@')[0] || 'cliente';
+  const name = (order && order.payer_name) || ft.name || (ft.email || '').split('@')[0] || 'cliente';
   const c = stageCoupon(stage);
   // Prazo por cliente: começa a contar no envio deste e-mail.
   const expiresAt = c && c.valid_days > 0 ? grantCoupon(c, ft.email) : null;
@@ -1140,12 +1153,15 @@ export async function runTrialEmails() {
     for (const ft of rows) {
       const created = Date.parse(ft.created_at);
       if (!created) continue;
-      const expiry = created + TRIAL_DURATION_H * 3600_000;
+      const l = ft.ends_at ? cachedLineByUsername(ft.username) : null;
+      const expiry = ft.ends_at ? Math.max(Date.parse(ft.ends_at) || 0, Date.parse(l?.expDate || '') || 0) : created + TRIAL_DURATION_H * 3600_000;
       // Converteu? (assinou um plano pago com o mesmo e-mail depois do teste) → não manda win-back.
-      const converted = paidOrders(ft.email).some((o) => o.created_at >= ft.created_at);
+      // Teste do painel convertido em cliente pelo próprio painel também conta.
+      const converted = Boolean(l && !l.isTrial) || paidOrders(ft.email).some((o) => o.created_at >= ft.created_at);
       for (const st of cfg.stages) {
         if (!st.enabled || st.hoursFromExpiry === null) continue;
         const threshold = expiry + st.hoursFromExpiry * 3600_000;
+        if (ft.mail_from && threshold <= Date.parse(ft.mail_from) + 10 * 60_000) continue; // já tinha passado quando o e-mail foi cadastrado (ou teste de 1 hora)
         if (now < threshold) continue; // ainda não chegou a hora
         if (now - threshold > 6 * 3600_000) continue; // alvo passou há muito (não reenvia retroativo)
         if (st.key === 'trial_before1h' && now >= expiry) continue; // tarde demais p/ "1h antes"
@@ -1161,7 +1177,7 @@ export async function runTrialEmails() {
     // Tentou fazer outro teste: chama enquanto o interesse está quente, uma vez por pessoa.
     const rep = cfg.stages.find((x) => x.key === 'trial_repeat');
     if (rep.enabled) for (const ft of repeatsToEmail()) {
-      const ref = `ft${ft.id}`; const to7d = Date.parse(ft.created_at) + (TRIAL_DURATION_H + 168) * 3600_000 - now;
+      const ref = `ft${ft.id}`; const to7d = (Date.parse(ft.ends_at || '') || Date.parse(ft.created_at) + TRIAL_DURATION_H * 3600_000) + 168 * 3600_000 - now;
       if (alreadySent(0, 'trial_repeat', ref) || sentWithin(ref, 3) || sentWithin(ref, 20, 'trial_after24h') || (to7d > 0 && to7d < 20 * 3600_000)) continue;
       const r = await sendTrialStage(rep, ft, cfg, emCfg);
       if (r.ok) { markSent(0, 'trial_repeat', ref, r.id); sent++; }

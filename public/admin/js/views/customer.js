@@ -9,6 +9,7 @@ import {
 } from './forms.js';
 import { actionLabel } from './history.js';
 import { openPromo } from './promo.js';
+import { openTrialEmail } from './trial-email.js';
 
 export async function renderCustomer({ params, navigate }) {
   const id = Number(params[0]);
@@ -260,6 +261,7 @@ export async function renderCustomer({ params, navigate }) {
         isTrial
           ? h('button', { class: 'btn btn-primary', onclick: activateTrial }, icon('zap', 18), 'Converter em cliente')
           : h('button', { class: 'btn btn-primary', onclick: renew }, icon('refresh', 18), 'Renovar'),
+        isTrial ? h('button', { class: 'btn', onclick: () => openTrialEmail(c.id, c.profile?.email, reload) }, icon('mail', 18), 'Enviar e-mail do teste') : null,
         h('button', { class: 'btn', onclick: () => openPayLink(c.id) }, icon('wallet', 18), 'Link de pagamento'),
         h('button', { class: 'btn', onclick: () => openPromo(`l${c.id}`) }, icon('whatsapp', 18), 'Enviar promoção'),
         h('button', { class: 'btn', onclick: bonus }, icon('clock', 18), '+48 horas'),
