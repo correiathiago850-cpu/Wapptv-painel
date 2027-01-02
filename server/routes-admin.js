@@ -23,6 +23,7 @@ import { fulfillOrder, orderByRef } from './checkout.js';
 import { approvedPayment, problemCount } from './reconcile.js';
 import { runJob, jobByKey } from './extend.js';
 import { conversionReport, attributor } from './conversions.js';
+import { orderText, customerText, waSentMap, markWaSent } from './order-wa.js';
 import { mailPanelTrial, trialEmailChanged, cleanEmail } from './panel-trials.js';
 import { repeatReport, markCalled } from './trial-repeats.js';
 import { getCover, setCover, resetCover, saveImage } from './site-cover.js';
@@ -426,7 +427,7 @@ export const adminRoutes = {
     // Os que precisam de atenção vêm primeiro, mesmo que sejam antigos.
     const bad = "status IN ('error','manual','mismatch')";
     const rows = [...all(`SELECT * FROM checkout_orders WHERE ${bad} ORDER BY id DESC LIMIT 40`), ...all(`SELECT * FROM checkout_orders WHERE NOT (${bad}) ORDER BY id DESC LIMIT 40`)];
-    const from = attributor();
+    const from = attributor(); const waSent = waSentMap();
     const jobs = all("SELECT * FROM extend_jobs WHERE status IN ('error','review') ORDER BY created_at DESC LIMIT 40").map((j) => {
       const l = byId.get(j.line_id);
       return { key: j.key, source: j.source, status: j.status, days: j.days, note: j.note, nextAt: j.next_at, amountCents: j.amount_cents, createdAt: j.created_at, customerId: l?.id || null, name: l ? adminView(l).profile.name || l.username : j.email || 'Cliente' };
@@ -446,6 +447,7 @@ export const adminRoutes = {
       return {
       customerId: l?.id ?? null, isTrial: l ? !!l.isTrial : null, username: l?.username || res.username || null,
       email: o.payer_email || p.email || null, phone: o.payer_whatsapp || p.phone || l?.whatsapp || null,
+      waText: orderText(o, { line: l, result: res, name: o.payer_name || p.name }), waSentAt: waSent.get(o.ref) || null,
       fromEmail: from(o), retryAt: o.status === 'error' ? o.retry_at : null,
       ref: o.ref, type: o.type, planName: o.plan_name, amountCents: o.amount_cents,
       status: o.status, mpStatus: o.mp_status, hasPayment: !!o.mp_payment_id, mode: o.mode,
@@ -464,6 +466,12 @@ export const adminRoutes = {
     audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'order.reprocess', ok: after.status !== 'error', detail: order.ref, ip: ctx.ip });
     let note = null; try { if (after.result) { const r = JSON.parse(open(after.result) || '{}'); note = r.note || (r.username ? `Conta: ${r.username}` : null); } } catch { /* ignora */ }
     return { ok: ['fulfilled', 'test_fulfilled'].includes(after.status), status: after.status, note, message: `Status agora: ${after.status}` };
+  },
+  // Abriu o WhatsApp com a mensagem pronta deste pedido.
+  'POST /checkout-orders/:ref/wa-sent': (ctx) => {
+    const o = orderByRef(ctx.params.ref) || fail(404, 'Pedido não encontrado.');
+    markWaSent(o.ref);
+    return { ok: true };
   },
   // Resolvido à mão: para as tentativas automáticas e tira o aviso.
   'POST /checkout-orders/:ref/resolved': (ctx) => {
@@ -837,9 +845,10 @@ export const adminRoutes = {
     return { ...r, items: r.items.map((l) => ({ ...adminView(l), matchedBy: null })), view: q.view || 'all', lastSyncAt: lastSyncAt() };
   },
   'GET /customers/:id': async (ctx) => {
-    const l = await lineOr404(ctx.params.id);
+    const l = await lineOr404(ctx.params.id); const view = adminView(l);
     return {
-      customer: adminView(l),
+      customer: view,
+      waMessage: customerText(l, { name: view.profile.name, password: view.password, planName: view.planName }),
       payments: all('SELECT * FROM payments WHERE line_id = ? ORDER BY paid_at DESC', l.id),
       emails: emailsOfLine(l),
       history: all('SELECT * FROM audit WHERE line_id = ? ORDER BY id DESC LIMIT 30', l.id),

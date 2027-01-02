@@ -1,6 +1,7 @@
 // Pedidos do checkout: diagnóstico. Mostra os últimos pedidos com status e motivo,
 // e permite reprocessar um pedido pago que ficou preso — sem precisar comprar de novo.
 import { helpButton } from './help.js';
+import { orderWaButton } from './order-wa.js';
 import { h, icon, fmtMoney, fmtDateTime, toast, spinner, errorBox, empty, waHref, confirmModal } from '../ui.js';
 import { get, post } from '../api.js';
 
@@ -93,6 +94,7 @@ export async function renderCheckoutOrders({ navigate }) {
       const btn = canReprocess
         ? h('button', { class: 'btn btn-sm btn-primary', onclick: (ev) => reprocess(o, ev.currentTarget) }, icon('refresh', 16), 'Reprocessar')
         : null;
+      const waSent = h('p', { class: 'hint' }, o.waSentAt ? `Mensagem aberta no WhatsApp em ${fmtDateTime(o.waSentAt)}` : ''); waSent.hidden = !o.waSentAt;
       return h('div', { class: 'panel panel-pad plan-item' },
         h('div', { class: 'plan-item-top' },
           h('div', { class: 'plan-head' },
@@ -110,10 +112,12 @@ export async function renderCheckoutOrders({ navigate }) {
           [o.username ? `Conta: ${o.username}` : null, o.phone || 'Sem WhatsApp', o.email].filter(Boolean).join(' · ')),
         h('div', { class: 'btn-row' },
           o.customerId ? h('a', { class: 'btn btn-sm btn-primary', href: `#/clientes/${o.customerId}` }, icon('eye', 16), o.isTrial ? 'Abrir ficha do teste' : 'Abrir ficha do cliente') : null,
+          orderWaButton({ phones: [o.phone], text: o.waText, ref: o.ref, sentAt: o.waSentAt, onSent: () => { waSent.textContent = 'Mensagem aberta no WhatsApp agora.'; waSent.hidden = false; } }),
           waHref(o.phone) ? h('a', { class: 'btn btn-sm', href: waHref(o.phone), target: '_blank', rel: 'noopener noreferrer' }, icon('whatsapp', 16), 'WhatsApp') : null,
           o.type === 'new' && (o.status === 'fulfilled' || (o.status === 'test_fulfilled' && !o.amountCents)) ? helpButton({ name: o.payer, phones: [o.phone], trial: !(o.amountCents > 0) }) : null,
           btn,
           bad ? h('button', { class: 'btn btn-sm', type: 'button', onclick: () => act(`/checkout-orders/${encodeURIComponent(o.ref)}/resolved`) }, 'Já resolvi') : null),
+        waSent,
         o.retryAt ? h('p', { class: 'hint' }, `Próxima tentativa automática: ${fmtDateTime(o.retryAt)}`) : null,
         o.fromEmail ? h('p', { class: 'hint' }, `${o.fromEmail.how === 'depois' ? 'Pagou depois de receber o e-mail' : 'Veio do e-mail'}: ${o.fromEmail.label}`) : null,
         !o.customerId && o.username ? h('p', { class: 'hint' }, 'Esta conta não está mais na lista do fornecedor, por isso não há ficha para abrir.') : null);
