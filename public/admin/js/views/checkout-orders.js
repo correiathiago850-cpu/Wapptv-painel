@@ -16,13 +16,21 @@ const LABEL = {
   mismatch: { t: 'Valor divergente', c: 'expired' },
 };
 
+// O filtro fica guardado enquanto o painel está aberto: abriu uma ficha e voltou, continua no mesmo lugar.
+let from = ''; let kind = ''; let limit = 40;
+const FROM = [['', 'Todos', 'todos'], ['site', 'Site', 'site'], ['tv', 'TV', 'tv'], ['app', 'Celular', 'app']];
+const KIND = [['', 'Todos os tipos'], ['pagos', 'Pagos'], ['testes', 'Testes grátis'], ['espera', 'Aguardando pagamento']];
+const DAY = (d) => new Date(d).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric' });
+const dayName = (d) => { const x = DAY(d); return x === DAY(Date.now()) ? 'Hoje' : x === DAY(Date.now() - 864e5) ? 'Ontem' : x; };
+
 export async function renderCheckoutOrders({ navigate }) {
   const wrap = h('div', { class: 'view' });
 
   async function load() {
-    wrap.replaceChildren(spinner());
+    if (!wrap.childElementCount) wrap.replaceChildren(spinner());
+    wrap.style.opacity = '.6'; const mine = ++load.n;
     let d;
-    try { d = await get('/checkout-orders'); } catch (e) { wrap.replaceChildren(errorBox(e.message)); return; }
+    try { d = await get(`/checkout-orders?origem=${from}&tipo=${kind}&limite=${limit}`); } catch (e) { if (mine === load.n) { wrap.style.opacity = ''; wrap.replaceChildren(errorBox(e.message)); } return; }
 
     const head = h('div', { class: 'page-head' },
       h('h1', {}, 'Pedidos do checkout'),
@@ -31,7 +39,7 @@ export async function renderCheckoutOrders({ navigate }) {
       h('button', { class: 'btn', type: 'button', onclick: () => load() }, icon('refresh', 18), 'Atualizar'));
 
     const intro = h('p', { class: 'muted' },
-      'Cada pagamento feito no checkout aparece aqui com o status e o motivo. Se um pedido pago ficou preso, use "Reprocessar" para liberar — sem precisar comprar de novo.');
+      'Escolha de onde veio o pedido. Os que precisam de você ficam sempre no topo.');
 
     // Renovações automáticas pagas que não entraram.
     const JOB = { card: 'Renovação no cartão', pixauto: 'Renovação no Pix Automático', bonus: 'Dias de bônus', unpaid: 'Acesso sem pagamento', dup: 'Assinatura em dobro' };
@@ -80,13 +88,18 @@ export async function renderCheckoutOrders({ navigate }) {
       appRows,
       s.items.length > 3 ? h('div', { style: 'padding:12px 14px' }, h('button', { class: 'btn btn-block', type: 'button', onclick: (e) => { open = !open; drawApp(); e.currentTarget.textContent = open ? 'Mostrar menos' : `Ver todos (${s.items.length})`; } }, `Ver todos (${s.items.length})`)) : null);
 
-    if (!d.items.length && !jobs) {
-      wrap.replaceChildren(h('div', { class: 'form-grid' }, head, intro, appBox, repeats, empty('Nenhum pedido ainda.')));
-      return;
-    }
-
-    const list = h('div', { class: 'plan-cards' }, d.items.map(cardOf));
-    wrap.replaceChildren(h('div', { class: 'form-grid' }, head, intro, jobs, appBox, repeats, list));
+    if (mine !== load.n) return; // trocou de filtro enquanto carregava
+    const set = (f, k) => { from = f; kind = k; limit = 40; load(); };
+    const tabs = h('div', { class: 'seg seg-4', role: 'group', 'aria-label': 'De onde veio' }, FROM.map(([v, l, c]) => h('button', { type: 'button', class: v === from ? 'on' : '', 'aria-pressed': String(v === from), onclick: () => set(v, kind) }, l, h('small', { class: 'num' }, String(d.counts[c])))));
+    const type = h('select', { class: 'input', id: 'ord-kind', 'aria-label': 'Tipo de pedido', onchange: (e) => set(from, e.target.value) }, KIND.map(([v, l]) => h('option', { value: v, selected: v === kind }, l)));
+    const bad = d.items.filter((o) => o.attention); const good = d.items.filter((o) => !o.attention);
+    const alerts = jobs || bad.length ? h('section', { class: 'form-grid' }, h('h2', { class: 'ord-day' }, `Precisa de atenção (${d.jobs.length + bad.length})`), jobs, bad.length ? h('div', { class: 'plan-cards' }, bad.map(cardOf)) : null) : null;
+    // Separados por dia, do mais novo para o mais antigo.
+    const days = new Map(); for (const o of good) { const k = dayName(o.createdAt); days.set(k, [...(days.get(k) || []), o]); }
+    const list = good.length ? [...days].map(([k, l]) => h('section', { class: 'form-grid' }, h('h2', { class: 'ord-day' }, k), h('div', { class: 'plan-cards' }, l.map(cardOf)))) : [empty(from || kind ? 'Nenhum pedido com este filtro.' : 'Nenhum pedido ainda.')];
+    const next = d.more ? h('button', { class: 'btn btn-block', type: 'button', onclick: () => { limit += 40; load(); } }, 'Mostrar mais') : null;
+    wrap.style.opacity = '';
+    wrap.replaceChildren(h('div', { class: 'form-grid' }, ...[head, intro, alerts, tabs, type, from === 'app' ? appBox : null, ...list, next, !from || kind === 'testes' ? repeats : null].filter(Boolean)));
 
     function cardOf(o) {
       const lab = LABEL[o.status] || { t: o.status, c: 'muted' };
@@ -101,8 +114,7 @@ export async function renderCheckoutOrders({ navigate }) {
           h('div', { class: 'plan-head' },
             h('div', { class: 'plan-title' }, o.planName || '(plano)',
               o.type === 'renew' ? h('span', { class: 'pill' }, 'Renovação') : null,
-              o.tv ? h('span', { class: 'pill info' }, `TV: ${o.tv}`) : null,
-              o.fromApp ? h('span', { class: 'pill info' }, 'App do celular') : null,
+              h('span', { class: 'pill info' }, o.tv ? `TV: ${o.tv}` : o.fromApp ? 'Celular (app)' : 'Site'),
               o.mode === 'test' ? h('span', { class: 'pill' }, 'Modo teste') : null),
             h('div', { class: 'plan-price' }, h('strong', {}, fmtMoney(o.amountCents)),
               h('span', { class: 'muted' }, ` · ${o.payer || 'sem nome'} · ${fmtDateTime(o.createdAt)}`))),
@@ -137,6 +149,7 @@ export async function renderCheckoutOrders({ navigate }) {
     }
   }
 
+  load.n = 0;
   await load();
   return wrap;
 }

@@ -152,6 +152,10 @@ textarea.input { min-height: 96px; resize: vertical; }
 .seg { display: inline-flex; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-md); padding: 3px; }
 .seg button { border: 0; background: transparent; padding: 6px 12px; border-radius: var(--r-sm); cursor: pointer; color: var(--muted); }
 .seg button.on { background: var(--surface-2); color: var(--text); }
+.seg-4 { display: grid; grid-template-columns: repeat(4, 1fr); }
+.seg-4 button { display: grid; gap: 2px; justify-items: center; padding: 8px 4px; min-width: 0; }
+.seg-4 small { font-size: .78rem; opacity: .75; }
+.ord-day { margin: 8px 0 0; font-size: 1rem; color: var(--muted); }
 .form-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; padding: 14px 16px; border-top: 1px solid var(--line); }
 .error-box { padding: 10px 12px; border-radius: var(--r-md); background: rgba(242, 112, 106, .12); color: #ffc3bf; border: 1px solid rgba(242, 112, 106, .35); }
 /* linha da visão geral dos e-mails */

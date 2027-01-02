@@ -419,14 +419,23 @@ export const adminRoutes = {
   },
   // Diagnóstico do checkout: últimos pedidos com status e motivo. Permite ver o que
   // aconteceu após cada pagamento SEM precisar comprar de novo.
-  'GET /checkout-orders': async () => {
+  'GET /checkout-orders': async (ctx) => {
     await syncLines().catch(() => {});
     const resultOf = (o) => { try { return JSON.parse(open(o.result) || '{}') || {}; } catch { return {}; } };
     const lines = cachedLines();
     const byId = new Map(lines.map((l) => [l.id, l])); const byUser = new Map(lines.map((l) => [l.username, l]));
     // Os que precisam de atenção vêm primeiro, mesmo que sejam antigos.
     const bad = "status IN ('error','manual','mismatch')";
-    const rows = [...all(`SELECT * FROM checkout_orders WHERE ${bad} ORDER BY id DESC LIMIT 40`), ...all(`SELECT * FROM checkout_orders WHERE NOT (${bad}) ORDER BY id DESC LIMIT 40`)];
+    // De onde veio (TV, app do celular ou site) e o tipo. Os com problema aparecem sempre, à parte.
+    const ORIGIN = "CASE WHEN COALESCE(tv_platform, '')!='' THEN 'tv' WHEN from_app=1 THEN 'app' ELSE 'site' END";
+    const KIND = { pagos: "amount_cents>0 AND status IN ('fulfilled','resolved')", testes: "amount_cents=0 AND status IN ('test_fulfilled','fulfilled','resolved')", espera: "status IN ('pending','processing')" };
+    const kind = KIND[ctx.query.tipo] || '1=1'; const origin = ['tv', 'app', 'site'].includes(ctx.query.origem) ? ctx.query.origem : '';
+    const limit = Math.min(400, Math.max(40, Number(ctx.query.limite) || 40));
+    const counts = { todos: 0, site: 0, tv: 0, app: 0 };
+    for (const r of all(`SELECT ${ORIGIN} o, COUNT(*) n FROM checkout_orders WHERE NOT (${bad}) AND ${kind} GROUP BY 1`)) { counts[r.o] = r.n; counts.todos += r.n; }
+    const good = all(`SELECT * FROM checkout_orders WHERE NOT (${bad}) AND ${kind} ${origin ? `AND ${ORIGIN}='${origin}'` : ''} ORDER BY id DESC LIMIT ${limit + 1}`);
+    const more = good.length > limit;
+    const rows = [...all(`SELECT * FROM checkout_orders WHERE ${bad} ORDER BY id DESC LIMIT 40`), ...good.slice(0, limit)];
     const from = attributor(); const waSent = waSentMap();
     const jobs = all("SELECT * FROM extend_jobs WHERE status IN ('error','review') ORDER BY created_at DESC LIMIT 40").map((j) => {
       const l = byId.get(j.line_id);
@@ -439,7 +448,7 @@ export const adminRoutes = {
       cents: last.reduce((a, o) => a + o.amount_cents, 0),
       items: app.slice(0, 100).map((o) => { const u = o.result ? resultOf(o).username : null; const l = byUser.get(u) || byId.get(o.line_id) || null; const p = l ? adminView(l).profile : {};
         return { customerId: l?.id ?? null, username: l?.username || u || null, name: o.payer_name || p.name || null, phone: o.payer_whatsapp || p.phone || null, planName: o.plan_name, amountCents: o.amount_cents, type: o.type, at: o.paid_at || o.created_at }; }) };
-    return { jobs, appSales, items: rows.map((o) => {
+    return { jobs, appSales, counts, more, items: rows.map((o) => {
       const res = o.result ? resultOf(o) : {};
       // Ficha do cliente: pelo usuário criado ou, na renovação, pela conta do pedido.
       const l = byUser.get(res.username) || byId.get(o.line_id) || null;
@@ -451,7 +460,7 @@ export const adminRoutes = {
       fromEmail: from(o), retryAt: o.status === 'error' ? o.retry_at : null,
       ref: o.ref, type: o.type, planName: o.plan_name, amountCents: o.amount_cents,
       status: o.status, mpStatus: o.mp_status, hasPayment: !!o.mp_payment_id, mode: o.mode,
-      tv: o.tv_platform ? platformName(o.tv_platform) : null, fromApp: !!o.from_app,
+      tv: o.tv_platform ? platformName(o.tv_platform) : null, fromApp: !!o.from_app, attention: ['error', 'manual', 'mismatch'].includes(o.status),
       payer: o.payer_name || p.name || null, note: res.note || null, createdAt: o.created_at, updatedAt: o.updated_at,
     }; }) };
   },
