@@ -23,7 +23,7 @@ import { fulfillOrder, orderByRef } from './checkout.js';
 import { approvedPayment, problemCount } from './reconcile.js';
 import { runJob, jobByKey } from './extend.js';
 import { conversionReport, attributor } from './conversions.js';
-import { orderText, customerText, waSentMap, markWaSent } from './order-wa.js';
+import { orderText, customerText, waSentMap, markWaSent, waMessages, saveWaMessage } from './order-wa.js';
 import { mailPanelTrial, trialEmailChanged, cleanEmail } from './panel-trials.js';
 import { repeatReport, markCalled } from './trial-repeats.js';
 import { getCover, setCover, resetCover, saveImage } from './site-cover.js';
@@ -466,6 +466,13 @@ export const adminRoutes = {
     audit({ actorType: 'admin', actorId: ctx.session.subject, actorName: ctx.adminName, action: 'order.reprocess', ok: after.status !== 'error', detail: order.ref, ip: ctx.ip });
     let note = null; try { if (after.result) { const r = JSON.parse(open(after.result) || '{}'); note = r.note || (r.username ? `Conta: ${r.username}` : null); } } catch { /* ignora */ }
     return { ok: ['fulfilled', 'test_fulfilled'].includes(after.status), status: after.status, note, message: `Status agora: ${after.status}` };
+  },
+  // Textos prontos do WhatsApp (pagamento aprovado, renovação e teste).
+  'GET /order-wa/messages': () => waMessages(),
+  'PUT /order-wa/messages': (ctx) => {
+    const text = str(ctx.body?.text, 2000, 'Mensagem') || '';
+    if (!saveWaMessage(String(ctx.body?.kind || ''), text)) fail(400, 'Mensagem desconhecida.');
+    return waMessages();
   },
   // Abriu o WhatsApp com a mensagem pronta deste pedido.
   'POST /checkout-orders/:ref/wa-sent': (ctx) => {

@@ -1,7 +1,7 @@
 // Pedidos do checkout: diagnóstico. Mostra os últimos pedidos com status e motivo,
 // e permite reprocessar um pedido pago que ficou preso — sem precisar comprar de novo.
 import { helpButton } from './help.js';
-import { orderWaButton } from './order-wa.js';
+import { orderWaButton, openWaMessages } from './order-wa.js';
 import { h, icon, fmtMoney, fmtDateTime, toast, spinner, errorBox, empty, waHref, confirmModal } from '../ui.js';
 import { get, post } from '../api.js';
 
@@ -27,6 +27,7 @@ export async function renderCheckoutOrders({ navigate }) {
     const head = h('div', { class: 'page-head' },
       h('h1', {}, 'Pedidos do checkout'),
       h('div', { class: 'spacer' }),
+      h('button', { class: 'btn', type: 'button', onclick: () => openWaMessages(load) }, icon('whatsapp', 18), 'Editar mensagens'),
       h('button', { class: 'btn', type: 'button', onclick: () => load() }, icon('refresh', 18), 'Atualizar'));
 
     const intro = h('p', { class: 'muted' },

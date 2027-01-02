@@ -1,6 +1,6 @@
 // Mensagem pronta do WhatsApp para o pedido do checkout: pagamento aprovado ou teste liberado.
 // O sistema só monta o texto; quem envia é você, tocando em enviar no WhatsApp.
-import { all, db, one, run } from './db.js';
+import { all, appSettings, db, getSetting, one, run, setSetting } from './db.js';
 import { emailLinks } from './email.js';
 import { nowIso } from './util.js';
 
@@ -11,20 +11,44 @@ const when = (d) => `${day(d)} às ${new Date(d).toLocaleTimeString('pt-BR', { .
 const money = (c) => `R$ ${(c / 100).toFixed(2).replace('.', ',').replace(/\B(?=(\d{3})+,)/g, '.')}`;
 const good = (v) => (v && !/^\(/.test(String(v)) ? String(v) : ''); // "(ver no painel)" não vai para o cliente
 const hello = (name) => { const first = String(name || '').trim().split(/\s+/)[0]; return `Oi${first ? `, ${first}` : ''}! 👋 Aqui é da Wapp TV.`; };
-const login = (user, pass) => [user && `👤 Usuário: *${user}*`, user && pass && `🔑 Senha: *${pass}*`];
 const write = (...lines) => lines.flat().filter((x) => x || x === '').join('\n');
-const HELP = 'Se precisar de ajuda para instalar, é só me responder aqui. 📺';
+
+// ---------- Textos que você pode mudar no painel ----------
+const LINKS = '📲 Aplicativo para celular Android:\n{aplicativo}\n\n🖥️ Portal do cliente (outros aparelhos, renovação e suporte):\n{portal}';
+const DEFAULTS = {
+  paid: `Oi, {nome}! 👋 Aqui é da Wapp TV.\n\n✅ *Pagamento aprovado!*\n\n📅 Data: {data}\n💰 Valor: {valor}\n📦 Plano: {plano}\n🗓️ Válido até: {validade}\n👤 Usuário: *{usuario}*\n🔑 Senha: *{senha}*\n\n${LINKS}\n\nSe precisar de ajuda para instalar, é só me responder aqui. 📺`,
+  renew: `Oi, {nome}! 👋 Aqui é da Wapp TV.\n\n✅ *Pagamento aprovado!* Sua renovação está confirmada.\n\n📅 Data: {data}\n💰 Valor: {valor}\n📦 Plano: {plano}\n🗓️ Válido até: {validade}\n👤 Usuário: *{usuario}*\n\nObrigado por continuar com a gente! Não precisa mudar nada no aplicativo.\n\n${LINKS}`,
+  trial: `Oi, {nome}! 👋 Aqui é da Wapp TV.\n\n🎉 *Seu teste grátis está liberado!*\n\n📅 Liberado em: {data}\n⏰ Vale até: {validade}\n👤 Usuário: *{usuario}*\n🔑 Senha: *{senha}*\n\n${LINKS}\n\nSe precisar de ajuda para instalar, é só me responder aqui. 📺`,
+};
+const saved = () => getSetting('order_wa', {}) || {};
+export const waMessages = () => Object.fromEntries(Object.keys(DEFAULTS).map((k) => [k, { text: saved()[k] || DEFAULTS[k], standard: DEFAULTS[k] }]));
+/** Vazio ou igual ao padrão = volta a acompanhar o padrão. */
+export function saveWaMessage(kind, text) {
+  if (!Object.hasOwn(DEFAULTS, kind)) return false;
+  const all = { ...saved() }; const t = String(text || '').replace(/\r\n/g, '\n').trim();
+  if (!t || t === DEFAULTS[kind]) delete all[kind]; else all[kind] = t;
+  setSetting('order_wa', all);
+  return true;
+}
+/** Troca {nome}, {data}... A linha cujo dado não existe some, para não sobrar "Senha: " vazio. */
+function fill(kind, vars) {
+  const v = { ...vars, nome: String(vars.nome || '').trim().split(/\s+/)[0] || '', aplicativo: appSettings().playstore_url || `${new URL(emailLinks().portal).origin}/baixar/`, portal: emailLinks().portal };
+  const KEY = /\{(nome|data|valor|plano|validade|usuario|senha|aplicativo|portal)\}/gi;
+  return waMessages()[kind].text.split('\n')
+    .filter((l) => ![...l.matchAll(KEY)].some(([, k]) => k.toLowerCase() !== 'nome' && !v[k.toLowerCase()]))
+    .map((l) => (v.nome ? l : l.replace(/,? *\{nome\}/gi, '')).replace(KEY, (_, k) => v[k.toLowerCase()]))
+    .join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
 
 export function trialText({ name, username, password, startedAt, endsAt }) {
-  const links = emailLinks(); const end = Date.parse(endsAt || '');
-  if (end <= Date.now()) return write(hello(name), '', `Seu teste grátis acabou em ${when(end)}. Gostou? 😊`, '', `Para continuar assistindo, é só escolher um plano:\n${links.checkout}`, '', 'Qualquer dúvida, me responda aqui.');
-  return write(hello(name), '', '🎉 *Seu teste grátis está liberado!*', '', startedAt && `📅 Liberado em: ${when(startedAt)}`, end > 0 && `⏰ Vale até: ${when(end)}`, login(username, password), '', `Para instalar e entrar:\n${links.portal}`, '', HELP);
+  const end = Date.parse(endsAt || '');
+  if (end <= Date.now()) return write(hello(name), '', `Seu teste grátis acabou em ${when(end)}. Gostou? 😊`, '', `Para continuar assistindo, é só escolher um plano:\n${emailLinks().checkout}`, '', 'Qualquer dúvida, me responda aqui.');
+  return fill('trial', { nome: name, data: startedAt ? when(startedAt) : '', validade: end > 0 ? when(end) : '', usuario: username, senha: password });
 }
 export function paidText({ name, username, password, paidAt, amountCents, planName, renew, expDate, ready }) {
   const exp = Date.parse(expDate || '');
-  return write(hello(name), '', `✅ *Pagamento aprovado!*${renew ? ' Sua renovação está confirmada.' : ''}`, '', `📅 Data: ${when(paidAt)}`, `💰 Valor: ${money(amountCents)}`, planName && `📦 Plano: ${planName}`,
-    ready && exp > Date.now() && `🗓️ Válido até: ${day(exp)}`, ready && login(username, renew ? '' : password), '',
-    !ready ? 'Estou terminando de liberar o seu acesso e já te aviso por aqui.' : renew ? 'Obrigado por continuar com a gente! Não precisa mudar nada no aplicativo.' : `Para instalar e entrar:\n${emailLinks().portal}\n\n${HELP}`);
+  if (!ready) return write(hello(name), '', '✅ *Pagamento aprovado!*', '', `📅 Data: ${when(paidAt)}`, `💰 Valor: ${money(amountCents)}`, planName && `📦 Plano: ${planName}`, '', 'Estou terminando de liberar o seu acesso e já te aviso por aqui.');
+  return fill(renew ? 'renew' : 'paid', { nome: name, data: when(paidAt), valor: money(amountCents), plano: planName, validade: exp > Date.now() ? day(exp) : '', usuario: username, senha: renew ? '' : password });
 }
 
 /** Texto do pedido, ou null quando não há o que avisar (não pagou, simulado, teste que já virou cliente). */
