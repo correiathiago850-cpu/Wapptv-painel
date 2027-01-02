@@ -23,6 +23,13 @@ if (!getSetting('project_subs_seed', null)) {
   setSetting('project_subs_seed', { at: nowIso() });
 }
 
+// Domínio: data do registro público (Cloudflare), conferida em 01/01/2027. Só preenche o que você ainda não preencheu.
+if (!getSetting('project_subs_domain', null)) {
+  run("UPDATE project_subs SET due='2027-12-12' WHERE name='Domínio wapptv.tv' AND due IS NULL");
+  run("UPDATE project_subs SET site='https://dash.cloudflare.com' WHERE name='Domínio wapptv.tv' AND site=''");
+  setSetting('project_subs_domain', { at: nowIso() });
+}
+
 // ---------- datas (dia de Brasília) ----------
 const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
 const daysTo = (due) => Math.round((Date.parse(`${due}T12:00:00Z`) - Date.parse(`${today()}T12:00:00Z`)) / DAY);
