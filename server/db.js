@@ -404,6 +404,15 @@ export function audit({ actorType, actorId = null, actorName = null, action, lin
   line?.id ?? null, line?.username ?? null, endpoint, status, ok ? 1 : 0, detail === null ? null : String(detail).slice(0, 500), ip);
 }
 
+// beat = a página só continuou aberta (aviso de 1 em 1 minuto): conta para o "online agora", não como nova visualização.
+if (!all('PRAGMA table_info(visits)').some((c) => c.name === 'beat')) {
+  db.exec('ALTER TABLE visits ADD COLUMN beat INTEGER NOT NULL DEFAULT 0');
+  try { // O histórico guardava os dois iguais: separa pelo intervalo certinho de 1 minuto.
+    let prev = {}; const fix = db.prepare('UPDATE visits SET beat=1 WHERE id=?'); db.exec('BEGIN');
+    for (const r of all('SELECT id, ts, visitor, path FROM visits ORDER BY visitor, path, ts')) { const gap = Date.parse(r.ts) - Date.parse(prev.ts); if (r.visitor === prev.visitor && r.path === prev.path && gap > 57_000 && gap < 64_000) fix.run(r.id); prev = r; }
+    db.exec('COMMIT');
+  } catch (e) { try { db.exec('ROLLBACK'); } catch { /* sem transação */ } console.error('Visitas antigas:', e.message); }
+}
 try { db.exec('ALTER TABLE offers ADD COLUMN opened_at TEXT'); } catch { /* já existe */ } // última vez que a pessoa abriu o link
 
 // 30/12/2026: o app entrou na Google Play. Preenche o link uma vez onde estava vazio; depois disso vale o que estiver no painel.

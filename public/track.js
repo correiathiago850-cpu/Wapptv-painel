@@ -49,12 +49,12 @@
     } catch (x) { /* ignora */ }
   }, true);
   var first = p === '/' || p.indexOf('/checkout') === 0 && p.indexOf('retorno') < 0 || p.indexOf('/baixar') === 0;
-  function hit() {
-    var e = first ? '&e=1&s=' + encodeURIComponent(src) : ''; first = false;
+  function hit(aberta) {
+    var e = first ? '&e=1&s=' + encodeURIComponent(src) : aberta ? '&b=1' : ''; first = false;
     try { fetch('/api/portal/hit?v=' + encodeURIComponent(v) + '&p=' + encodeURIComponent(p) + e, { cache: 'no-store', keepalive: true }); } catch (e) { /* ignora */ }
   }
   hit();
-  setInterval(function () { if (document.visibilityState === 'visible') hit(); }, 60000);
+  setInterval(function () { if (document.visibilityState === 'visible') hit(1); }, 60000);
 })();
 // Link de indicação aberto em qualquer página: guarda o código para o checkout (ver assets/ref.js).
 (function () {

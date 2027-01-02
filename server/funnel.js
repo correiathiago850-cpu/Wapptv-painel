@@ -60,6 +60,7 @@ export function linkVisitor(v, o) {
     o.device_id || '', o.payer_name || null, o.payer_email || null, emailKey(o.payer_email) || null, o.payer_whatsapp || null, phoneKey(o.payer_whatsapp) || null, String(v || '').replace(/[^a-zA-Z0-9]/g, '').slice(0, 40));
 }
 const PAGE = (p) => (p === '/' ? 'Site' : p.startsWith('/checkout') ? 'Checkout' : p.startsWith('/area-cliente') ? 'Portal do cliente' : 'Baixar o app');
+const TV_NAME = { firetv: 'Fire TV', googletv: 'Google TV', androidtv: 'Android TV', tvbox: 'TV Box / projetor', lg: 'LG', samsung: 'Samsung', roku: 'Roku' };
 const STORE = 'Google Play: '; // cliques que levam para o app na loja (track.js)
 /** Botão clicado (nome do botão e página). No máximo 300 por pessoa por dia. */
 export function trackClick(ctx, b = {}) {
@@ -74,38 +75,64 @@ export const clicksOf = (v) => all('SELECT at, page, label FROM funnel_clicks WH
 
 const PAID = ['fulfilled', 'manual', 'resolved', 'error', 'processing'];
 const paid = (o) => PAID.includes(o.status);
-/** O funil do período: etapas, teste grátis, origens e pessoas. */
-export function funnelReport(days = 30, step = '') {
-  const since = new Date(Date.now() - days * DAY).toISOString();
-  run('DELETE FROM funnel_steps WHERE last_at<?', new Date(Date.now() - 180 * DAY).toISOString());
-  run('DELETE FROM funnel_people WHERE last_at<?', new Date(Date.now() - 180 * DAY).toISOString());
-  run('DELETE FROM funnel_clicks WHERE at<?', new Date(Date.now() - 180 * DAY).toISOString());
+/** Motivo da entrada recusada no portal, em palavras simples. */
+const whyNot = (d) => (/credenciais/.test(d || '') ? 'usuário ou senha errados' : /não encontrada/.test(d || '') ? 'conta ainda não aparecia no fornecedor' : 'conta sem acesso ao portal');
+/** O funil do período (nº de dias ou { since, until } de period.js): etapas, teste grátis, origens e pessoas. */
+export function funnelReport(period = 30, step = '') {
+  const { since, until } = typeof period === 'number' ? { since: new Date(Date.now() - period * DAY).toISOString(), until: new Date(Date.now() + DAY).toISOString() } : period;
+  const on = (at) => at >= since && at < until;
+  const old = new Date(Date.now() - 180 * DAY).toISOString();
+  run('DELETE FROM funnel_steps WHERE last_at<?', old); run('DELETE FROM funnel_people WHERE last_at<?', old); run('DELETE FROM funnel_clicks WHERE at<?', old);
   const nClicks = new Map(all('SELECT visitor, COUNT(*) n FROM funnel_clicks GROUP BY visitor').map((c) => [c.visitor, c.n]));
-  const ppl = new Map(all('SELECT * FROM funnel_people WHERE last_at>=? ORDER BY last_at DESC', since).map((p) => [p.visitor, { ...p, steps: new Map() }]));
-  for (const s of all('SELECT * FROM funnel_steps WHERE last_at>=?', since)) ppl.get(s.visitor)?.steps.set(s.step, s.last_at);
+  const ppl = new Map(all('SELECT * FROM funnel_people ORDER BY last_at DESC').map((p) => [p.visitor, { ...p, steps: new Map(), marks: [p.visitor], lines: new Set() }]));
+  // Etapas que aconteceram dentro do período. O site e o checkout também saem das visitas (cada dia em que a pessoa voltou).
+  const put = (v, s, at) => { const p = ppl.get(v); if (p && !(p.steps.get(s) >= at)) p.steps.set(s, at); };
+  for (const s of all('SELECT * FROM funnel_steps WHERE last_at>=? AND first_at<?', since, until)) { if (on(s.last_at)) put(s.visitor, s.step, s.last_at); else if (on(s.first_at)) put(s.visitor, s.step, s.first_at); }
+  for (const r of all("SELECT visitor v, CASE WHEN path='/' THEN 'entrou' ELSE 'checkout' END s, MAX(ts) at FROM visits WHERE ts>=? AND ts<? AND beat=0 AND (path='/' OR path LIKE '/checkout%') AND path NOT LIKE '%retorno%' GROUP BY v, s", since, until)) put(r.v, r.s, r.at);
   const idx = (k) => { const m = new Map(); for (const p of ppl.values()) if (p[k] && !m.has(p[k])) m.set(p[k], p); return m; };
   const byDev = idx('device_id'); const byMail = idx('email_key'); const byPhone = idx('phone_key');
   const find = (o) => byDev.get(o.device_id) || byMail.get(emailKey(o.payer_email)) || byPhone.get(phoneKey(o.payer_whatsapp));
   // Leu o QR code da TV no celular: é a mesma pessoa da TV. Junta as duas visitas numa linha só.
-  for (const k of all('SELECT d.visitor, l.web_device, l.opened_at FROM tv_links l JOIN tv_devices d ON d.id=l.device WHERE l.web_device IS NOT NULL AND l.opened_at>=? ORDER BY l.opened_at', since)) {
+  for (const k of all('SELECT d.visitor, l.web_device, l.opened_at FROM tv_links l JOIN tv_devices d ON d.id=l.device WHERE l.web_device IS NOT NULL ORDER BY l.opened_at')) {
     const tv = ppl.get(k.visitor); const cel = byDev.get(k.web_device);
     if (!tv || !cel || cel === tv || Date.parse(cel.first_at) < Date.parse(k.opened_at) - 60_000) continue;
     for (const [s, at] of cel.steps) if (!tv.steps.has(s) || tv.steps.get(s) < at) tv.steps.set(s, at);
     for (const c of ['name', 'email', 'email_key', 'phone', 'phone_key', 'plan_name', 'ref_code']) tv[c] ||= cel[c];
     if (cel.last_at > tv.last_at) tv.last_at = cel.last_at;
-    ppl.delete(cel.visitor); byDev.set(k.web_device, tv);
+    tv.marks.push(...cel.marks); ppl.delete(cel.visitor); byDev.set(k.web_device, tv);
     if (tv.email_key) byMail.set(tv.email_key, tv); if (tv.phone_key) byPhone.set(tv.phone_key, tv);
   }
+  const trialUser = new Map(all("SELECT order_ref r, username u FROM free_trials WHERE order_ref!='' AND username!=''").map((t) => [t.r, t.u]));
   let outside = 0;
-  for (const o of all("SELECT * FROM checkout_orders WHERE type='new' AND created_at>=? AND mode!='test' ORDER BY id", since)) {
+  for (const o of all("SELECT * FROM checkout_orders WHERE type='new' AND created_at>=? AND mode!='test' ORDER BY id", old)) {
     const p = (o.tv_visitor && ppl.get(o.tv_visitor)) || find(o); const free = !(o.amount_cents > 0);
-    if (!p) { if (!free && paid(o)) outside++; continue; }
+    // Compra paga conta no dia em que foi paga; o resto, no dia em que foi feito.
+    const paidAt = !free && paid(o) ? o.paid_at || o.updated_at : null;
+    if (!p) { if (paidAt && on(paidAt)) outside++; continue; }
+    const user = trialUser.get(o.ref) || cachedLine(o.line_id)?.username;
+    if ((user || o.line_id) && (paidAt || ['test_fulfilled', 'fulfilled'].includes(o.status))) p.lines.add(`${o.line_id || 0}|${String(user || '').toLowerCase()}`);
+    if (o.from_app) p.cel = true;
+    if (!on(o.created_at) && !(paidAt && on(paidAt))) continue;
     if (free) { if (['test_fulfilled', 'fulfilled'].includes(o.status)) // teste liberado é gravado como "test_fulfilled"
       p.steps.set('teste_fez', o.created_at); } else {
       p.steps.set('gerou', o.created_at); p.pay = o.mp_preference_id ? 'boleto' : o.pix_code ? 'Pix' : 'cartão'; p.plan_name = o.plan_name || p.plan_name;
-      if (paid(o)) { p.steps.set('pagou', o.paid_at || o.updated_at); p.cents = (p.cents || 0) + o.amount_cents; }
+      if (paidAt && on(paidAt)) { p.steps.set('pagou', paidAt); p.cents = (p.cents || 0) + o.amount_cents; } else if (paidAt) p.later = paidAt;
     }
     p.name ||= o.payer_name; p.email ||= o.payer_email; p.phone ||= o.payer_whatsapp;
+  }
+  for (const [v, p] of ppl) if (!p.steps.size && !on(p.last_at)) ppl.delete(v); // não apareceu neste período
+  // O que a pessoa fez com a conta: foi à loja, entrou no portal, entrou na TV, ativou outro aplicativo.
+  const like = `${STORE}%`; const play = new Map(all('SELECT visitor v, MIN(at) at FROM funnel_clicks WHERE label LIKE ? GROUP BY visitor', like).map((c) => [c.v, c.at]));
+  const inPortal = new Map(all("SELECT LOWER(actor_name) u, line_id id, MIN(at) at FROM audit WHERE action='portal.login' AND ok=1 GROUP BY u, id").flatMap((a) => [[a.u, a.at], [`#${a.id}`, a.at]])); // pelo usuário ou pelo número da conta
+  const noPortal = new Map(all("SELECT LOWER(actor_name) u, MAX(at) at, detail FROM audit WHERE action='portal.login' AND ok=0 GROUP BY u").map((a) => [a.u, a]));
+  const onTv = new Map(all("SELECT LOWER(username) u, platform, MIN(first_at) a FROM tv_devices WHERE username!='' GROUP BY u").map((t) => [t.u, TV_NAME[t.platform] || 'TV']));
+  const other = new Map(all("SELECT line_id id, GROUP_CONCAT(DISTINCT app_name) a FROM app_activations WHERE LOWER(status) IN ('success','completed','done','active','activated') GROUP BY line_id").map((a) => [String(a.id), a.a]));
+  for (const p of ppl.values()) {
+    const ids = [...p.lines].map((x) => x.split('|')); const first = (fn) => ids.map(fn).find(Boolean) || null;
+    const fail = first(([, u]) => noPortal.get(u));
+    p.use = { play: p.marks.map((v) => play.get(v)).filter(Boolean).sort()[0] || null, portal: first(([id, u]) => inPortal.get(u) || inPortal.get(`#${id}`)), tv: first(([, u]) => onTv.get(u)), cel: Boolean(p.cel || p.source === 'App do celular'), other: first(([id]) => other.get(id)) };
+    p.use.fail = !p.use.portal && fail ? { at: fail.at, why: whyNot(fail.detail) } : null;
+    p.use.any = Boolean(p.use.portal || p.use.tv || p.use.cel || p.use.other);
   }
   const mailed = new Map(all("SELECT email_key, at FROM cart_mails WHERE via='email'").map((m) => [m.email_key, m.at]));
   const list = [...ppl.values()].map((p) => {
@@ -118,18 +145,23 @@ export function funnelReport(days = 30, step = '') {
   const trial = [...TRIAL.map(([key, label], i) => ({ key, label, count: list.filter((x) => x.trial >= i + 1).length })),
     { key: 'teste_pagou', label: 'Fez o teste e pagou', count: list.filter((x) => x.trial === 2 && x.far === 5).length }];
   // Quem tocou no botão da Google Play, somando site, checkout e portal.
-  const like = `${STORE}%`; const went = new Set(all('SELECT DISTINCT visitor v FROM funnel_clicks WHERE at>=? AND label LIKE ?', since, like).map((c) => c.v));
-  const store = { people: went.size, clicks: one('SELECT COUNT(*) n FROM funnel_clicks WHERE at>=? AND label LIKE ?', since, like).n,
-    places: all('SELECT label, COUNT(*) clicks, COUNT(DISTINCT visitor) people FROM funnel_clicks WHERE at>=? AND label LIKE ? GROUP BY label ORDER BY people DESC, clicks DESC', since, like).map((c) => ({ ...c, label: c.label.slice(STORE.length) })) };
+  const store = { ...one('SELECT COUNT(DISTINCT visitor) people, COUNT(*) clicks FROM funnel_clicks WHERE at>=? AND at<? AND label LIKE ?', since, until, like),
+    places: all('SELECT label, COUNT(*) clicks, COUNT(DISTINCT visitor) people FROM funnel_clicks WHERE at>=? AND at<? AND label LIKE ? GROUP BY label ORDER BY people DESC, clicks DESC', since, until, like).map((c) => ({ ...c, label: c.label.slice(STORE.length) })) };
+  // Quem tem conta (fez o teste ou assinou no período): onde já entrou.
+  const has = (x) => x.trial === 2 || x.far === 5;
+  const uses = (l) => ({ total: l.length, play: l.filter((x) => x.p.use.play).length, portal: l.filter((x) => x.p.use.portal).length, tv: l.filter((x) => x.p.use.tv).length, cel: l.filter((x) => x.p.use.cel).length, other: l.filter((x) => x.p.use.other).length, none: l.filter((x) => !x.p.use.any && !x.p.use.play && !x.p.use.fail).length, fail: l.filter((x) => x.p.use.fail).length });
+  const access = { teste: uses(list.filter((x) => x.trial === 2)), pagou: uses(list.filter((x) => x.far === 5)), todos: uses(list.filter(has)) };
   const src = {};
   for (const x of list) { const s = src[x.p.source] ||= { source: x.p.source, entrou: 0, teste: 0, gerou: 0, pagou: 0, cents: 0 }; s.entrou++; if (x.trial === 2) s.teste++; if (x.far >= 4) s.gerou++; if (x.far === 5) { s.pagou++; s.cents += x.p.cents || 0; } }
-  const want = step === 'loja' ? (x) => went.has(x.p.visitor) : step === 'teste' ? (x) => x.trial === 2 : step === 'parou' ? (x) => x.far === 3 || x.far === 4 : ORDER.includes(step) ? (x) => x.far === ORDER.indexOf(step) : () => true;
-  const rows = list.filter(want);
+  const WANT = { loja: (x) => x.p.use.play, teste: (x) => x.trial === 2, parou: (x) => (x.far === 3 || x.far === 4) && !x.p.later, conta: has, nloja: (x) => has(x) && !x.p.use.play, entrou_conta: (x) => has(x) && x.p.use.any, nunca: (x) => has(x) && !x.p.use.any && !x.p.use.play && !x.p.use.fail, falhou: (x) => has(x) && x.p.use.fail };
+  const want = WANT[step] || (ORDER.includes(step) ? (x) => x.far === ORDER.indexOf(step) : () => true);
+  const last = (x) => [...x.p.steps.values()].sort().pop() || x.p.last_at;
+  const rows = list.filter(want).sort((a, b) => (last(a) < last(b) ? 1 : -1));
   return {
-    days, startedAt: one('SELECT MIN(first_at) a FROM funnel_people').a, outside, steps, trial, store, total: rows.length,
-    buttons: all('SELECT page, label, COUNT(*) clicks, COUNT(DISTINCT visitor) people FROM funnel_clicks WHERE at>=? GROUP BY page, label ORDER BY people DESC, clicks DESC LIMIT 60', since),
+    from: period.from, to: period.to, startedAt: one('SELECT MIN(first_at) a FROM funnel_people').a, outside, steps, trial, store, access, cents: list.reduce((n, x) => n + (x.p.cents || 0), 0), total: rows.length,
+    buttons: all('SELECT page, label, COUNT(*) clicks, COUNT(DISTINCT visitor) people FROM funnel_clicks WHERE at>=? AND at<? GROUP BY page, label ORDER BY people DESC, clicks DESC LIMIT 60', since, until),
     sources: Object.values(src).sort((a, b) => b.pagou - a.pagou || b.entrou - a.entrou).slice(0, 12),
-    people: rows.slice(0, 200).map(({ p, far, trial: t }) => ({ id: p.visitor, clicks: nClicks.get(p.visitor) || 0, store: went.has(p.visitor), name: p.name || '', email: p.email || '', phone: p.phone || '', source: p.source, device: p.device, lastAt: p.last_at, far, step: far === 4 && p.pay ? `Gerou ${p.pay} e não pagou` : STEPS[far][1],
+    people: rows.slice(0, 200).map(({ p, far, trial: t }) => ({ id: p.visitor, clicks: nClicks.get(p.visitor) || 0, store: Boolean(p.use.play), account: t === 2 || far === 5, use: p.use, name: p.name || '', email: p.email || '', phone: p.phone || '', source: p.source, device: p.device, lastAt: last({ p }), far, step: p.later ? `Pagou em ${new Date(p.later).toLocaleDateString('pt-BR', { timeZone: 'America/Fortaleza' })}` : far === 4 && p.pay ? `Gerou ${p.pay} e não pagou` : STEPS[far][1],
       trial: t === 2 ? 'Fez o teste' : t === 1 ? 'Abriu o teste e não fez' : '', plan: far >= 2 ? p.plan_name || '' : '', cents: p.cents || 0, mailedAt: (p.email && mailed.get(emailKey(p.email))) || null })),
   };
 }

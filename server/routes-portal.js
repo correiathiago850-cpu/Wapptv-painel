@@ -9,7 +9,7 @@ import { apkOn, apkInfo } from './apk.js';
 import * as CAT from './catalog.js';
 import { api, listFrom } from './supplier.js';
 import { requestActivation, checkActivation, refreshPending, outcome, loginOnly } from './apps.js';
-import { syncLines, cachedLineByUsername, cachedLine, fetchLineWithPassword } from './lines.js';
+import { syncLines, cachedLines, cachedLineByUsername, cachedLine, fetchLineWithPassword } from './lines.js';
 import { one, all, run, audit, appSettings, siteWhatsapp } from './db.js';
 import { createSession, destroySession, destroySessionsOf, sessionCookie, loginAllowed, loginFailed, loginOk, safeEqual } from './auth.js';
 import { seal, open } from './crypto-box.js';
@@ -158,7 +158,10 @@ async function checkOnServer(username, password) {
 }
 
 /** Confere usuário e senha do app (teste ou ativo). Usado aqui e no portal do colaborador. */
-export async function verifyCustomer(username, password) {
+export async function verifyCustomer(typed, password) {
+  // O teclado do celular põe a primeira letra maiúscula: usa o nome de usuário como ele foi criado.
+  const low = typed.toLowerCase(); const same = cachedLineByUsername(typed) ? [] : cachedLines().filter((l) => String(l.username).toLowerCase() === low);
+  const username = same.length === 1 ? same[0].username : typed;
   let line = await fetchLineWithPassword(username);
   let valid;
   if (line && line.password != null && String(line.password) !== '') {
@@ -208,10 +211,10 @@ export const portalRoutes = {
 
   'POST /auth/login': async (ctx) => {
     const username = String(ctx.body.username || '').trim();
-    const password = String(ctx.body.password || '');
+    const password = String(ctx.body.password || '').trim(); // copiado com espaço no fim
     if (!username || !password || username.length > 60 || password.length > 100) fail(400, 'Informe usuário e senha.');
     const key = `cli:${ctx.ip}`;
-    const keyUser = `cliu:${username}`;
+    const keyUser = `cliu:${username.toLowerCase()}`;
     if (!loginAllowed(key) || !loginAllowed(keyUser)) fail(429, 'Muitas tentativas. Aguarde 15 minutos e tente de novo.');
 
     // Validação do login em duas frentes, nesta ordem:
@@ -395,7 +398,7 @@ export const portalRoutes = {
     try {
       const v = String(ctx.query.v || 'anon').replace(/[^a-zA-Z0-9]/g, '').slice(0, 40) || 'anon';
       const p = String(ctx.query.p || '/').slice(0, 60);
-      run('INSERT INTO visits(ts, visitor, path) VALUES(?,?,?)', nowIso(), v, p);
+      run('INSERT INTO visits(ts, visitor, path, beat) VALUES(?,?,?,?)', nowIso(), v, p, ctx.query.b === '1' ? 1 : 0);
       if (ctx.query.e === '1') track(ctx, { v, step: 'entrou', s: ctx.query.s });
     } catch { /* nunca atrapalha o site */ }
     return { ok: 1 };

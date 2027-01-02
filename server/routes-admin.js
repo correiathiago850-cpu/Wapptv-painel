@@ -38,6 +38,7 @@ import { promoInfo, createPromo, promoPeople, promoHistory, mailPromo, waSent, G
 import { overview as waOverview, waUnread, saveConfig as waSave, checkConnection as waCheck, createTemplates as waTemplates, registerNumber as waRegister, sendSample as waSample, chat as waChat, reply as waReply } from './whatsapp.js';
 import { makeBackup, backupStatus } from './backup.js';
 import { funnelReport, clicksOf, resetFunnel } from './funnel.js';
+import { periodOf } from './period.js';
 import { repeatWaText, repeatWaConfig, autoConfig, emailLinks, emailMap, sampleEmail, sendSample, inviteConfig, cartConfig, renewConfig, emailConfig, periodName, catchupList, sendCatchup, sendTestEmail, welcomeConfig, trialWelcomeConfig, TRIAL_WELCOME_DEFAULT_MSG, TRIAL_WELCOME_DEFAULT_SUBJECT, WELCOME_DEFAULT_MSG, WELCOME_DEFAULT_SUBJECT, trialConfig, sendTrialTestEmail, TRIAL_STAGES, TRIAL_DEFAULT_MSG, TRIAL_DEFAULT_SUBJECT } from './email.js';
 import { refConfig, balance as refBalance, verifyCommission, verifyClientCommissions, verifyOwnerCommissions, adminSetCommission, adminAdjustByCode, markPayoutPaid, rejectPayout } from './referrals.js';
 
@@ -355,24 +356,27 @@ export const adminRoutes = {
   'POST /sync': async () => { await syncLines({ force: true }); return { ok: true, lastSyncAt: lastSyncAt(), total: cachedLines().length }; },
 
   // ---------- Planos de venda (checkout/portal) ----------
-  // Contador de visitas do site (online agora, hoje, 7 e 30 dias + gráfico).
-  'GET /visits': () => {
+  // Contador de visitas do site: online agora + o período escolhido (por dia, ou por hora quando é um dia só).
+  'GET /visits': (ctx) => {
     run('DELETE FROM visits WHERE ts < ?', new Date(Date.now() - 90 * 864e5).toISOString()); // limpa > 90 dias
-    const ago = (ms) => new Date(Date.now() - ms).toISOString();
-    const agg = (cut) => { const r = one('SELECT COUNT(DISTINCT visitor) uv, COUNT(*) pv FROM visits WHERE ts >= ?', cut) || {}; return { uniques: r.uv || 0, views: r.pv || 0 }; };
-    const todayLocal = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Fortaleza' });
-    const nameOf = (p) => (p === '/' ? 'Site de vendas' : p === '/baixar/instalar' ? 'Baixou o aplicativo' : p.startsWith('/baixar') ? 'Página do aplicativo' : p.startsWith('/checkout') ? 'Checkout' : p.startsWith('/app') ? 'Portal do cliente' : p);
+    const p = periodOf(ctx.query);
+    const AGG = 'COUNT(DISTINCT visitor) uv, COALESCE(SUM(beat=0),0) pv'; const IN = 'ts >= ? AND ts < ?'; // beat = a aba só continuou aberta
+    const nameOf = (x) => (x === '/' ? 'Site de vendas' : x === '/baixar/instalar' ? 'Baixou o aplicativo' : x.startsWith('/baixar') ? 'Página do aplicativo' : x.startsWith('/checkout') ? 'Checkout' : /^\/(app|area-cliente|entrar)/.test(x) ? 'Portal do cliente' : x.startsWith('/renovar') ? 'Página de renovação' : x);
+    const got = new Map(all(`SELECT strftime('${p.one ? '%H' : '%Y-%m-%d'}', ts, '-3 hours') k, ${AGG} FROM visits WHERE ${IN} GROUP BY k`, p.since, p.until).map((r) => [r.k, r]));
+    const keys = p.one ? Array.from({ length: 24 }, (_, n) => String(n).padStart(2, '0')) : p.days;
+    const pages = new Map();
+    for (const r of all(`SELECT path, visitor, SUM(beat=0) pv FROM visits WHERE ${IN} GROUP BY path, visitor`, p.since, p.until)) { const n = nameOf(r.path); const c = pages.get(n) || pages.set(n, { name: n, pv: 0, who: new Set() }).get(n); c.pv += r.pv; c.who.add(r.visitor); }
+    const t = one(`SELECT ${AGG} FROM visits WHERE ${IN}`, p.since, p.until);
     return {
-      online: (one('SELECT COUNT(DISTINCT visitor) c FROM visits WHERE ts >= ?', ago(5 * 60000)) || {}).c || 0,
-      today: agg(dayStartIso(todayLocal)),
-      week: agg(ago(7 * 864e5)),
-      month: agg(ago(30 * 864e5)),
-      series: all("SELECT substr(ts,1,10) d, COUNT(*) pv, COUNT(DISTINCT visitor) uv FROM visits WHERE ts >= ? GROUP BY d ORDER BY d", ago(30 * 864e5)),
-      byPath: all("SELECT path, COUNT(*) pv, COUNT(DISTINCT visitor) uv FROM visits WHERE ts >= ? GROUP BY path ORDER BY pv DESC LIMIT 8", ago(30 * 864e5)).map((r) => ({ ...r, name: nameOf(r.path) })),
+      from: p.from, to: p.to, one: p.one, today: p.today, firstDay: one("SELECT strftime('%Y-%m-%d', MIN(ts), '-3 hours') d FROM visits").d,
+      online: one('SELECT COUNT(DISTINCT visitor) c FROM visits WHERE ts >= ?', new Date(Date.now() - 5 * 60000).toISOString()).c,
+      uniques: t.uv, views: t.pv,
+      series: keys.map((k) => ({ k, uv: got.get(k)?.uv || 0, pv: got.get(k)?.pv || 0 })),
+      byPath: [...pages.values()].map((c) => ({ name: c.name, pv: c.pv, uv: c.who.size })).sort((a, b) => b.uv - a.uv || b.pv - a.pv).slice(0, 10),
     };
   },
   // Funil de vendas: até onde cada pessoa foi.
-  'GET /funnel': (ctx) => funnelReport([1, 7, 30, 90].includes(Number(ctx.query.days)) ? Number(ctx.query.days) : 30, String(ctx.query.step || '')),
+  'GET /funnel': (ctx) => funnelReport(ctx.query.days ? Number(ctx.query.days) || 30 : periodOf(ctx.query), String(ctx.query.step || '')),
   'GET /funnel/clicks': (ctx) => ({ items: clicksOf(ctx.query.v) }),
   // Promoção com preço escolhido: uma pessoa, um grupo ou alguém fora da lista.
   'GET /promo': (ctx) => ({ ...(ctx.query.who ? promoInfo(ctx.query) : {}), groups: PROMO_GROUPS, history: ctx.query.who ? undefined : promoHistory(), mailOn: emailConfig().enabled,

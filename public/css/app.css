@@ -553,14 +553,39 @@ button.row { width: 100%; border: 0; border-top: 1px solid var(--line); backgrou
 .cred-row:last-child{border-bottom:0}
 .cred-row strong{text-align:right;font-size:1.15rem;overflow-wrap:anywhere;user-select:all}
 
-/* Portal: aplicativo da Wapp TV em destaque */
-.wtv-app { display: grid; gap: 14px; border-color: var(--accent); }
+/* Portal: aba Aplicativos e TVs */
+.app-kicker { font-size: .78rem; font-weight: 600; color: var(--accent); }
+.wtv-app { display: grid; gap: 16px; border-color: rgba(34, 197, 94, .5); background: linear-gradient(160deg, rgba(34, 197, 94, .1), transparent 55%), var(--surface); }
 .wtv-app-top { display: flex; align-items: center; gap: 14px; }
-.wtv-app-top img { width: 60px; height: 60px; border-radius: 15px; border: 1px solid var(--line); flex: none; }
-.wtv-app-top h2, .wtv-app-top p { margin: 0; }
-.wtv-app-top p { margin-top: 2px; }
-.wtv-app-btn { justify-content: center; min-height: 54px; font-size: 1.08rem; gap: 10px; }
-.wtv-app-ios { margin: 0; text-align: center; font-size: .9rem; }
+.wtv-app-top img { width: 64px; height: 64px; border-radius: 15px; border: 1px solid var(--line); flex: none; }
+.wtv-app-top h2 { font-size: 1.25rem; }
+.how { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; counter-reset: how; }
+.how li { counter-increment: how; display: grid; grid-template-columns: 24px 1fr; gap: 10px; align-items: start; }
+.how li::before { content: counter(how); width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: .8rem; font-weight: 650; color: var(--accent); background: rgba(34, 197, 94, .14); }
+.wtv-app-get { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.wtv-app-get .btn-sm { min-height: 44px; }
+.wtv-app-btn.store { display: inline-flex; border-radius: 8px; }
+.wtv-app-btn.store img { display: block; height: 48px; width: auto; }
+.wtv-app-ios { font-size: .88rem; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips button { min-height: 38px; padding: 6px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--muted); font-size: .9rem; cursor: pointer; }
+.chips button.on { border-color: var(--accent); background: rgba(34, 197, 94, .14); color: var(--text); }
+.tv-pick { display: grid; gap: 10px; }
+.tvapps { display: grid; gap: 10px; }
+@media (min-width: 860px) { .tvapps { grid-template-columns: 1fr 1fr; align-items: start; } .tvapps-sep { grid-column: 1 / -1; } }
+.tvapp { display: grid; grid-template-columns: 52px 1fr; gap: 12px; align-items: center; padding: 14px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg); }
+.tvapp-logo { width: 52px; height: 52px; border-radius: 13px; object-fit: cover; background: rgba(34, 197, 94, .12); color: var(--accent); }
+div.tvapp-logo { display: grid; place-items: center; }
+.tvapp-info { min-width: 0; display: grid; gap: 6px; }
+.tvapp-info .muted { font-size: .86rem; }
+.tvapp-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.tvapp-name h3 { font-size: 1.02rem; overflow-wrap: anywhere; }
+.tv-tags { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.tv-tags li { padding: 2px 8px; border-radius: 6px; background: var(--surface-2); color: var(--muted); font-size: .8rem; }
+.tvapp-acts { grid-column: 1 / -1; display: flex; gap: 8px; }
+.tvapp-acts .btn { flex: 1 1 0; justify-content: center; min-height: 42px; }
+.tvapp-more { grid-column: 1 / -1; padding-top: 12px; border-top: 1px solid var(--line); font-size: .93rem; overflow-wrap: anywhere; }
+.apps-help { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
 
 /* Portal: conta sem acesso */
 .denied { text-align: center; }
@@ -568,3 +593,30 @@ button.row { width: 100%; border: 0; border-top: 1px solid var(--line); backgrou
 .denied p { margin: 0; }
 .denied .btn { justify-content: center; width: 100%; min-height: 50px; }
 .denied-ico { width: 62px; height: 62px; margin: 4px auto 0; border-radius: 50%; display: grid; place-items: center; background: rgba(34, 197, 94, .14); color: var(--accent); }
+
+/* Painel: escolha do período (visitas e funil) */
+.per { display: grid; gap: 12px; }
+.per-form { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; margin: 0; }
+.per-f { display: grid; gap: 4px; min-width: 0; font-size: .82rem; color: var(--muted); }
+.per-f .input { min-width: 0; width: 100%; padding-inline: 8px; color: var(--text); }
+.per-now { display: flex; align-items: center; justify-content: center; gap: 12px; text-align: center; }
+.per-now .btn { min-width: 44px; font-size: 1.2rem; line-height: 1; justify-content: center; }
+.vis-chart { display: flex; align-items: stretch; gap: 2px; height: 190px; }
+.vis-col { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; padding: 0; border: 0; background: none; cursor: pointer; }
+.vis-col:disabled { cursor: default; }
+.vis-bar { display: block; border-radius: 3px 3px 0 0; background: var(--accent); }
+.vis-col:not(:disabled):hover .vis-bar { background: var(--focus); }
+.vis-col small { flex: none; height: 20px; padding-top: 4px; font-size: .7rem; line-height: 1; color: var(--muted); white-space: nowrap; overflow: visible; border-top: 1px solid var(--line); }
+.fun-tabs { display: grid; grid-template-columns: repeat(3, 1fr); }
+.fun-tabs button { min-width: 0; padding: 10px 4px; }
+@media (min-width: 720px) { .fun-tabs { grid-template-columns: repeat(6, 1fr); } }
+button.fin-stat { text-align: left; cursor: pointer; }
+button.fin-stat:hover { border-color: var(--accent); }
+.use-list { list-style: none; flex: 1 1 100%; width: 100%; margin: 0; padding: 10px 12px; display: grid; gap: 6px; border-radius: var(--r-md); background: var(--bg); font-size: .88rem; }
+.use-list li { display: grid; grid-template-columns: 18px 1fr; gap: 6px; color: var(--muted); overflow-wrap: anywhere; }
+.use-list li strong { font-weight: 600; }
+.use-list .yes { color: var(--text); } .use-list .yes b { color: var(--ok); }
+.use-list .err, .use-list .err b { color: var(--warn); }
+.pass-box { position: relative; }
+.pass-box .input { width: 100%; padding-right: 48px; }
+.pass-eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }

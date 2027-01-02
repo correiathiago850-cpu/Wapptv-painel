@@ -77,10 +77,11 @@ function renderLogin(message) {
   const err = h('div', { class: message ? 'error-box' : 'hidden', role: 'alert' }, message || '');
   const user = h('input', { class: 'input', id: 'user', autocomplete: 'username', required: true, autocapitalize: 'none', spellcheck: 'false' });
   const pass = h('input', { class: 'input', id: 'pass', type: 'password', autocomplete: 'current-password', required: true });
+  const eye = h('button', { class: 'btn btn-ghost btn-sm pass-eye', type: 'button', 'aria-label': 'Mostrar senha', onclick: () => { const on = pass.type === 'password'; pass.type = on ? 'text' : 'password'; eye.replaceChildren(icon(on ? 'eyeOff' : 'eye', 18)); eye.setAttribute('aria-label', on ? 'Esconder senha' : 'Mostrar senha'); } }, icon('eye', 18));
   const btn = h('button', { class: 'btn btn-primary', type: 'submit' }, 'Entrar');
   const form = h('form', { class: 'form-grid' },
     h('div', { class: 'field' }, h('label', { for: 'user' }, 'Usuário'), user),
-    h('div', { class: 'field' }, h('label', { for: 'pass' }, 'Senha'), pass),
+    h('div', { class: 'field' }, h('label', { for: 'pass' }, 'Senha'), h('div', { class: 'pass-box' }, pass, eye)),
     err, btn);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -229,21 +230,36 @@ const autoRenewBtn = (primary) => { const b = h('button', { class: `btn${primary
   try { location.href = (await post('/me/auto-renew', {})).url; } catch (e) { toast(e.message, 'err'); b.disabled = false; }
 } }, icon('zap', 18), 'Ativar renovação automática'); return b; };
 
-// Aplicativo da Wapp TV, em destaque em Apps & TV. Abre a Google Play;
+// Aplicativo da Wapp TV (celular), no topo de Apps & TV. Abre a Google Play;
 // sem o link da loja no painel, baixa pelo site (se estiver ligado).
 function appCard() {
   const st = state.me?.settings || {};
   const viaSite = st.apkDownload && !st.playstoreUrl;
   const url = viaSite ? '/baixar/' : st.playstoreUrl;
   if (!url) return null;
+  const store = { target: '_blank', rel: 'noopener noreferrer' };
+  // Usuário e senha ali mesmo: é o que a pessoa precisa digitar depois de instalar.
+  const cred = h('div', { hidden: true });
+  const show = h('button', { class: 'btn btn-sm', type: 'button', 'aria-expanded': 'false', onclick: async () => {
+    if (!cred.childElementCount) { show.disabled = true; const c = await credentials(); show.disabled = false; cred.append(h('div', { class: 'cred-box' }, credRow('Usuário', c.username), credRow('Senha', c.password))); }
+    cred.hidden = !cred.hidden; show.setAttribute('aria-expanded', String(!cred.hidden)); show.lastChild.textContent = cred.hidden ? 'Ver meu usuário e senha' : 'Esconder';
+  } }, icon('key', 16), 'Ver meu usuário e senha');
   return h('section', { class: 'panel panel-pad wtv-app', 'aria-label': 'Aplicativo Wapp TV' },
     h('div', { class: 'wtv-app-top' },
       h('img', { src: '/assets/wapp-mark.png', alt: '' }),
-      h('div', {}, h('h2', {}, 'Aplicativo Wapp TV'), h('p', { class: 'muted' }, viaSite ? 'Para celular Android. Entre com seu usuário e senha.' : 'Grátis na Google Play. Entre com seu usuário e senha.'))),
-    h('a', { class: 'btn btn-primary wtv-app-btn', href: url, ...(viaSite ? {} : { target: '_blank', rel: 'noopener noreferrer' }) }, icon('playstore', 26), viaSite ? 'Baixar aplicativo' : 'Baixar na Google Play'),
-    st.appstoreUrl ? h('a', { class: 'btn', href: st.appstoreUrl, target: '_blank', rel: 'noopener noreferrer', style: 'justify-content:center' }, 'Baixar para iPhone')
-      : h('p', { class: 'muted wtv-app-ios' }, 'Ainda não disponível para iPhone.'));
+      h('div', {}, h('span', { class: 'app-kicker' }, 'Aplicativo oficial'), h('h2', {}, 'Wapp TV'), h('p', { class: 'muted' }, 'Para celular e tablet Android. Grátis.'))),
+    h('ol', { class: 'how' }, h('li', {}, 'Baixe o aplicativo.'), h('li', {}, 'Abra e digite seu usuário e senha.'), h('li', {}, 'Pronto, é só assistir.')),
+    h('div', { class: 'wtv-app-get' },
+      viaSite ? h('a', { class: 'btn btn-primary wtv-app-btn', href: url }, 'Baixar aplicativo')
+        : h('a', { class: 'wtv-app-btn store', href: url, ...store }, h('img', { src: '/assets/badge-google-play.png', alt: 'Disponível no Google Play' })),
+      st.appstoreUrl ? h('a', { class: 'wtv-app-btn store', href: st.appstoreUrl, ...store }, h('img', { src: '/assets/badge-app-store.png', alt: 'Baixar na App Store' })) : null,
+      show),
+    cred,
+    st.appstoreUrl ? null : h('p', { class: 'muted wtv-app-ios' }, 'iPhone: ainda não disponível.'));
 }
+const credentials = () => get('/me/credentials').catch(() => ({ username: state.me?.account?.username || '', password: '', zuxoCode: '' }));
+const credRow = (label, val) => h('div', { class: 'cred-row' }, h('span', { class: 'muted' }, label), h('strong', {}, val || '—'),
+  val ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'aria-label': `Copiar ${label.toLowerCase()}`, onclick: () => copyText(val) }, icon('copy', 16)) : h('span', {}));
 
 async function pageHome() {
   const me = await freshMe();
@@ -397,10 +413,9 @@ async function pageApps() {
     if (r.status === 'failed') { failed(app.loginOnly ? 'O aplicativo não aceitou a ativação agora.' : 'O aplicativo recusou a ativação. Confira o MAC e a Device key: precisam estar iguais aos da tela da TV.'); return; }
     if (r.status !== 'success') { show(h('p', {}, 'O pedido foi enviado e ainda está sendo processado. Você pode fechar: o resultado aparece em "Minhas ativações".')); return; }
     if (!app.loginOnly) { show(h('p', {}, h('strong', {}, `${app.name} ativado! 🎉`)), h('p', {}, 'Na TV, feche o aplicativo e abra de novo. Sua lista já vai estar lá.')); return; }
-    const cred = await get('/me/credentials').catch(() => ({ username: state.me?.account?.username || '', password: '' }));
-    const row = (label, val) => h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)' }, h('span', { class: 'muted' }, label), h('strong', { style: 'font-size:1.05rem' }, val || '—'));
+    const cred = await credentials();
     show(h('p', {}, h('strong', {}, `${app.name} ativado! 🎉`)), h('p', {}, 'Abra o aplicativo e entre com seu usuário e senha:'),
-      h('div', { style: 'background:rgba(34,197,94,.08);border:1px solid var(--line);border-radius:12px;padding:4px 14px' }, row('Usuário', cred.username), row('Senha', cred.password)),
+      h('div', { class: 'cred-box' }, credRow('Usuário', cred.username), credRow('Senha', cred.password)),
       cred.password ? h('button', { class: 'btn btn-sm', onclick: () => copyText(`Usuário: ${cred.username}\nSenha: ${cred.password}`) }, icon('copy', 16), 'Copiar dados') : null);
   };
 
@@ -426,87 +441,85 @@ async function pageApps() {
   const isZuxo = (name) => /zuxo/i.test(String(name || ''));
   const showZuxo = async (name, logo) => {
     const m = modal(name, h('div', { class: 'spin-row' }, spinner()));
-    let c;
-    try { c = await get('/me/credentials'); } catch { c = { username: state.me?.account?.username || '', password: '', zuxoCode: '' }; }
-    const row = (label, val) => h('div', { class: 'cred-row' }, h('span', { class: 'muted' }, label), h('strong', {}, val || '—'),
-      val ? h('button', { class: 'btn btn-ghost btn-sm', type: 'button', 'aria-label': `Copiar ${label.toLowerCase()}`, onclick: () => copyText(val) }, icon('copy', 16)) : h('span', {}));
+    const c = await credentials();
     m.box.querySelector('.modal-body').replaceChildren(h('div', { class: 'form-grid' },
       h('div', { style: 'text-align:center' }, h('img', { src: logo || '/assets/zuxo-player.webp', alt: '', style: 'width:84px;height:84px;border-radius:20px;object-fit:cover' })),
       h('p', { style: 'text-align:center;margin:0' }, 'Abra o aplicativo na TV e digite:'),
-      h('div', { class: 'cred-box' }, row('Código', c.zuxoCode), row('Usuário', c.username), row('Senha', c.password)),
+      h('div', { class: 'cred-box' }, credRow('Código', c.zuxoCode), credRow('Usuário', c.username), credRow('Senha', c.password)),
       h('div', { style: 'text-align:center' }, h('p', { class: 'muted', style: 'margin:0 0 8px' }, 'Precisa de ajuda?'),
         waButton('Chamar no WhatsApp', `Preciso de ajuda para usar o ${name} na minha TV.`))));
   };
   const onActivate = (app) => (isZuxo(app.name) || isZuxo(app.code) ? showZuxo(app.name, app.logo) : app.loginOnly ? run(app, {}, { retry: () => onActivate(app) }) : askDevice(app));
 
-  // Pedidos já feitos, com o resultado.
+  // Pedidos já feitos, com o resultado (3 mais recentes; o resto ao tocar).
   const mineBox = h('div', {});
   const loadMine = async () => {
     let items = []; try { items = (await get('/me/apps')).items || []; } catch { /* sem lista */ }
     const ST = { success: ['Ativado', 'active'], failed: ['Não ativou', 'expired'], pending: ['Processando', 'expiring'] };
-    mineBox.replaceChildren(...(items.length ? [h('h3', { style: 'margin:0 0 6px' }, 'Minhas ativações'), h('div', { class: 'rows' }, items.map((a) => h('div', { class: 'row' },
-      h('div', { class: 'who' }, h('strong', {}, apps.find((x) => x.code === a.app)?.name || a.app), h('span', { class: 'num' }, [a.mac, fmtDateTime(a.at)].filter(Boolean).join(' · '))),
-      h('span', { class: `pill ${ST[a.status][1]}` }, ST[a.status][0]))))] : []));
+    const row = (a) => h('div', { class: 'row' },
+      h('div', { class: 'who' }, h('strong', {}, apps.find((x) => x.code === a.app)?.name || a.app), h('span', { class: 'num', style: 'white-space:normal' }, [a.mac, fmtDateTime(a.at)].filter(Boolean).join(' · '))),
+      h('span', { class: `pill ${ST[a.status][1]}` }, ST[a.status][0]));
+    const rows = h('div', { class: 'rows' }, items.slice(0, 3).map(row));
+    const all = items.length > 3 ? h('div', { style: 'padding:12px 14px' }, h('button', { class: 'btn btn-sm', type: 'button', onclick: (e) => { rows.append(...items.slice(3).map(row)); e.currentTarget.parentElement.remove(); } }, `Ver todas (${items.length})`)) : null;
+    mineBox.replaceChildren(...(items.length ? [h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h2', {}, 'Minhas ativações')), rows, all)] : []));
   };
 
-  let apps = [];
-  try { apps = (await get('/apps-list')).items || []; } catch { apps = []; }
-  for (const a of apps) if (!a.logo && isZuxo(a.name)) a.logo = '/assets/zuxo-player.webp';
-  const appsGrid = apps.length
-    ? h('div', { class: 'apps-grid' }, apps.map((a) => {
-      // A seta aparece SEMPRE: ao tocar, mostra em quais TVs o app funciona.
-      // Se o lojista ainda não informou as TVs desse app, mostra um texto padrão.
-      const tvsText = a.tvs || 'Compatível com a maioria das Smart TVs (Samsung, LG, Android TV), TV Box e celular. Na dúvida sobre o seu aparelho, fale com o suporte.';
-      const tvsBox = h('div', { class: 'app-tvs', hidden: true },
-        h('div', {}, h('strong', {}, 'Funciona em: '), tvsText),
-        a.tutorial ? h('div', { style: 'margin-top:10px;padding-top:10px;border-top:1px solid var(--line)' },
-          h('strong', {}, 'Como colocar na TV:'),
-          h('p', { style: 'margin:4px 0 0;white-space:pre-wrap' }, a.tutorial)) : null);
-      const chev = h('button', { class: 'btn btn-ghost btn-sm app-chev', type: 'button', 'aria-label': 'Ver em quais TVs funciona e como instalar' },
-        h('span', { class: 'app-chev-tx' }, 'Ver TVs'), icon('chevron', 15));
-      chev.onclick = () => { tvsBox.hidden = !tvsBox.hidden; chev.classList.toggle('open', !tvsBox.hidden); };
-      return h('div', { class: 'app-card-wrap' },
-        h('div', { class: 'app-card' },
-          a.logo ? h('img', { class: 'app-ico-img', src: a.logo, alt: '' }) : h('div', { class: 'app-ico' }, icon('tv', 26)),
-          h('div', { class: 'app-info' }, h('strong', {}, a.name)),
-          chev,
-          h('button', { class: 'btn btn-sm btn-primary', onclick: () => onActivate(a) }, isZuxo(a.name) || isZuxo(a.code) ? 'Ver código' : 'Ativar')),
-        tvsBox);
-    }))
-    : empty('A lista de aplicativos não pôde ser carregada agora. Tente de novo em instantes ou fale com o suporte.');
-
-  loadMine();
-
-  // Aplicativos recomendados (editados pelo lojista). Cada item abre/fecha.
-  let recommended = [];
-  try { recommended = (await get('/portal-apps')).items || []; } catch { recommended = []; }
+  // Uma lista só: os aplicativos do fornecedor (botão Ativar) e os recomendados pelo lojista (explicação).
+  // O mesmo aplicativo nos dois lugares vira um item, com a explicação e as TVs de quem tiver.
+  const [r1, r2] = await Promise.all([get('/apps-list').catch(() => ({})), get('/portal-apps').catch(() => ({}))]);
+  const apps = r1.items || []; const key = (n) => String(n || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
+  const list = apps.map((a) => ({ ...a, live: true, guide: a.tutorial || '' }));
+  for (const g of r2.items || []) {
+    const same = list.find((x) => key(x.name) === key(g.name));
+    if (same) { same.tip = true; same.logo ||= g.logo; same.tvs ||= g.tvs; same.guide ||= g.description || ''; } else list.push({ name: g.name, logo: g.logo, tvs: g.tvs || '', guide: g.description || '', tip: true });
+  }
   // O site manda pegar o código do Zuxo aqui: garante que ele sempre apareça na aba.
-  for (const g of recommended) if (!g.logo && isZuxo(g.name)) g.logo = '/assets/zuxo-player.webp';
-  if (![...recommended, ...apps].some((x) => isZuxo(x.name) || isZuxo(x.code))) recommended = [{ name: 'Zuxo Player', logo: '/assets/zuxo-player.webp' }, ...recommended];
-  const guides = recommended.length
-    ? h('div', { class: 'form-grid' }, recommended.map((g) => {
-      const body = h('div', { class: 'guide-steps', hidden: true },
-        g.description ? h('p', { style: 'margin:0;white-space:pre-wrap' }, g.description) : null,
-        g.tvs ? h('p', { class: 'guide-tvs' }, h('strong', {}, 'Funciona em: '), g.tvs) : null);
-      const head = h('button', { class: 'guide-head', type: 'button' },
-        g.logo ? h('img', { class: 'guide-logo', src: g.logo, alt: '' }) : icon('tv', 18),
-        h('span', { class: 'grow' }, g.name), icon('chevron', 16));
-      head.onclick = isZuxo(g.name) ? () => showZuxo(g.name, g.logo) : () => { body.hidden = !body.hidden; head.classList.toggle('open', !body.hidden); };
-      return h('div', { class: 'guide-item' }, head, body);
-    }))
-    : h('p', { class: 'muted' }, 'Em breve: recomendações de aplicativos.');
+  if (!list.some((x) => isZuxo(x.name) || isZuxo(x.code))) list.push({ name: 'Zuxo Player', tvs: '', guide: '', tip: true });
+  for (const x of list) { x.zuxo = isZuxo(x.name) || isZuxo(x.code); if (x.zuxo) x.logo ||= '/assets/zuxo-player.webp'; }
+  list.sort((a, b) => Boolean(b.tip) - Boolean(a.tip) || Boolean(b.live || b.zuxo) - Boolean(a.live || a.zuxo));
 
-  return h('div', { class: 'form-grid' },
-    h('h1', {}, 'Aplicativos e TVs'),
+  // Marcas de TV: lidas do texto "TVs que funcionam" que o lojista escreveu no painel.
+  const BRANDS = [['Samsung', /samsung|tizen/i], ['LG', /\blg\b|web\s?os/i], ['Android TV / Google TV', /android|google tv|tcl|philips|sony|philco|aoc/i], ['Fire TV', /fire/i], ['Roku', /roku/i], ['TV Box', /box/i], ['Apple TV', /apple|ios/i]];
+  const brands = BRANDS.filter(([, re]) => list.some((x) => re.test(x.tvs)));
+  // Explicação em linhas "1. ..." vira passo a passo numerado; texto corrido continua como foi escrito.
+  const guideBody = (text) => {
+    const lines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean); const steps = lines.filter((l) => /^\d+\s*[.)-]\s*/.test(l));
+    return steps.length > 1 && steps.length === lines.length ? h('ol', { class: 'how' }, lines.map((l) => h('li', {}, l.replace(/^\d+\s*[.)-]\s*/, '')))) : h('p', { style: 'white-space:pre-wrap' }, text.trim());
+  };
+  const card = (x) => {
+    const tags = x.tvs.split(/[,;/]|\se\s/).map((t) => t.trim()).filter(Boolean); const short = tags.length && tags.every((t) => t.length <= 28);
+    const more = x.guide ? h('div', { class: 'tvapp-more', hidden: true }, guideBody(x.guide)) : null;
+    const help = more ? h('button', { class: 'btn btn-sm', type: 'button', 'aria-expanded': 'false', onclick: () => { more.hidden = !more.hidden; help.setAttribute('aria-expanded', String(!more.hidden)); help.textContent = more.hidden ? 'Como instalar' : 'Fechar'; } }, 'Como instalar') : null;
+    const act = x.zuxo ? h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => showZuxo(x.name, x.logo) }, 'Ver código')
+      : x.live ? h('button', { class: 'btn btn-sm btn-primary', type: 'button', onclick: () => onActivate(x) }, 'Ativar') : null;
+    return h('article', { class: 'tvapp' },
+      x.logo ? h('img', { class: 'tvapp-logo', src: x.logo, alt: '' }) : h('div', { class: 'tvapp-logo' }, icon('tv', 24)),
+      h('div', { class: 'tvapp-info' }, h('div', { class: 'tvapp-name' }, h('h3', {}, x.name), x.tip ? h('span', { class: 'app-kicker' }, 'Recomendado') : null),
+        short ? h('ul', { class: 'tv-tags', 'aria-label': 'Funciona em' }, tags.map((t) => h('li', {}, t))) : h('p', { class: 'muted' }, x.tvs || 'Procure pelo nome na loja de aplicativos da sua TV.')),
+      act || help ? h('div', { class: 'tvapp-acts' }, act, help) : null, more);
+  };
+  const grid = h('div', { class: 'tvapps' });
+  let brand = '';
+  const paint = () => {
+    const re = BRANDS.find(([b]) => b === brand)?.[1]; const fit = re ? list.filter((x) => re.test(x.tvs)) : list; const unsure = re ? list.filter((x) => !x.tvs) : [];
+    grid.replaceChildren(...fit.map(card), ...(unsure.length ? [h('p', { class: 'muted tvapps-sep' }, `Estes podem funcionar. Confira se aparecem na loja da sua TV:`), ...unsure.map(card)] : []));
+    for (const b of chips.children) { const on = b.dataset.b === brand; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+  };
+  const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Marca da TV' }, [['', 'Todas'], ...brands.map(([b]) => [b, b])].map(([b, l]) => h('button', { type: 'button', 'data-b': b, onclick: () => { brand = b; paint(); } }, l)));
+  paint(); loadMine();
+
+  return h('div', { class: 'form-grid apps-page' },
+    h('div', {}, h('h1', {}, 'Aplicativos e TVs'), h('p', { class: 'muted' }, 'Assista no celular ou na Smart TV com a mesma conta.')),
     appCard(),
     h('section', { class: 'panel panel-pad form-grid' },
-      h('h2', {}, 'Ative nos seus aparelhos'),
-      h('p', { class: 'muted' }, 'Escolha o aplicativo da sua TV e solicite a ativação. Toque na seta (›) de cada app para ver em quais TVs ele funciona.'),
-      appsGrid, mineBox),
-    h('section', { class: 'panel panel-pad form-grid' },
-      h('h2', {}, 'Aplicativos recomendados'),
-      h('p', { class: 'muted' }, 'Toque em cada aplicativo para ver a explicação e as TVs que funcionam.'),
-      guides));
+      h('div', {}, h('span', { class: 'app-kicker' }, 'Smart TV'), h('h2', {}, 'Assistir na televisão')),
+      h('ol', { class: 'how' }, h('li', {}, 'Na loja de aplicativos da TV, instale um dos aplicativos abaixo.'), h('li', {}, 'Abra o aplicativo na TV. Se ele mostrar o MAC e a Device key, anote.'), h('li', {}, 'Aqui, toque em Ativar ou Ver código e siga a tela.')),
+      brands.length > 1 ? h('div', { class: 'tv-pick' }, h('strong', {}, 'Qual é a sua TV?'), chips) : null,
+      apps.length ? null : h('p', { class: 'note-box' }, 'Os aplicativos com ativação não carregaram agora. Atualize a página em instantes.'),
+      grid),
+    mineBox,
+    h('section', { class: 'panel panel-pad apps-help' }, h('div', {}, h('h2', {}, 'Não achou sua TV?'), h('p', { class: 'muted' }, 'Mande a marca e o modelo que a gente ajuda a instalar.')),
+      waButton('Chamar no WhatsApp', 'Preciso de ajuda para instalar na minha TV. Marca e modelo: ')));
 }
 
 async function pagePayments() {
