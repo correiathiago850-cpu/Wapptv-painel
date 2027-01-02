@@ -12,6 +12,13 @@ import { couponByCode, applyCoupon, inScope, alreadyCustomer, phoneKey, grantCou
 import { createOffer, dropOffer, promoOption, payMethod, autoRenewOk, savedCard, refusedCard, contact, endOfDayIn } from './offers.js';
 
 const RESEND_API = 'https://api.resend.com/emails';
+// Limite acabou ou chave recusada: guarda para a Visão geral avisar. O primeiro envio certo apaga.
+function noteHealth(r, data) {
+  const t = `${data?.name || ''} ${data?.message || ''}`;
+  const kind = r.ok ? '' : /quota/i.test(t) || r.status === 402 ? 'quota' : r.status === 401 || /api[_ ]key/i.test(t) ? 'key' : null;
+  if (kind === null || (getSetting('email_health', null)?.kind || '') === kind) return;
+  setSetting('email_health', { kind, at: nowIso() });
+}
 
 // Etapas (as mensagens). offset null = disparada por AÇÃO (compra/renovação);
 // offset número = disparada por TEMPO (dias para vencer/depois de vencer).
@@ -445,6 +452,7 @@ export async function sendEmail(to, subject, html, fromAddr, { promo = false } =
       body: JSON.stringify({ from, to, subject, html, text: toText(html), ...(headers ? { headers } : {}), ...(replyTo ? { reply_to: replyTo } : {}) }),
     });
     const data = await r.json().catch(() => ({}));
+    noteHealth(r, data);
     if (!r.ok) { log('Resend falhou:', r.status, data?.message || JSON.stringify(data).slice(0, 200)); return { ok: false, status: r.status, reason: data?.message || `Erro ${r.status}` }; }
     return { ok: true, id: data.id };
   } catch (e) { log('Resend erro de rede:', e.message); return { ok: false, reason: e.message }; }

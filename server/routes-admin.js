@@ -24,6 +24,7 @@ import { approvedPayment, problemCount } from './reconcile.js';
 import { runJob, jobByKey } from './extend.js';
 import { conversionReport, attributor } from './conversions.js';
 import { orderText, customerText, waSentMap, markWaSent, waMessages, saveWaMessage } from './order-wa.js';
+import { listSubs, saveSub, paidSub, removeSub, emailUsage, projectNotices } from './project-subs.js';
 import { mailPanelTrial, trialEmailChanged, cleanEmail } from './panel-trials.js';
 import { repeatReport, markCalled } from './trial-repeats.js';
 import { getCover, setCover, resetCover, saveImage } from './site-cover.js';
@@ -338,12 +339,18 @@ export const adminRoutes = {
       generatedAt: nowIso(), lastSyncAt: lastSyncAt(), syncError,
       counts: { total: c('all'), active: c('active'), blocked: c('blocked'), trials: c('trial'), expired: c('expired'), expiring7: c('expiring7'), expiring48: c('expiring48') },
       revenue: { thisMonthCents: tm.s, thisMonthCount: tm.n, lastMonthCents: lm.s, lastMonthCount: lm.n },
-      paidProblems: problemCount(),
+      paidProblems: problemCount(), notices: projectNotices(),
       openTickets: one("SELECT COUNT(*) AS n FROM tickets WHERE status = 'open'").n,
       upcoming: lines.filter(VIEWS.expiring7).sort((a, b) => a.expDate.localeCompare(b.expDate)).slice(0, 8).map(adminView),
       recentActivity: all('SELECT * FROM audit ORDER BY id DESC LIMIT 8'),
     };
   },
+  // Minhas assinaturas: o que o dono paga para o projeto funcionar.
+  'GET /project-subs': async () => { const usage = await emailUsage({ force: true }); return { ...listSubs(), usage, notices: projectNotices() }; },
+  'POST /project-subs': (ctx) => { saveSub(null, ctx.body || {}); return { ok: true }; },
+  'PUT /project-subs/:id': (ctx) => { saveSub(ctx.params.id, ctx.body || {}); return { ok: true }; },
+  'POST /project-subs/:id/paid': (ctx) => ({ ok: true, due: paidSub(ctx.params.id) }),
+  'DELETE /project-subs/:id': (ctx) => { removeSub(ctx.params.id); return { ok: true }; },
   'GET /catalog': () => CAT.catalogSnapshot(),
   'POST /sync': async () => { await syncLines({ force: true }); return { ok: true, lastSyncAt: lastSyncAt(), total: cachedLines().length }; },
 

@@ -26,6 +26,7 @@ import { renderIndicacoes } from './views/indicacoes.js';
 import { renderPortalApps } from './views/portal-apps.js';
 import { renderFinance } from './views/finance.js';
 import { renderCheckoutConfig } from './views/checkout-config.js';
+import { renderProjectSubs } from './views/project-subs.js';
 import { renderCheckoutOrders } from './views/checkout-orders.js';
 import { renderSiteCover } from './views/site-cover.js';
 import { renderEmailsSent } from './views/email-sent.js';
@@ -84,6 +85,7 @@ const NAV = [
   { href: '#/enviar-promocao', label: 'Enviar promoção', icon: 'tag', match: /^\/enviar-promocao/ },
   { href: '#/promocoes', label: 'Enviar para um grupo', icon: 'megaphone', match: /^\/promocoes/ },
   { section: 'Sistema' },
+  { href: '#/assinaturas', label: 'Minhas assinaturas', icon: 'wallet', match: /^\/assinaturas/ },
   { href: '#/revendedores', label: 'Revendedores', icon: 'users', match: /^\/revendedores/ },
   { href: '#/migracao', label: 'Migração em lote', icon: 'refresh', match: /^\/migracao/ },
   { href: '#/planos', label: 'Planos e pacotes', icon: 'layers', match: /^\/planos$/ },
@@ -93,6 +95,7 @@ const NAV = [
 const ROUTES = [
   [/^\/$/, renderDashboard],
   [/^\/visitas$/, renderVisits],
+  [/^\/assinaturas$/, renderProjectSubs],
   [/^\/funil$/, renderFunnel],
   [/^\/whatsapp$/, renderWhatsapp],
   [/^\/enviar-promocao$/, renderPromos],
