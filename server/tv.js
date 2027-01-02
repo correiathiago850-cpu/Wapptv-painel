@@ -214,6 +214,12 @@ export function tvTag(ctx) {
   return d ? { code, visitor: d.visitor, platform: d.platform } : null;
 }
 
+/** Aviso no topo do checkout: 'same' = a conta que está na TV será liberada; 'new' = a TV entra com a conta que sair daqui. */
+export function tvNotice(ctx, lineId) {
+  const t = tvTag(ctx); if (!t) return null;
+  return lineId && Number(one('SELECT line_id FROM tv_links WHERE code=?', t.code)?.line_id) === Number(lineId) ? 'same' : 'new';
+}
+
 /** O celular chegou pelo QR code de uma TV que já fez o teste? Então não ganha outro pelo site. */
 export function tvTrialUsed(ctx) {
   const t = tvTag(ctx);

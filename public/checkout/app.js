@@ -156,17 +156,26 @@ let me = { logged: false };
 // navegador. Se a pessoa apagou o código, respeita.
 let refCleared = false;
 const useTrialRef = (code) => { if (!code || getRef() || refCleared) return false; changeRef(code); return true; };
+// Chegou pelo QR code da TV: explica o que acontece com a TV depois de pagar. Fica também na tela de pagamento.
+const tvBar = el('div', { class: 'tv-bar', style: 'display:none', role: 'status' });
+function showTvBar() {
+  if (me.tv) tvBar.replaceChildren(el('b', {}, '📺 Pagamento da sua TV'), el('span', {}, ...(me.tv === 'same'
+    ? ['Assim que o pagamento for aprovado, sua TV é liberada sozinha, com o mesmo usuário: ', el('b', {}, me.username), '. Não precisa digitar nada.']
+    : ['Assim que o pagamento for aprovado, sua TV entra sozinha. Deixe-a na tela do QR Code.'])));
+  tvBar.style.display = me.tv ? '' : 'none';
+}
 async function showAccessBar(on) {
   accessBar.style.display = 'none';
   if (!on) { accessBar.dataset.on = ''; return; }
   accessBar.dataset.on = '1';
   me = await whoAmI();
+  showTvBar();
   useTrialRef(me.trialRef);
   if (!accessBar.dataset.on) return; // já saiu da tela dos planos
   const d = getAccess();
   if (me.logged) {
     removeTestToast(); // já tem acesso: não convida para outro teste
-    accessBar.replaceChildren(...[el('span', {}, me.isTrial ? 'Você vai assinar com o acesso ' : 'Você vai renovar o acesso ', el('b', {}, me.username), me.isTrial ? '. O usuário e a senha continuam os mesmos.' : '.'),
+    accessBar.replaceChildren(...[el('span', {}, me.isTrial ? 'Você vai assinar com o acesso ' : 'Você vai renovar o acesso ', el('b', {}, me.username), me.isTrial && me.tv !== 'same' ? '. O usuário e a senha continuam os mesmos.' : '.'),
       ACESSO ? null : el('button', { class: 'btn', onclick: async () => {
         try { await fetch('/api/portal/auth/logout', { method: 'POST', headers: { 'x-requested-with': 'fetch', 'content-type': 'application/json' }, body: '{}' }); } catch { /* ignora */ }
         me = { logged: false }; loadPlans();
@@ -238,7 +247,7 @@ async function renderSuccess(d) {
   const row = (label, val) => el('div', { class: 'cred' }, el('span', {}, label), el('b', {}, val || '—'));
   const isTrial = d.type === 'trial'; const isRenew = d.type === 'renew';
   const soon = [!pub.playstoreUrl && 'Google Play', !pub.appstoreUrl && 'App Store'].filter(Boolean);
-  showAccessBar(false);
+  showAccessBar(false); tvBar.style.display = 'none';
   removeTestToast();
   const copy = el('button', { class: 'copy' }, 'Copiar usuário e senha');
   copy.addEventListener('click', () => { navigator.clipboard?.writeText(`Usuário: ${c.username}\nSenha: ${c.password || ''}`).then(() => { copy.textContent = 'Copiado ✓'; setTimeout(() => { copy.textContent = 'Copiar usuário e senha'; }, 1800); }, () => {}); });
@@ -294,6 +303,7 @@ function helpButton(title, label, text) {
 // Pagou, mas o acesso NÃO foi gerado (ex.: fornecedor sem créditos). Mostra uma
 // mensagem tranquilizadora + botão de WhatsApp pro suporte liberar manualmente.
 async function renderSupportNeeded(d) {
+  tvBar.style.display = 'none';
   setDemoBanner(false);
   subtitle.textContent = 'Quase lá!';
   const pub = await getPublic();
@@ -764,13 +774,13 @@ function renderCheckout(plan) {
 // Ao abrir: 1) quem clicou em um plano, cupom ou indicação vai aos planos (com a faixa
 // para voltar aos dados); 2) acesso recém-liberado mostra a tela salva — o teste só
 // enquanto ainda vale (4 h); 3) PIX em andamento retoma o QR; 4) senão, planos.
-view.before(accessBar);
+view.before(tvBar, accessBar);
 const savedAccess = getAccess();
 const pendingPix = getPixPending();
 const q = new URLSearchParams(location.search);
 const choosing = /^#plan-/.test(location.hash) || (location.search.length > 1 && q.get('trial') !== '1');
 const fresh = savedAccess && (savedAccess.type !== 'trial' || Date.now() - savedAccess.at < 4 * 36e5);
 if (fresh && !choosing) renderSuccess(savedAccess);
-else if (pendingPix && pendingPix.ref && (pendingPix.acesso || '') === ACESSO) renderPix(pendingPix, loadPlans);
+else if (pendingPix && pendingPix.ref && (pendingPix.acesso || '') === ACESSO) { renderPix(pendingPix, loadPlans); whoAmI().then((w) => { me = w; if (getPixPending()) showTvBar(); }); }
 else loadPlans();
 if (!fresh || choosing) addEventListener('load', () => step('checkout'));

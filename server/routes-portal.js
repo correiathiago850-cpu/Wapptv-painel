@@ -22,7 +22,7 @@ import { mpConfig, createPreference, createPixPayment, createCardPayment, setSub
 import { noteRepeat } from './trial-repeats.js';
 import { FINAL, createOrder, fulfillOrder, orderByRef, orderPublic, fulfillFreeTrial, existingTrialCredentials, reserveFreeTrial, releaseFreeTrial, trialRef } from './checkout.js';
 import { trialKey } from './client-ip.js';
-import { tvStart, tvUsed, tvAccount, tvLink, tvStatus, tvTag, tvTrialUsed } from './tv.js';
+import { tvStart, tvUsed, tvAccount, tvLink, tvStatus, tvTag, tvNotice, tvTrialUsed } from './tv.js';
 import { refOwner, refConfig, balance, clientHistory, clientPayouts, getPixKeyMasked, setPixKey, requestPixPayout, requestDaysPayout, daySwapOptions } from './referrals.js';
 import { activateCardSubscription, cancelCardSubscription, subByLine, handleSubscriptionWebhook, canKeepCard, switchPlanSameCard } from './subscriptions.js';
 import { activatePixAuto, cancelPixAuto, pixAutoByLine, applyPixAutoPayment } from './subscriptions-pix.js';
@@ -433,9 +433,9 @@ export const portalRoutes = {
   // e já preenche os dados da própria pessoa.
   'GET /checkout/me': (ctx) => {
     const l = payLine(ctx);
-    if (!l || l.trash) return { logged: false, trialRef: trialRef({ deviceId: ensureDevice(ctx) }) };
+    if (!l || l.trash) return { logged: false, tv: tvNotice(ctx), trialRef: trialRef({ deviceId: ensureDevice(ctx) }) };
     const p = contact(l.id);
-    return { logged: true, trialRef: l.isTrial ? trialRef({ username: l.username, email: p.email, phone: p.phone }) : '', username: l.username, isTrial: Boolean(l.isTrial), name: p.name || '', email: p.email || '', phone: p.phone || l.whatsapp || '' };
+    return { logged: true, tv: tvNotice(ctx, l.id), trialRef: l.isTrial ? trialRef({ username: l.username, email: p.email, phone: p.phone }) : '', username: l.username, isTrial: Boolean(l.isTrial), name: p.name || '', email: p.email || '', phone: p.phone || l.whatsapp || '' };
   },
   // Testou com indicação e voltou por outro navegador ou aparelho: acha o código pelo e-mail ou WhatsApp.
   'POST /checkout/trial-ref': (ctx) => ({ code: trialRef({ email: str(ctx.body?.email, 160), phone: str(ctx.body?.whatsapp, 40) }) }),
